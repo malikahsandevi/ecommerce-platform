@@ -1365,6 +1365,38 @@ const getMyOrder = async (req, res) => {
     }
 };
 
+// @route   GET /api/storefront/me/reviews
+// @access  Customer — the caller's OWN reviews, every status
+//          (pending ones included: the account page shows the
+//          customer what they wrote, not only what is public).
+const getMyReviews = async (req, res) => {
+    try {
+        const reviews = await Review.find({ user: req.user._id, ...NOT_DELETED })
+            .sort({ createdAt: -1 })
+            .populate('product', 'name slug image images')
+            .lean();
+        res.json(reviews.map((review) => {
+            const product = review.product || null;
+            const shaped = product ? shapeCatalogProduct(product) : null;
+            return {
+                _id: review._id,
+                rating: review.rating,
+                title: review.title,
+                content: review.content,
+                status: review.status,
+                createdAt: review.createdAt,
+                product: {
+                    name: product?.name || '',
+                    slug: product?.slug || '',
+                    image: shaped?.image || '',
+                },
+            };
+        }));
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
 module.exports = {
     getStoreConfig,
     getCatalogProducts,
@@ -1393,4 +1425,5 @@ module.exports = {
     updateWishlist,
     getMyOrders,
     getMyOrder,
+    getMyReviews,
 };

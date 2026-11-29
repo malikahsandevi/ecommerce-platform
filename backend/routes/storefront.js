@@ -31,6 +31,7 @@ const {
     updateWishlist,
     getMyOrders,
     getMyOrder,
+    getMyReviews,
 } = require('../controllers/storefrontController');
 
 const router = express.Router();
@@ -105,5 +106,6 @@ router.put('/me/cart', protect, requireCustomer, updateCart);
 router.put('/me/wishlist', protect, requireCustomer, updateWishlist);
 router.get('/me/orders', protect, requireCustomer, getMyOrders);
 router.get('/me/orders/:id', protect, requireCustomer, getMyOrder);
+router.get('/me/reviews', protect, requireCustomer, getMyReviews);
 
 module.exports = router;
