@@ -174,6 +174,14 @@ const userSchema = new mongoose.Schema(
         quantity: { type: Number, default: 1, min: 1 },
       },
     ],
+    // The welcome coupon this customer was granted at registration
+    // (Coupons → the coupon flagged isWelcome). resolveCoupon only
+    // honours a welcome coupon for the customer holding the grant.
+    welcomeCoupon: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Coupon",
+      default: null,
+    },
     // At most 3 — enforced here as a backstop and, with a clearer
     // message, in the user create/update controllers.
     favoriteCategories: {

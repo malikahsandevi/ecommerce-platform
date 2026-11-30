@@ -105,7 +105,6 @@ export const reviewConfig = {
 
   // Table Column Labels
   columnHeaders: {
-    _id: "ID",
     productName: "Product",
     customerName: "Customer",
     rating: "Rating",

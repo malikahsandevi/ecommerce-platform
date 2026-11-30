@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const {
     getReviews,
     getReviewById,
@@ -15,6 +16,9 @@ const { requirePermission } = require('../middleware/permissions');
 // authentication this router's default — a route added here tomorrow
 // is born signed-in-staff-only; per-route checks stay as layer two.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('reviews'), makeBatchHandler('reviews'));
 
 
 // Reviews use a dedicated controller (not the generic one) because writes

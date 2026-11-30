@@ -30,6 +30,11 @@ export interface Coupon {
   validFrom?: string;
   validUntil?: string;
   isActive?: boolean;
+  /** Distribution: listed as a public offer on the storefront. */
+  showOnStorefront?: boolean;
+  /** Distribution: THE welcome coupon (only one — setting this
+   *  unsets it on every other coupon, enforced server-side). */
+  isWelcome?: boolean;
   status: "active" | "expired" | "disabled" | string;
   description?: string;
   createdAt?: string;
@@ -140,7 +145,6 @@ export const couponConfig = {
 
   // Table Column Labels
   columnHeaders: {
-    _id: "ID",
     code: "Code",
     type: "Type",
     value: "Value",
@@ -191,6 +195,8 @@ export const couponConfig = {
       "Applies To Customers": scopeListLabel(coupon.applicableUsers, "All customers"),
       "Start Date": (coupon.validFrom || coupon.startDate) ? new Date(coupon.validFrom || coupon.startDate).toLocaleDateString() : "N/A",
       "End Date": (coupon.validUntil || coupon.endDate) ? new Date(coupon.validUntil || coupon.endDate).toLocaleDateString() : "N/A",
+      "Show on Storefront": coupon.showOnStorefront ? "Yes" : "No",
+      "Welcome Coupon": coupon.isWelcome ? "Yes" : "No",
     },
     description: coupon.description || "",
   }),
@@ -214,6 +220,8 @@ export const couponConfig = {
         validFrom: new Date().toISOString().split("T")[0],
         validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
         isActive: true,
+        showOnStorefront: false,
+        isWelcome: false,
         description: "",
       };
     }
@@ -235,6 +243,8 @@ export const couponConfig = {
       validFrom: coupon.validFrom || coupon.startDate || "",
       validUntil: coupon.validUntil || coupon.endDate || "",
       isActive: coupon.isActive ?? coupon.status !== "disabled",
+      showOnStorefront: coupon.showOnStorefront ?? false,
+      isWelcome: coupon.isWelcome ?? false,
       description: coupon.description || "",
     };
   },
@@ -410,6 +420,25 @@ export const couponConfig = {
       colSpan: 4,
       placeholder: "e.g. 15% discount for summer promotional sale...",
       section: "Validity Schedule",
+    },
+
+    // Section 4: Distribution — how customers GET this coupon
+    // without the admin handing it out one by one.
+    {
+      name: "showOnStorefront",
+      label: "Show on Storefront",
+      type: "switch",
+      colSpan: 2,
+      helperText: "Listed as a public offer on the cart and checkout pages, with its code and an Apply button.",
+      section: "Distribution",
+    },
+    {
+      name: "isWelcome",
+      label: "Welcome Coupon",
+      type: "switch",
+      colSpan: 2,
+      helperText: "Given automatically to every new customer at signup. Only one coupon can be the welcome coupon — turning this on turns it off for any other.",
+      section: "Distribution",
     },
   ] as FormField[],
 };

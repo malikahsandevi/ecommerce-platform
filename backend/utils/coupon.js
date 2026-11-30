@@ -80,6 +80,22 @@ const resolveCoupon = async (rawCode, context = {}) => {
     if (!coupon) throw new Error(`Coupon code "${code}" was not found.`);
     if (!coupon.isActive) throw new Error('This coupon is not active.');
 
+    // Welcome coupons are personal: they redeem ONLY for the customer
+    // who was granted the coupon at registration (User.welcomeCoupon).
+    // Anyone else typing the code gets the same plain refusal — the
+    // coupon is a signup gift, not a public code.
+    if (coupon.isWelcome) {
+        let granted = false;
+        if (userId) {
+            const User = require('../models/User');
+            const holder = await User.findById(userId).select('welcomeCoupon').lean();
+            granted = Boolean(holder) && String(holder.welcomeCoupon || '') === String(coupon._id);
+        }
+        if (!granted) {
+            throw new Error('This coupon is not available for this customer.');
+        }
+    }
+
     const now = new Date();
     if (coupon.validFrom && now < new Date(coupon.validFrom)) {
         throw new Error('This coupon is not valid yet.');

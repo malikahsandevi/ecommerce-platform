@@ -313,13 +313,20 @@ const exportModule = async (req, res) => {
         const timeZone = await storeTimeZone();
         const rows = await spec.fetch();
         rows.forEach((row) => adaptRow(spec.adaptKey, row));
-        const filtered = applyExportFilters(
+        let filtered = applyExportFilters(
             spec.adaptKey,
             rows,
             parseCriteria(req),
             spec.searchableFields,
             timeZone,
         );
+        // Export Selected (select feature): an explicit id set narrows
+        // the export to exactly the rows the admin ticked.
+        const idsParam = String(req.query.ids || '').trim();
+        if (idsParam) {
+            const idSet = new Set(idsParam.split(',').map((value) => value.trim()).filter(Boolean));
+            filtered = filtered.filter((row) => idSet.has(String(row._id || row.id)));
+        }
         // The sheet follows the order the table shows (Part 4): the
         // panel's active sort when one is sent, else newest first.
         const ordered = sortExportRows(

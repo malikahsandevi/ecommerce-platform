@@ -1,12 +1,12 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { User, Product, Category, Order, Review, Setting } = require('../models');
+const { User, Product, Category, Order, Review, Setting, Coupon } = require('../models');
 const { createOrder } = require('./orderController');
 const { createReview } = require('./reviewController');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError, translateError } = require('../utils/apiError');
 const { getJwtSecret, getJwtSignSecret } = require('../utils/credentials');
-const { resolveCoupon } = require('../utils/coupon');
+const { resolveCoupon, couponExpired } = require('../utils/coupon');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent } = require('../utils/stripePay');
@@ -902,6 +902,70 @@ const requireCustomer = (req, res, next) => {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// ── Coupon offers (distribution setup) ─────────────────────────────
+// The customer-safe shape of a coupon: the code and the offer terms,
+// never ids, usage counters or scoping internals.
+const shapeOffer = (coupon, extra = {}) => ({
+    code: coupon.code,
+    description: coupon.description || '',
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    minPurchaseAmount: coupon.minPurchaseAmount || 0,
+    validUntil: coupon.validUntil || null,
+    ...extra,
+});
+
+// An offer is listable only while it can actually be redeemed: active,
+// inside its validity window, and with global usage left. (Per-order
+// rules — minimum purchase, product scoping — still run through
+// resolveCoupon when the code is applied.)
+const offerIsLive = (coupon, now = new Date()) =>
+    coupon.isActive &&
+    (!coupon.validFrom || new Date(coupon.validFrom) <= now) &&
+    !couponExpired(coupon.validUntil, now) &&
+    (coupon.usageLimit === null || coupon.usageLimit === undefined || coupon.usedCount < coupon.usageLimit);
+
+// Public offers: ONLY coupons the shop flagged "Show on storefront".
+// The welcome coupon is never listed here — it is a personal grant,
+// even if both flags were set on the same coupon.
+const listPublicOffers = async () => {
+    const coupons = await Coupon.find({
+        showOnStorefront: true,
+        isWelcome: { $ne: true },
+        isActive: true,
+        ...NOT_DELETED,
+    }).sort({ createdAt: -1 }).lean();
+    return coupons.filter((coupon) => offerIsLive(coupon)).map((coupon) => shapeOffer(coupon));
+};
+
+// @route   GET /api/storefront/offers
+// @access  Public
+const getOffers = async (req, res) => {
+    try {
+        return res.json({ offers: await listPublicOffers() });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+// @route   GET /api/storefront/me/offers
+// @access  Customer — public offers plus the customer's own granted
+//          welcome coupon (marked welcome: true) while it is live.
+const getMyOffers = async (req, res) => {
+    try {
+        const offers = await listPublicOffers();
+        if (req.user?.welcomeCoupon) {
+            const welcome = await Coupon.findOne({ _id: req.user.welcomeCoupon, ...NOT_DELETED }).lean();
+            if (welcome && offerIsLive(welcome)) {
+                offers.unshift(shapeOffer(welcome, { welcome: true }));
+            }
+        }
+        return res.json({ offers });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
 // @route   POST /api/storefront/auth/register
 // @access  Public
 const registerCustomer = async (req, res) => {
@@ -944,7 +1008,19 @@ const registerCustomer = async (req, res) => {
             phone: String(phone || '').trim(),
             role: 'Customer',
         }).save();
-        return res.status(201).json(await customerSession(user));
+        // Welcome-coupon grant (coupon distribution setup): when the
+        // shop has flagged a welcome coupon, the new customer is
+        // granted it automatically — it rides along in this response
+        // (the signup notice) and in their signed-in offers, and
+        // resolveCoupon honours it only for this customer.
+        let welcomeCoupon = null;
+        const welcome = await Coupon.findOne({ isWelcome: true, isActive: true, ...NOT_DELETED }).lean();
+        if (welcome) {
+            user.welcomeCoupon = welcome._id;
+            await user.save();
+            welcomeCoupon = shapeOffer(welcome, { welcome: true });
+        }
+        return res.status(201).json({ ...(await customerSession(user)), welcomeCoupon });
     } catch (error) {
         sendError(res, error, 400);
     }
@@ -1426,4 +1502,6 @@ module.exports = {
     getMyOrders,
     getMyOrder,
     getMyReviews,
+    getOffers,
+    getMyOffers,
 };

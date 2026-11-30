@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const {
     getUsers,
     getUserById,
@@ -23,6 +24,9 @@ const {
 
 // User management is staff-only: signed in AND holding a staff role.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('users'), makeBatchHandler('users'));
 
 // This one collection backs TWO panel modules — Customers (storefront
 // accounts) and Users (panel accounts) — so the write guards look at

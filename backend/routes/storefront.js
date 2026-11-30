@@ -32,6 +32,8 @@ const {
     getMyOrders,
     getMyOrder,
     getMyReviews,
+    getOffers,
+    getMyOffers,
 } = require('../controllers/storefrontController');
 
 const router = express.Router();
@@ -62,6 +64,9 @@ router.get('/config', getStoreConfig);
 // PUBLIC catalog: published products only, slug URLs, approved
 // reviews only. The raw /api/products + /api/reviews payloads are
 // the admin's (every status); these are the shopper's.
+// PUBLIC offers: only the coupons flagged "Show on storefront".
+router.get('/offers', getOffers);
+
 router.get('/products', getCatalogProducts);
 router.get('/products/:slug', getCatalogProductBySlug);
 router.get('/products/:id/reviews', getProductReviews);
@@ -107,5 +112,6 @@ router.put('/me/wishlist', protect, requireCustomer, updateWishlist);
 router.get('/me/orders', protect, requireCustomer, getMyOrders);
 router.get('/me/orders/:id', protect, requireCustomer, getMyOrder);
 router.get('/me/reviews', protect, requireCustomer, getMyReviews);
+router.get('/me/offers', protect, requireCustomer, getMyOffers);
 
 module.exports = router;

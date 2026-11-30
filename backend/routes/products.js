@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { getProducts, getProductById, createProduct, updateProduct, deleteProduct } = require('../controllers/productController');
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
 const { Product } = require('../models');
@@ -14,6 +15,9 @@ const { requirePermission } = require('../middleware/permissions');
 // this group guard, and the per-route `protect` + permission checks
 // below stay as the second layer.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('products'), makeBatchHandler('products'));
 
 
 // Delete-impact: the links the delete confirmation warns about.

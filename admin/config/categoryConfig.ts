@@ -92,7 +92,6 @@ export const categoryConfig = {
   // subcategories it has. The Sub tab keeps its Products column
   // (subColumnHeaders below).
   columnHeaders: {
-    _id: "ID",
     name: "Name",
     slug: "Slug",
     sortOrder: "Sort",
@@ -105,7 +104,6 @@ export const categoryConfig = {
   // it belongs to (Ahsan's order). The Main tab keeps the exact
   // columns above — nothing there changes.
   subColumnHeaders: {
-    _id: "ID",
     name: "Name",
     parentName: "Parent Category",
     slug: "Slug",

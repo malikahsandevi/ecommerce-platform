@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { Coupon, Product } = require('../models');
 const genericController = require('../controllers/genericController')(Coupon);
 const { makeDeleteImpactHandler } = require('../controllers/deleteImpactController');
@@ -14,6 +15,9 @@ const { sendError } = require('../utils/apiError');
 // authentication this router's default — a route added here tomorrow
 // is born signed-in-staff-only; per-route checks stay as layer two.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('coupons'), makeBatchHandler('coupons'));
 
 
 // Live check for the admin Create Order form's Coupon field: validates

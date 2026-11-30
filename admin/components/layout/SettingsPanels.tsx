@@ -12,6 +12,7 @@ import {
 import Button from "@/components/ui/Button";
 import PermissionNotice from "@/components/ui/PermissionNotice";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
+import { RowCheckbox } from "@/components/ui/RowCheckbox";
 import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
@@ -120,6 +121,7 @@ export function SettingsPanel({
   saving,
   onSave,
   onDeleteUser,
+  onDeleteUsers,
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
@@ -132,6 +134,7 @@ export function SettingsPanel({
   onSave: (section: SettingsSection, value: unknown) => void;
   onIntegrationsSync: (integrations: Array<Record<string, unknown>>) => void;
   onDeleteUser: (id: string) => void;
+  onDeleteUsers: (ids: string[]) => void;
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
@@ -215,6 +218,7 @@ export function SettingsPanel({
         <UsersPanel
           users={users}
           onDeleteUser={onDeleteUser}
+          onDeleteUsers={onDeleteUsers}
           onUpdateUser={onUpdateUser}
           onCreateUser={onCreateUser}
           onResetUserTwoFactor={onResetUserTwoFactor}
@@ -620,12 +624,14 @@ function UserAvatarTile({ user }: { user: SettingsUser }) {
 function UsersPanel({
   users,
   onDeleteUser,
+  onDeleteUsers,
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
 }: {
   users: SettingsUser[];
   onDeleteUser: (id: string) => void;
+  onDeleteUsers: (ids: string[]) => void;
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
@@ -655,6 +661,28 @@ function UsersPanel({
       ),
     [users],
   );
+
+  // Select feature: ticked account rows. A row can only be ticked
+  // where the ownership rule already allows acting on it (the box
+  // renders disabled elsewhere — shown, never removed). The parent
+  // runs ONE confirm + ONE Settings Lock password check for the
+  // whole batch, then the existing per-user delete per account.
+  const [selectedUserIds, setSelectedUserIds] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    setSelectedUserIds((prev) => {
+      const live = new Set(users.map((entry) => String(entry._id)));
+      const next = new Set([...prev].filter((id) => live.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [users]);
+  const toggleUserSelection = (id: string) => {
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [form, setForm] = useState<NewUserValues>({
@@ -1093,10 +1121,59 @@ function UsersPanel({
         </div>
       )}
 
+      {selectedUserIds.size > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <span className="text-xs font-semibold text-[var(--text)]">
+            {selectedUserIds.size} {t("Selected")}
+          </span>
+          <Button
+            variant="danger"
+            icon={Trash2}
+            onClick={() => {
+              onDeleteUsers([...selectedUserIds]);
+              setSelectedUserIds(new Set());
+            }}
+          >
+            {t("Delete Selected")}
+          </Button>
+          <Button variant="ghost" onClick={() => setSelectedUserIds(new Set())}>
+            {t("Clear Selection")}
+          </Button>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
         <table className="w-full min-w-[600px] text-left text-sm">
           <thead className="bg-[var(--surface)] text-xs text-[var(--text-muted)]">
             <tr>
+              <th className="px-4 py-3 text-center">
+                {(() => {
+                  const actionable = sortedUsers.filter(
+                    (entry) =>
+                      isSuperAdmin ||
+                      (Boolean(sessionUserId) && String(sessionUserId) === String(entry._id)),
+                  );
+                  const checkedCount = actionable.filter((entry) =>
+                    selectedUserIds.has(String(entry._id)),
+                  ).length;
+                  const allChecked =
+                    actionable.length > 0 && checkedCount === actionable.length;
+                  return (
+                    <RowCheckbox
+                      checked={allChecked}
+                      indeterminate={!allChecked && checkedCount > 0}
+                      ariaLabel={t("Select all users")}
+                      onChange={() =>
+                        setSelectedUserIds(
+                          allChecked
+                            ? new Set()
+                            : new Set(actionable.map((entry) => String(entry._id))),
+                        )
+                      }
+                    />
+                  );
+                })()}
+              </th>
               <th className="px-4 py-3 whitespace-nowrap">{t("Name")}</th>
               <th className="px-4 py-3 whitespace-nowrap text-center">{t("Email")}</th>
               <th className="px-4 py-3 whitespace-nowrap text-center">{t("Role")}</th>
@@ -1110,6 +1187,19 @@ function UsersPanel({
               const canActOnRow = isSuperAdmin || isOwnRow;
               return (
               <tr key={user._id} className="group border-t border-[var(--border)]">
+                <td className="px-4 py-3 text-center">
+                  <RowCheckbox
+                    checked={selectedUserIds.has(String(user._id))}
+                    disabled={!canActOnRow}
+                    title={
+                      canActOnRow
+                        ? t("Select user")
+                        : t("Only a Super Admin can delete another account")
+                    }
+                    ariaLabel={t("Select {email}").replace("{email}", user.email)}
+                    onChange={() => toggleUserSelection(String(user._id))}
+                  />
+                </td>
                 <td className="px-4 py-3 font-medium text-[var(--text)]">
                   <span className="flex items-center gap-2.5">
                     <UserAvatarTile user={user} />
@@ -1203,7 +1293,7 @@ function UsersPanel({
             })}
             {users.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
+                <td colSpan={6} className="px-4 py-8 text-center text-sm text-[var(--text-muted)]">
                   {t("No users found.")}
                 </td>
               </tr>
@@ -1408,6 +1498,60 @@ function RolePermissionsPanel({
   // vanishes from every role dropdown in place.
   const [deletingRole, setDeletingRole] = useState(false);
 
+  // Select feature: ticked role chips. Only CUSTOM roles can be
+  // ticked — built-ins render a locked box (shown, never removable),
+  // matching the API's refusal. The batch runs ONE confirm + ONE
+  // Settings Lock password check, then the existing per-role delete
+  // per name; a role still held by users fails its own item only.
+  const [checkedRoles, setCheckedRoles] = useState<ReadonlySet<string>>(new Set());
+  const toggleRoleCheck = (name: string) => {
+    setCheckedRoles((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const deleteCheckedRoles = async () => {
+    const names = [...checkedRoles].filter((name) => data?.customRoles.includes(name));
+    if (!names.length) return;
+    const confirmed = await confirmDialog({
+      title: t("Delete {count} roles?").replace("{count}", String(names.length)),
+      message: t("The roles will be removed from the permissions matrix and from every role dropdown. This cannot be undone."),
+      confirmLabel: t("Delete Roles"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to delete these roles."),
+      confirmLabel: t("Verify & Delete"),
+    });
+    if (!securityPassword) return;
+    setDeletingRole(true);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const name of names) {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await settingsService.deleteRole(name, securityPassword);
+          succeeded += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      setCheckedRoles(new Set());
+      if (names.includes(selectedRole)) setSelectedRole("Admin");
+      await loadPermissions();
+      if (succeeded > 0 && failed === 0) toast.success(`${succeeded} roles deleted.`);
+      else if (succeeded > 0) toast.success(`${succeeded} deleted, ${failed} skipped.`);
+      else toast.error(t("Unable to delete roles."));
+    } finally {
+      setDeletingRole(false);
+    }
+  };
+
   const deleteSelectedRole = async () => {
     if (!data?.customRoles.includes(selectedRole)) return;
     const confirmed = await confirmDialog({
@@ -1507,25 +1651,46 @@ function RolePermissionsPanel({
           </p>
         ) : data ? (
           <>
-            {/* Role selector */}
-            <div className="mb-4 flex flex-wrap gap-2">
-              {data.roles.map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRole(role);
-                  }}
-                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition-all ${
-                    selectedRole === role
-                      ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
-                  }`}
-                >
-                  {t(role)}
-                  {selectedRole === role && <Check size={11} strokeWidth={3.5} />}
-                </button>
-              ))}
+            {/* Role selector — each chip carries the select feature's
+                checkbox: custom roles can be ticked for a bulk
+                delete; built-ins show a locked box (they can never
+                be deleted, and the control is shown, not removed). */}
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              {data.roles.map((role) => {
+                const isCustom = data.customRoles.includes(role);
+                return (
+                  <span key={role} className="flex items-center gap-1.5">
+                    {canEdit &&
+                      (isCustom ? (
+                        <RowCheckbox
+                          checked={checkedRoles.has(role)}
+                          ariaLabel={t("Select role {role}").replace("{role}", t(role))}
+                          onChange={() => toggleRoleCheck(role)}
+                        />
+                      ) : (
+                        <RowCheckbox
+                          locked
+                          ariaLabel={t("Built-in roles can't be deleted")}
+                          title={t("Built-in roles can't be deleted")}
+                        />
+                      ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRole(role);
+                      }}
+                      className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition-all ${
+                        selectedRole === role
+                          ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
+                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
+                      }`}
+                    >
+                      {t(role)}
+                      {selectedRole === role && <Check size={11} strokeWidth={3.5} />}
+                    </button>
+                  </span>
+                );
+              })}
               {canEdit && (
                 <button
                   type="button"
@@ -1537,6 +1702,25 @@ function RolePermissionsPanel({
                 </button>
               )}
             </div>
+
+            {canEdit && checkedRoles.size > 0 && (
+              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <span className="text-xs font-semibold text-[var(--text)]">
+                  {checkedRoles.size} {t("Selected")}
+                </span>
+                <Button
+                  variant="danger"
+                  icon={Trash2}
+                  onClick={() => void deleteCheckedRoles()}
+                  disabled={deletingRole || saving || restoring}
+                >
+                  {deletingRole ? t("Deleting...") : t("Delete Selected Roles")}
+                </Button>
+                <Button variant="ghost" onClick={() => setCheckedRoles(new Set())}>
+                  {t("Clear Selection")}
+                </Button>
+              </div>
+            )}
 
             {roleLocked ? (
               <p className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-soft)]">

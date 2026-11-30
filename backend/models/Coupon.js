@@ -78,6 +78,23 @@ const couponSchema = new mongoose.Schema({
     type: Boolean, 
     default: true 
   },
+
+  // Distribution (2026-11-30, Ahsan's coupon-distribution setup — the
+  // admin hands coupons out through these two switches instead of
+  // one customer at a time):
+  //  - showOnStorefront: the coupon is a PUBLIC offer — the storefront
+  //    lists it (cart + checkout) with its code and an Apply action.
+  //  - isWelcome: the ONE welcome coupon. Every new customer
+  //    registration is granted it automatically. Exclusivity is
+  //    enforced by the hooks below — setting one unsets any other.
+  showOnStorefront: {
+    type: Boolean,
+    default: false,
+  },
+  isWelcome: {
+    type: Boolean,
+    default: false,
+  },
   
   // Timestamps
   createdAt: { 
@@ -103,5 +120,45 @@ addCodeSupport(couponSchema, { field: 'publicId' });
 
 // Soft delete (Settings → Deleted Items) — see utils/softDelete.js.
 addSoftDeleteSupport(couponSchema);
+
+// Welcome-coupon exclusivity: at most ONE live coupon may carry
+// isWelcome. Whichever write path sets it (admin form save, generic
+// update, bulk action), every other coupon's flag is cleared in the
+// same breath, so the storefront registration grant never has to
+// guess which coupon is "the" welcome coupon.
+const unsetOtherWelcomeCoupons = async (model, exceptId) => {
+  await model.updateMany(
+    { _id: { $ne: exceptId }, isWelcome: true },
+    { $set: { isWelcome: false } },
+  );
+};
+
+couponSchema.pre('save', async function () {
+  if (this.isWelcome) {
+    await unsetOtherWelcomeCoupons(this.constructor, this._id);
+  }
+});
+
+const welcomeFlagInUpdate = (update) => {
+  if (!update || typeof update !== 'object') return false;
+  // The flag may sit at the top level (a plain-object update) or
+  // inside $set — and a plain update can ALSO carry a $set beside it
+  // (Mongoose puts the timestamp there), so both places are checked.
+  if (update.isWelcome === true) return true;
+  const set = update.$set;
+  return Boolean(set && typeof set === 'object' && set.isWelcome === true);
+};
+
+couponSchema.pre('findOneAndUpdate', async function () {
+  if (!welcomeFlagInUpdate(this.getUpdate())) return;
+  const doc = await this.model.findOne(this.getQuery()).select('_id').lean();
+  if (doc) await unsetOtherWelcomeCoupons(this.model, doc._id);
+});
+
+couponSchema.pre('updateOne', async function () {
+  if (!welcomeFlagInUpdate(this.getUpdate())) return;
+  const doc = await this.model.findOne(this.getQuery()).select('_id').lean();
+  if (doc) await unsetOtherWelcomeCoupons(this.model, doc._id);
+});
 
 module.exports = mongoose.model('Coupon', couponSchema);

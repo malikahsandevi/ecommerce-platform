@@ -26,6 +26,15 @@ export interface ResourceService {
    *  its containment-linked records, server-computed and permission-
    *  filtered. Present exactly where deleteImpact is. */
   removeCascade?: (id: string) => Promise<any>;
+  /** Bulk (selection) action: POST /<endpoint>/batch — the server
+   *  answers per-item results { succeeded, failed: [{id, reason}] }. */
+  bulk?: (
+    action: string,
+    ids: string[],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    extra?: Record<string, any>,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ) => Promise<{ succeeded: string[]; failed: Array<{ id: string; reason: string }> }>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   loadOptions?: () => Promise<any>;
 }
@@ -400,6 +409,10 @@ export function getResourceService(pathname: string): ResourceService | null {
     },
     remove: async (id) => {
       const res = await apiClient.delete(`/${apiEndpoint}/${id}`);
+      return res.data;
+    },
+    bulk: async (action, ids, extra) => {
+      const res = await apiClient.post(`/${apiEndpoint}/batch`, { action, ids, ...(extra || {}) });
       return res.data;
     },
     ...(DELETE_IMPACT_ENDPOINTS.has(apiEndpoint)

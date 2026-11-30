@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const {
     getOrders,
     getOrderById,
@@ -20,6 +21,9 @@ const { requirePermission } = require('../middleware/permissions');
 // the staff check too — orders are panel data, and a customer session
 // token must be refused here, not only by the permission matrix.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('orders'), makeBatchHandler('orders'));
 
 router.route('/')
     .get(requirePermission('Orders', 'view'), getOrders)

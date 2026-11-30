@@ -81,7 +81,6 @@ export const mediaConfig = {
   searchFields: ["originalName", "filename", "altText", "mimeType", "extension", "code"],
 
   columnHeaders: {
-    _id: "ID",
     name: "Name",
     type: "Type",
     size: "Size",

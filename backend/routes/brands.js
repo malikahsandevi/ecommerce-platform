@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { Brand, Product } = require('../models');
 const genericController = require('../controllers/genericController')(Brand);
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
@@ -11,6 +12,9 @@ const { requirePermission } = require('../middleware/permissions');
 // authentication this router's default — a route added here tomorrow
 // is born signed-in-staff-only; per-route checks stay as layer two.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('brands'), makeBatchHandler('brands'));
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 

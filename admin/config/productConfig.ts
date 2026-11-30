@@ -145,7 +145,6 @@ export const productConfig = {
 
   // Table Column Labels
   columnHeaders: {
-    _id: "ID",
     name: "Name",
     sku: "SKU",
     category: "Category",

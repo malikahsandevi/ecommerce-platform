@@ -3,6 +3,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Pencil, Trash2 } from "lucide-react";
 import { AvatarViewerTrigger } from "@/components/ui/AvatarViewer";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
+import { RowCheckbox } from "@/components/ui/RowCheckbox";
 import { useLanguage } from "@/services/i18n";
 
 export interface CreateTableProps<T extends Record<string, any>> {
@@ -42,6 +43,16 @@ export interface CreateTableProps<T extends Record<string, any>> {
   sortState?: { key: string; dir: "asc" | "desc" } | null;
   /** Header-arrow click: the shell toggles/sets the sort. */
   onSortChange?: (key: string) => void;
+  /**
+   * Selection (select feature): when on, a checkbox column takes the
+   * place the ID column used to occupy. The shell owns the checked id
+   * set; the header box selects/deselects the CURRENT page's rows and
+   * shows the indeterminate dash when only some are checked.
+   */
+  selectable?: boolean;
+  checkedIds?: ReadonlySet<string>;
+  onToggleRow?: (id: string) => void;
+  onTogglePage?: (ids: string[], checked: boolean) => void;
 }
 
 /**
@@ -204,9 +215,16 @@ export function CreateTable<T extends Record<string, any>>({
   sortableColumns,
   sortState,
   onSortChange,
+  selectable,
+  checkedIds,
+  onToggleRow,
+  onTogglePage,
 }: CreateTableProps<T>) {
   const { t } = useLanguage();
   const showActions = Boolean(onEditItem || onDeleteItem);
+  const selectableActive = Boolean(selectable && onToggleRow);
+  const selectOffset = selectableActive ? 1 : 0;
+  const rowIdOf = (item: T): string => String(item._id ?? item.id ?? "");
 
   const alignFor = (key: string): "left" | "center" =>
     columnAlign?.[key] ?? defaultColumnAlign(key);
@@ -265,7 +283,7 @@ export function CreateTable<T extends Record<string, any>>({
     const sbw = bodyWrap.offsetWidth - bodyWrap.clientWidth;
     headerWrap.style.paddingRight = `${sbw}px`;
 
-    const expectedCells = columns.length + (showActions ? 1 : 0);
+    const expectedCells = columns.length + (showActions ? 1 : 0) + selectOffset;
     const firstRow = bodyTable.tBodies[0]?.rows[0];
     if (firstRow && expectedCells > 0 && firstRow.cells.length === expectedCells) {
       const measured = Array.from(firstRow.cells).map(
@@ -298,11 +316,11 @@ export function CreateTable<T extends Record<string, any>>({
       const statusIdx = columns.findIndex(
         (c) => String(c).toLowerCase() === "status",
       );
-      if (statusIdx >= 0 && firstRow.cells[statusIdx]) {
-        const pillNeed = firstRow.cells[statusIdx].scrollWidth;
-        if (pillNeed > widths[statusIdx]) {
-          widths[statusIdx] = pillNeed;
-          mins[statusIdx] = Math.max(mins[statusIdx], pillNeed);
+      if (statusIdx >= 0 && firstRow.cells[statusIdx + selectOffset]) {
+        const pillNeed = firstRow.cells[statusIdx + selectOffset].scrollWidth;
+        if (pillNeed > widths[statusIdx + selectOffset]) {
+          widths[statusIdx + selectOffset] = pillNeed;
+          mins[statusIdx + selectOffset] = Math.max(mins[statusIdx + selectOffset], pillNeed);
         }
       }
 
@@ -342,6 +360,12 @@ export function CreateTable<T extends Record<string, any>>({
             (w, i) => w - (overflow * slack[i]) / slackTotal,
           );
         }
+      }
+      // The selection column is a fixed narrow rail — it never takes
+      // part in the proportional fit above.
+      if (selectableActive && finalWidths.length > 0) {
+        finalWidths = [...finalWidths];
+        finalWidths[0] = 46;
       }
       const finalTotal = finalWidths.reduce((a, b) => a + b, 0);
 
@@ -387,6 +411,21 @@ export function CreateTable<T extends Record<string, any>>({
         >
           <thead className="bg-[var(--surface)] border-b border-[var(--border)] text-[var(--text-muted)] font-semibold text-[11px] uppercase tracking-wide">
             <tr>
+              {selectableActive && (() => {
+                const pageIds = data.map((item) => rowIdOf(item)).filter(Boolean);
+                const checkedOnPage = pageIds.filter((id) => checkedIds?.has(id)).length;
+                const allChecked = pageIds.length > 0 && checkedOnPage === pageIds.length;
+                return (
+                  <th className="px-2 py-3 text-center">
+                    <RowCheckbox
+                      checked={allChecked}
+                      indeterminate={!allChecked && checkedOnPage > 0}
+                      ariaLabel={t("Select all on this page")}
+                      onChange={() => onTogglePage?.(pageIds, !allChecked)}
+                    />
+                  </th>
+                );
+              })()}
               {columns.map((colKey, index) => {
                 const align = alignFor(String(colKey));
                 const keyStr = String(colKey);
@@ -454,6 +493,7 @@ export function CreateTable<T extends Record<string, any>>({
           {hasData ? (
             data.map((item, index) => {
               const isSelected = currentSelectedItem === item;
+              const isChecked = selectableActive && (checkedIds?.has(rowIdOf(item)) ?? false);
 
               return (
                 <tr
@@ -462,9 +502,23 @@ export function CreateTable<T extends Record<string, any>>({
                   className={`group cursor-pointer transition-colors ${
                     isSelected
                       ? "bg-[var(--primary-soft)] shadow-[inset_3px_0_0_var(--primary)]"
-                      : "bg-[var(--background)] hover:bg-[var(--primary-soft)]/60"
+                      : isChecked
+                        ? "bg-[var(--primary-soft)]/60"
+                        : "bg-[var(--background)] hover:bg-[var(--primary-soft)]/60"
                   }`}
                 >
+                  {selectableActive && (
+                    <td
+                      className="px-2 py-2.5 align-middle text-center"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <RowCheckbox
+                        checked={isChecked}
+                        ariaLabel={t("Select row")}
+                        onChange={() => onToggleRow?.(rowIdOf(item))}
+                      />
+                    </td>
+                  )}
                   {columns.map((colKey, idx) => {
                     const rawValue = item[colKey];
                     const colKeyStr = String(colKey).toLowerCase();
@@ -754,7 +808,7 @@ export function CreateTable<T extends Record<string, any>>({
           ) : (
             <tr>
               <td
-                colSpan={(columns.length || 1) + (showActions ? 1 : 0)}
+                colSpan={(columns.length || 1) + (showActions ? 1 : 0) + selectOffset}
                 className="p-10 text-center align-middle bg-[var(--background)]"
               >
                 <div className="flex flex-col items-center gap-1.5 text-[var(--text-muted)]">

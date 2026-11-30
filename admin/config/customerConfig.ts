@@ -81,7 +81,6 @@ export const customerConfig = {
   searchFields: ["firstName", "lastName", "email", "username", "phone", "code"],
 
   columnHeaders: {
-    _id: "ID",
     name: "Customer",
     email: "Email",
     phone: "Phone",

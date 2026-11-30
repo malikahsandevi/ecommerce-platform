@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { Media, User, Product, Brand, Category } = require('../models');
 const genericController = require('../controllers/genericController')(Media);
 const cloudinary = require('../config/cloudinary');
@@ -35,6 +36,9 @@ const { sendError, translateErrorMessage } = require('../utils/apiError');
 // authentication this router's default — a route added here tomorrow
 // is born signed-in-staff-only; per-route checks stay as layer two.
 router.use(protect, requireStaff);
+
+// Bulk (selection) actions — see controllers/batchController.js.
+router.post('/batch', protect, batchPermission('media'), makeBatchHandler('media'));
 
 
 const UPLOAD_FOLDER = 'ecommerce-media';

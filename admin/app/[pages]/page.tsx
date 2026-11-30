@@ -3,7 +3,19 @@
 
 import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Loader2, RotateCcw } from "lucide-react";
+import {
+  ArrowRight,
+  Ban,
+  CheckCircle2,
+  Download,
+  Loader2,
+  Power,
+  PowerOff,
+  RotateCcw,
+  Trash2,
+  X,
+  XCircle,
+} from "lucide-react";
 
 import PermissionNotice from "@/components/ui/PermissionNotice";
 import TopBar from "@/components/ui/TopBar";
@@ -356,6 +368,65 @@ const MODULE_BY_SEGMENT: Record<string, string> = {
   reviews: "Reviews",
 };
 
+/**
+ * Select feature (2026-11-30): the MODIFY actions each module's
+ * header row converts to while rows are ticked. `permission` is the
+ * single-row equivalent's permission — the button shows locked
+ * without it (show-don't-remove) and the batch endpoint enforces it
+ * server-side regardless. Orders deliberately have NO delete: the
+ * single-row rules restrict order deletion, so bulk matches them.
+ */
+interface BulkActionDef {
+  id: string;
+  label: string;
+  icon: React.ElementType;
+  permission: "delete" | "edit" | "export";
+}
+
+const BULK_ACTIONS: Record<string, BulkActionDef[]> = {
+  products: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-publish", label: "Set Active", icon: CheckCircle2, permission: "edit" },
+    { id: "bulk-draft", label: "Set Draft", icon: PowerOff, permission: "edit" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  orders: [
+    { id: "bulk-status:processing", label: "Mark Processing", icon: ArrowRight, permission: "edit" },
+    { id: "bulk-status:shipped", label: "Mark Shipped", icon: ArrowRight, permission: "edit" },
+    { id: "bulk-status:delivered", label: "Mark Delivered", icon: CheckCircle2, permission: "edit" },
+    { id: "bulk-status:cancelled", label: "Mark Cancelled", icon: Ban, permission: "edit" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  customers: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  categories: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  brands: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  coupons: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-activate", label: "Activate", icon: Power, permission: "edit" },
+    { id: "bulk-deactivate", label: "Deactivate", icon: PowerOff, permission: "edit" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  reviews: [
+    { id: "bulk-approve", label: "Approve", icon: CheckCircle2, permission: "edit" },
+    { id: "bulk-reject", label: "Reject", icon: XCircle, permission: "edit" },
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+  media: [
+    { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
+    { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
+  ],
+};
+
 const PageLayout: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
@@ -365,7 +436,8 @@ const PageLayout: React.FC = () => {
   const currencyCode = useStoreCurrency();
   const { t } = useLanguage();
 
-  const moduleName = MODULE_BY_SEGMENT[pathname.split("/").filter(Boolean)[0] || ""] ?? null;
+  const segment = pathname.split("/").filter(Boolean)[0] || "";
+  const moduleName = MODULE_BY_SEGMENT[segment] ?? null;
   // UI gating only — the backend answers 403 for anything not allowed.
   // While permissions are unloaded hasPermission says yes (no flicker).
   const can = useCallback(
@@ -468,6 +540,28 @@ const PageLayout: React.FC = () => {
   // parentless categories, "sub" the subcategories. Only the
   // Categories page declares the tabs; every other page ignores this.
   const [categoryTab, setCategoryTab] = useState<"main" | "sub">("main");
+  // Select feature: the ticked rows' ids for THIS module. The set
+  // lives for the page session (paging/filtering keeps it); moving
+  // to another module starts empty.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [pathname]);
+  const toggleRowSelection = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const togglePageSelection = useCallback((ids: string[], checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
+      return next;
+    });
+  }, []);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formMode, setFormMode] = useState<"add" | "edit">("add");
   const [formData, setFormData] = useState<ItemFormData>({});
@@ -750,12 +844,48 @@ const PageLayout: React.FC = () => {
       }));
   }, [currentConfig, capabilities, isMediaPage, canCreate]);
 
+  // Select feature: while rows are ticked, the header row CONVERTS
+  // to selection mode — the count, this module's MODIFY actions and
+  // a clear/exit. Create returns the moment the selection clears;
+  // the unselected row below is byte-identical to before.
+  const bulkDefs = BULK_ACTIONS[segment] || [];
+  const selectionActive = selectedIds.size > 0 && bulkDefs.length > 0;
+
   // The header row = the config's action buttons + Clear at the end
   // (after Refresh Data). It mirrors the FilterBar's old in-bar button
   // exactly: RotateCcw icon, primary while a search/filter is applied,
   // ghost + disabled otherwise — only its place moved, up here.
-  const headerButtons: HeaderActionButton[] = useMemo(
-    () => [
+  const headerButtons: HeaderActionButton[] = useMemo(() => {
+    if (selectionActive) {
+      const canExportRole = user?.role === "Super Admin" || user?.role === "Admin";
+      return [
+        {
+          id: "bulk-count",
+          label: `${selectedIds.size} Selected`,
+          variant: "ghost" as const,
+          disabled: true,
+        },
+        ...bulkDefs.map((def) => ({
+          id: def.id,
+          label: def.label,
+          icon: def.icon,
+          variant: def.id === "bulk-delete" ? ("primary" as const) : ("secondary" as const),
+          disabled:
+            def.permission === "delete"
+              ? !canDelete
+              : def.permission === "edit"
+                ? !canEdit
+                : !canExportRole,
+        })),
+        {
+          id: "bulk-clear",
+          label: t("Clear Selection"),
+          icon: X,
+          variant: "ghost" as const,
+        },
+      ];
+    }
+    return [
       ...btnlist,
       {
         id: "clear-filters",
@@ -764,9 +894,8 @@ const PageLayout: React.FC = () => {
         variant: clearActive ? ("primary" as const) : ("ghost" as const),
         disabled: !clearActive,
       },
-    ],
-    [btnlist, clearActive, t],
-  );
+    ];
+  }, [selectionActive, selectedIds, bulkDefs, canDelete, canEdit, user, btnlist, clearActive, t]);
 
   const formFields = useMemo(() => {
     // Not every route config declares form fields (media uses its own modal).
@@ -985,8 +1114,202 @@ const PageLayout: React.FC = () => {
     }
   }, [user, pathname, Route, exportCriteria, t, isCategoriesPage, categoryTab, sortState]);
 
+  // --- bulk (selection) actions -------------------------------------
+  // Toast rule: main point only — a count and the outcome, never the
+  // per-item detail (failed rows stay ticked so nothing is hidden).
+  const bulkToast = useCallback(
+    (succeeded: number, failedCount: number, verb: string) => {
+      if (failedCount === 0) {
+        toast.success(`${succeeded} ${t(Route).toLowerCase()} ${verb}.`);
+      } else {
+        toast.success(`${succeeded} ${verb}, ${failedCount} skipped.`);
+      }
+    },
+    [Route, t],
+  );
+
+  const runBulk = useCallback(
+    async (action: string, verb: string, extra?: Record<string, unknown>) => {
+      if (!service?.bulk) return;
+      const ids = [...selectedIds];
+      if (!ids.length) return;
+      try {
+        const result = await service.bulk(action, ids, extra);
+        const succeeded = result.succeeded?.length ?? 0;
+        const failed = result.failed ?? [];
+        if (succeeded > 0) {
+          setSelectedIds(new Set(failed.map((entry) => entry.id)));
+          setSelectedRawRow(null);
+          reload();
+          bulkToast(succeeded, failed.length, verb);
+        } else {
+          toast.error(failed[0]?.reason || t("Action failed."));
+        }
+      } catch (error) {
+        toast.error(extractApiError(error));
+      }
+    },
+    [service, selectedIds, reload, bulkToast, t],
+  );
+
+  // Bulk delete goes through the SAME warning discipline as a single
+  // delete: the delete-impact of every ticked record is fetched and
+  // AGGREGATED into the confirm dialog before anything is removed.
+  const handleBulkDelete = useCallback(async () => {
+    if (!service?.bulk) return;
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    type ImpactEntry = {
+      label: string;
+      singular: string;
+      count: number;
+      action?: string;
+    };
+    let detailsText: string | undefined;
+    if (service.deleteImpact) {
+      const impacts = await Promise.all(
+        ids.map((id) => service.deleteImpact!(id).catch(() => null)),
+      );
+      const totals = new Map<string, ImpactEntry>();
+      impacts.forEach((impact) => {
+        const links = (impact?.links as ImpactEntry[] | undefined) || [];
+        links
+          .filter((entry) => entry && entry.count > 0)
+          .forEach((entry) => {
+            const key = `${entry.action || ""}|${entry.label}`;
+            const existing = totals.get(key);
+            if (existing) existing.count += entry.count;
+            else totals.set(key, { ...entry });
+          });
+      });
+      const all = [...totals.values()];
+      const joinList = (list: ImpactEntry[]) =>
+        list
+          .map((entry) => `${entry.count} ${entry.count === 1 ? entry.singular : entry.label}`)
+          .join(", ");
+      const lines: string[] = [];
+      const removeLinks = all.filter((entry) => entry.action === "remove");
+      const promoteLinks = all.filter((entry) => entry.action === "promote");
+      const keepLinks = all.filter((entry) => entry.action === "keep");
+      if (removeLinks.length) {
+        lines.push(
+          t("These records are used in {list}. Deleting them will remove them from those places.").replace(
+            "{list}",
+            joinList(removeLinks),
+          ),
+        );
+      }
+      if (promoteLinks.length) {
+        lines.push(
+          t("{list} will become main categories.").replace("{list}", joinList(promoteLinks)),
+        );
+      }
+      if (keepLinks.length) {
+        lines.push(
+          t("Used in {list} — those records keep their history and will not be changed.").replace(
+            "{list}",
+            joinList(keepLinks),
+          ),
+        );
+      }
+      detailsText = lines.length ? lines.join("\n") : undefined;
+    }
+    const result = await confirmActionDialog({
+      title: t("Delete {count} {items}?")
+        .replace("{count}", String(ids.length))
+        .replace("{items}", t(Route).toLowerCase()),
+      message: t("They will move to Deleted Items in Settings and can be restored."),
+      confirmLabel: t("Delete"),
+      variant: "danger",
+      detailsText,
+    });
+    if (result === "cancel") return;
+    await runBulk("delete", "deleted");
+  }, [service, selectedIds, Route, t, runBulk]);
+
+  // Export Selected: the same server export as the Export button,
+  // narrowed to the ticked ids (the endpoint honours ?ids=).
+  const handleExportSelected = useCallback(async () => {
+    const role = user?.role;
+    if (role !== "Super Admin" && role !== "Admin") {
+      toast.error(t("Only Super Admin and Admin can export data."));
+      return;
+    }
+    const exportSegment =
+      pathname.split("/").filter(Boolean).pop()?.toLowerCase() || Route.toLowerCase();
+    try {
+      const response = await apiClient.get(`/export/${exportSegment}`, {
+        params: { ids: [...selectedIds].join(",") },
+        responseType: "blob",
+      });
+      const disposition = String(response.headers?.["content-disposition"] || "");
+      const match = /filename="?([^"]+)"?/.exec(disposition);
+      const fallbackDay = new Date();
+      const fallback = `${exportSegment}-selected-export-${fallbackDay.getFullYear()}-${String(
+        fallbackDay.getMonth() + 1,
+      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.xlsx`;
+      const url = URL.createObjectURL(response.data as Blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = match ? match[1] : fallback;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(t("Export downloaded."));
+    } catch (error) {
+      let message = extractApiError(error);
+      const data = (error as { response?: { data?: unknown } })?.response?.data;
+      if (typeof Blob !== "undefined" && data instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await data.text());
+          if (parsed?.message) message = sanitizeApiMessage(parsed.message);
+        } catch {
+          /* keep the generic message */
+        }
+      }
+      toast.error(message);
+    }
+  }, [user, pathname, Route, selectedIds, t]);
+
+  const handleBulkAction = useCallback(
+    async (btnId: string) => {
+      if (btnId === "bulk-clear") {
+        setSelectedIds(new Set());
+        return;
+      }
+      if (btnId === "bulk-count") return;
+      if (btnId === "bulk-delete") return handleBulkDelete();
+      if (btnId === "bulk-export") return handleExportSelected();
+      if (btnId === "bulk-publish") return runBulk("status", "published", { status: "published" });
+      if (btnId === "bulk-draft") return runBulk("status", "set to draft", { status: "draft" });
+      if (btnId === "bulk-approve") return runBulk("approve", "approved");
+      if (btnId === "bulk-reject") return runBulk("reject", "rejected");
+      if (btnId === "bulk-activate") return runBulk("activate", "activated");
+      if (btnId === "bulk-deactivate") return runBulk("deactivate", "deactivated");
+      if (btnId.startsWith("bulk-status:")) {
+        const status = btnId.slice("bulk-status:".length);
+        if (status === "cancelled") {
+          const confirmed = await confirmDialog({
+            title: t("Cancel {count} orders?").replace("{count}", String(selectedIds.size)),
+            message: t(
+              "Stock and coupons are returned for each order, exactly as when cancelling one order.",
+            ),
+            confirmLabel: t("Mark Cancelled"),
+            variant: "danger",
+          });
+          if (!confirmed) return;
+        }
+        return runBulk("status", "updated", { status });
+      }
+    },
+    [handleBulkDelete, handleExportSelected, runBulk, selectedIds, t],
+  );
+
   const handleBtnClick = useCallback(
     (btnId: string) => {
+      if (btnId.startsWith("bulk-")) {
+        void handleBulkAction(btnId);
+        return;
+      }
       if (btnId === "new-item") {
         setFormMode("add");
         setFormData(buildInitialFormValues());
@@ -1000,7 +1323,7 @@ const PageLayout: React.FC = () => {
         setClearSignal((n) => n + 1);
       }
     },
-    [buildInitialFormValues, reload, handleExport],
+    [buildInitialFormValues, reload, handleExport, handleBulkAction],
   );
 
   const handleEditItem = useCallback(() => {
@@ -1852,6 +2175,10 @@ const PageLayout: React.FC = () => {
                 sortableColumns={sortableColumns}
                 sortState={sortState}
                 onSortChange={handleSortChange}
+                selectable={bulkDefs.length > 0}
+                checkedIds={selectedIds}
+                onToggleRow={toggleRowSelection}
+                onTogglePage={togglePageSelection}
               />
             </div>
 

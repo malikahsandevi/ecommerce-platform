@@ -245,6 +245,49 @@ export default function SettingsPage() {
     }
   };
 
+  // Bulk user delete (select feature): ONE confirm + ONE Settings
+  // Lock password check for the whole batch, then the existing
+  // per-user delete per account — the per-account guards (ownership,
+  // last Super Admin) run server-side per item, and the summary
+  // reports honestly how many went and how many were skipped.
+  const deleteUsers = async (ids: string[]) => {
+    if (!ids.length) return;
+    const confirmed = await confirmDialog({
+      title: t("Delete {count} users?").replace("{count}", String(ids.length)),
+      message: t("They will move to Deleted Items in Settings and can be restored."),
+      confirmLabel: t("Delete"),
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to delete these users."),
+      confirmLabel: t("Verify & Delete"),
+    });
+    if (!securityPassword) return;
+    const succeededIds: string[] = [];
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await settingsService.deleteUser(id, securityPassword);
+        succeededIds.push(id);
+      } catch {
+        failed += 1;
+      }
+    }
+    if (succeededIds.length) {
+      const gone = new Set(succeededIds);
+      setUsers((currentUsers) => currentUsers.filter((user) => !gone.has(String(user._id))));
+    }
+    if (succeededIds.length && !failed) {
+      toast.success(`${succeededIds.length} users deleted.`);
+    } else if (succeededIds.length) {
+      toast.success(`${succeededIds.length} deleted, ${failed} skipped.`);
+    } else {
+      toast.error(t("Unable to delete users."));
+    }
+  };
+
   const resetUserTwoFactor = async (id: string) => {
     const target = users.find((user) => user._id === id);
     const confirmed = await confirmDialog({
@@ -500,6 +543,7 @@ export default function SettingsPage() {
             saving={saving}
             onSave={saveSection}
             onDeleteUser={(id) => void deleteUser(id)}
+            onDeleteUsers={(ids) => void deleteUsers(ids)}
             onUpdateUser={updateUser}
             onCreateUser={createUser}
             onResetUserTwoFactor={(id) => void resetUserTwoFactor(id)}

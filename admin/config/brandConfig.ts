@@ -54,7 +54,6 @@ export const brandConfig = {
   searchFields: ["name", "slug", "website", "code"],
 
   columnHeaders: {
-    _id: "ID",
     name: "Name",
     slug: "Slug",
     website: "Website",
