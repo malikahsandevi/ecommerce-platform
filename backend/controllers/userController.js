@@ -6,6 +6,7 @@ const { getAllRoleNames, getEffectivePermissions } = require('../utils/permissio
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 const FAVORITE_CATEGORY_LIMIT = 3;
 const favoriteCategoryError = (res) =>
@@ -50,6 +51,17 @@ const getUsers = async (req, res) => {
         const scope = await callerReadScope(req);
         const users = await User.find({ ...NOT_DELETED, ...scopeFilter(scope) }).select('-password');
         await User.withCodes(users);
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — the scope filter above has already run,
+        // so the page and its summary cover exactly the caller's
+        // visible set, as the legacy list did. See utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'users',
+                segment: 'customers',
+                rows: users,
+            });
+        }
         res.json(users);
     } catch (error) {
         sendError(res, error, 500);

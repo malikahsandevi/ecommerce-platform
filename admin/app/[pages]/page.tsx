@@ -56,15 +56,18 @@ import {
   getCapabilities,
   getResourceService,
   mediaService,
+  ListSummary,
 } from "@/services/resourceRegistry";
 import { EntityOption, EntityOptions } from "@/services/types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
-// The panel searches, filters and paginates over one fetched batch, so pull a
-// generous page in a single request rather than round-tripping on each keypress.
-const MAX_ROWS = 200;
+// Lists are paginated SERVER-side (Phase 15): the panel sends its
+// search + filters + date range + sort + page to the list endpoint
+// and renders exactly the page it gets back — see the fetch effect
+// below and backend/utils/listQuery.js. Page sizes are the house
+// Pagination component's (5 / 10 / 20 / 50), default 10.
 const DEFAULT_PAGE_SIZE = 10;
 
 /** Replaces config dropdown options with the live ones loaded from the API. */
@@ -320,15 +323,6 @@ function productCategoryId(item: Row): string {
   return category ? String(category) : "";
 }
 
-/** A product's own category display name, when the ref is populated. */
-function productCategoryName(item: Row): string {
-  const category = item.category as { name?: unknown } | null | undefined;
-  if (category && typeof category === "object") {
-    return String(category.name || "");
-  }
-  return "";
-}
-
 /** A category row's parent id (the list API populates the ref, so
  *  it is normally an object; a bare id string is handled too). An
  *  empty string means the row is a MAIN category. */
@@ -502,8 +496,10 @@ const PageLayout: React.FC = () => {
     pathname.includes("/reviews") || Route.toLowerCase() === "reviews";
 
   // --- data state ---------------------------------------------------------
+  // `items` is the CURRENT PAGE only (server-paginated, Phase 15);
+  // `summary` carries the full-set statistics the stat cards count.
   const [items, setItems] = useState<Row[]>([]);
-  const [displayItems, setDisplayItems] = useState<Row[]>([]);
+  const [summary, setSummary] = useState<ListSummary | null>(null);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [options, setOptions] = useState<EntityOptions>({});
   // True once the dropdown-options request has settled for the current
@@ -604,6 +600,73 @@ const PageLayout: React.FC = () => {
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
+  // Server mode FilterBar never emits filtered rows (the server
+  // filters); its onDataChange prop is still required by its type.
+  const noopDataChange = useCallback(() => {}, []);
+
+  // --- server-side pagination (Phase 15) ----------------------------------
+  // The FilterBar reports its criteria exactly as it always has (the
+  // exportCriteria state — the Data Export sends the same criteria to
+  // its own endpoint); the list now consumes them too. The search
+  // text is debounced 300 ms, the same delay the SearchBar used to
+  // debounce its client-side filtering, so typing feels identical.
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setDebouncedSearch(exportCriteria.search || ""),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [exportCriteria.search]);
+
+  // The Categories hierarchy tab scopes the list server-side through
+  // the same parentScope filter the export mirrors.
+  const effectiveFilters = useMemo(() => {
+    const filters = { ...(exportCriteria.filters || {}) };
+    if (isCategoriesPage) filters.parentScope = categoryTab;
+    return filters;
+  }, [exportCriteria.filters, isCategoriesPage, categoryTab]);
+
+  const listParams = useMemo(
+    () => ({
+      page: currentPage,
+      pageSize: itemsPerPage,
+      search: debouncedSearch || undefined,
+      filters: JSON.stringify(effectiveFilters),
+      from: exportCriteria.dateRange?.from || undefined,
+      to: exportCriteria.dateRange?.to || undefined,
+      sortKey: sortState?.key || undefined,
+      sortDir: sortState?.dir || undefined,
+    }),
+    [
+      currentPage,
+      itemsPerPage,
+      debouncedSearch,
+      effectiveFilters,
+      exportCriteria.dateRange,
+      sortState,
+    ],
+  );
+
+  // Any change to WHAT is listed (criteria, sort, tab, page size)
+  // returns to page 1 — the old client pipeline did the same whenever
+  // the displayed set changed.
+  const criteriaKey = useMemo(
+    () => JSON.stringify({ ...listParams, page: 0 }),
+    [listParams],
+  );
+  const appliedCriteriaKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (appliedCriteriaKeyRef.current === null) {
+      appliedCriteriaKeyRef.current = criteriaKey;
+      return;
+    }
+    if (appliedCriteriaKeyRef.current !== criteriaKey) {
+      appliedCriteriaKeyRef.current = criteriaKey;
+      setCurrentPage(1);
+    }
+  }, [criteriaKey]);
+
   // --- fetch the list -----------------------------------------------------
   useEffect(() => {
     // No view permission → the page renders the permission notice and
@@ -615,31 +678,46 @@ const PageLayout: React.FC = () => {
     setIsLoading(true);
 
     service
-      .list({ page: 1, limit: MAX_ROWS })
-      .then(({ items: rows, meta: pageMeta }) => {
+      .list(listParams)
+      .then(({ items: rows, meta: pageMeta, summary: listSummary }) => {
         if (cancelled) return;
         setItems(rows);
-        setDisplayItems(rows);
         setMeta(pageMeta);
+        setSummary(listSummary);
         // Single source of truth: the details panel renders the row
         // object captured when it was clicked, so without this the
         // panel keeps showing pre-edit values while the table (fed by
         // this refetch) shows the saved ones — the two views disagree
         // until the row is clicked again. Re-point the selection at
-        // the FRESH row with the same id from this fetch; if the
-        // record no longer exists, clear the selection.
+        // the FRESH row with the same id from this fetch. The row may
+        // sit on another page now (an edit can move it under the
+        // active sort), so fall back to fetching it by id; only a
+        // record that no longer exists clears the selection.
         setSelectedRawRow((prev) => {
           if (!prev) return prev;
           const prevId = String(prev._id || prev.id);
-          return (
-            rows.find((row) => String(row._id || row.id) === prevId) ?? null
+          const fresh = rows.find(
+            (row) => String(row._id || row.id) === prevId,
           );
+          if (fresh) return fresh;
+          if (service.getById) {
+            service
+              .getById(prevId)
+              .then((row) => {
+                if (!cancelled && row) setSelectedRawRow(row as Row);
+              })
+              .catch(() => {
+                if (!cancelled) setSelectedRawRow(null);
+              });
+            return prev;
+          }
+          return null;
         });
       })
       .catch((error) => {
         if (cancelled) return;
         setItems([]);
-        setDisplayItems([]);
+        setSummary(null);
         toast.error(extractApiError(error));
       })
       .finally(() => {
@@ -649,7 +727,18 @@ const PageLayout: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [service, isAuthenticated, reloadToken, canView]);
+  }, [service, isAuthenticated, reloadToken, canView, listParams]);
+
+  // A page beyond the end (the last row of the last page was just
+  // deleted, or a filter narrowed the set) steps back to the real
+  // last page instead of showing an empty table over a live total.
+  const totalPages = Math.max(
+    1,
+    Math.ceil((meta?.total ?? 0) / itemsPerPage),
+  );
+  useEffect(() => {
+    if (meta && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [meta, currentPage, totalPages]);
 
   // --- fetch dropdown options --------------------------------------------
   useEffect(() => {
@@ -689,11 +778,6 @@ const PageLayout: React.FC = () => {
     setSortState(null);
   }, [currentConfig]);
 
-  // Any change to what is displayed returns to page 1.
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [displayItems]);
-
   // --- derived data -------------------------------------------------------
   // The page's dropdown filters come from its route config. Media also
   // gets a file-type filter whose options are derived from the loaded
@@ -705,29 +789,29 @@ const PageLayout: React.FC = () => {
   const filtersData = useMemo<FilterConfigItem[]>(() => {
     const base = (currentConfig.filters || []) as unknown as FilterConfigItem[];
     if (isProductsPage) {
-      const nameById = new Map<string, string>();
-      items.forEach((item) => {
-        const id = productCategoryId(item);
-        if (id && !nameById.has(id)) {
-          nameById.set(id, productCategoryName(item) || id);
-        }
-      });
-      if (nameById.size === 0) return base;
-      const categoryOptions = [...nameById.entries()]
-        .map(([value, label]) => ({ label, value }))
-        .sort((a, b) => a.label.localeCompare(b.label));
+      // The Category filter's options are the categories actually
+      // present among the records — the server totals them over the
+      // full set into the summary (Phase 15); the panel used to
+      // derive them from the loaded rows. matchValue stays for the
+      // config's shape; in server mode the server applies its own
+      // mirror of it (the category bucket in exportFilter).
+      const facets = summary?.categoryFacets || [];
+      if (facets.length === 0) return base;
       return [
         ...base,
         {
           id: "category",
           placeholder: t("All Categories"),
-          options: [{ label: t("All Categories"), value: "all" }, ...categoryOptions],
+          options: [
+            { label: t("All Categories"), value: "all" },
+            ...facets.map((facet) => ({ label: facet.label, value: facet.value })),
+          ],
           matchValue: (item: Row) => productCategoryId(item),
         },
       ];
     }
     if (!isMediaPage) return base;
-    const present = new Set(items.map(mediaTypeBucket));
+    const present = new Set(summary?.mediaTypes || []);
     const typeOptions = MEDIA_TYPE_META.filter((meta) => present.has(meta.value)).map(
       (meta) => ({ label: t(meta.label), value: meta.value }),
     );
@@ -741,7 +825,7 @@ const PageLayout: React.FC = () => {
         matchValue: (item: Row) => mediaTypeBucket(item),
       },
     ];
-  }, [currentConfig, isMediaPage, isProductsPage, items]);
+  }, [currentConfig, isMediaPage, isProductsPage, summary]);
 
   // Categories hierarchy tabs: the config declares the two tabs;
   // the list flow below (FilterBar → table → pagination, and the
@@ -753,14 +837,10 @@ const PageLayout: React.FC = () => {
       hierarchyTabs?: { id: string; label: string }[];
     }
   ).hierarchyTabs;
-  const scopedItems = useMemo(() => {
-    if (!isCategoriesPage || !hierarchyTabs) return items;
-    return items.filter((item) =>
-      categoryTab === "sub"
-        ? categoryRowParentId(item) !== ""
-        : categoryRowParentId(item) === "",
-    );
-  }, [items, isCategoriesPage, hierarchyTabs, categoryTab]);
+  // The Categories hierarchy tabs scope the list SERVER-side now
+  // (the parentScope filter in effectiveFilters above) — the tab's
+  // rows arrive already scoped, exactly as the export of the same
+  // tab contains them.
 
   // The Sub tab's table carries the Parent Category column; the Main
   // tab keeps the config's exact columns.
@@ -770,15 +850,14 @@ const PageLayout: React.FC = () => {
           .subColumnHeaders ?? currentConfig.columnHeaders)
       : currentConfig.columnHeaders;
 
-  const totalPages = Math.max(1, Math.ceil(displayItems.length / itemsPerPage));
-
   // --- table sorting (Part 4) -----------------------------------------
-  // The shell fetches the module's full set and paginates client-side,
-  // so the ordering lives here too: the full filtered set is sorted
-  // BEFORE the page slice. Default = newest first (createdAt desc).
-  // A header arrow (the config's sortableColumns) overrides it, and
-  // values are read from the RAW rows — never the formatted cells.
-  // Rows missing the sorted value always land last, either direction.
+  // The ordering is the SERVER's now (Phase 15): sortState rides in
+  // listParams and the endpoint returns the page already ordered —
+  // the same columns and the same rules the export mirrors (default
+  // = newest first; a header arrow on the config's sortableColumns
+  // overrides; rows missing the value land last either direction).
+  // Only the column DECLARATIONS stay client-side (CreateTable reads
+  // their keys to draw the arrows).
   const sortableColumns = (
     currentConfig as unknown as {
       sortableColumns?: Record<
@@ -791,36 +870,6 @@ const PageLayout: React.FC = () => {
       >;
     }
   ).sortableColumns;
-  const sortedItems = useMemo(() => {
-    const spec = sortState ? sortableColumns?.[sortState.key] : undefined;
-    const read = (row: Row): unknown => {
-      if (sortState && spec) {
-        if (spec.get) return spec.get(row);
-        return row[spec.field ?? sortState.key];
-      }
-      return row.createdAt;
-    };
-    const type = sortState && spec ? (spec.type ?? "string") : "date";
-    const dir = sortState ? sortState.dir : "desc";
-    const isMissing = (value: unknown) =>
-      value === undefined || value === null || value === "";
-    return [...displayItems].sort((a, b) => {
-      const va = read(a);
-      const vb = read(b);
-      const missingA = isMissing(va);
-      const missingB = isMissing(vb);
-      if (missingA || missingB) return missingA === missingB ? 0 : missingA ? 1 : -1;
-      let cmp: number;
-      if (type === "number") cmp = Number(va) - Number(vb);
-      else if (type === "date")
-        cmp = new Date(String(va)).getTime() - new Date(String(vb)).getTime();
-      else
-        cmp = String(va).localeCompare(String(vb), undefined, {
-          sensitivity: "base",
-        });
-      return dir === "asc" ? cmp : -cmp;
-    });
-  }, [displayItems, sortState, sortableColumns]);
 
   const handleSortChange = useCallback((key: string) => {
     setSortState((prev) =>
@@ -831,11 +880,6 @@ const PageLayout: React.FC = () => {
     setCurrentPage(1);
   }, []);
 
-  const pagedItems = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
-    return sortedItems.slice(start, start + itemsPerPage);
-  }, [sortedItems, currentPage, itemsPerPage]);
-
   // The config union types each route's mappers with its own row shape, so
   // read them through one permissive signature.
   const tableMapper = (currentConfig as unknown as { mapTableData?: (row: Row) => Row })
@@ -845,9 +889,9 @@ const PageLayout: React.FC = () => {
   ).mapDetailData;
 
   const formattedTableData = useMemo(() => {
-    return tableMapper ? pagedItems.map((item) => tableMapper(item)) : pagedItems;
+    return tableMapper ? items.map((item) => tableMapper(item)) : items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagedItems, tableMapper, currencyCode]);
+  }, [items, tableMapper, currencyCode]);
 
   const selectedDetailData = useMemo(() => {
     if (!selectedRawRow) return null;
@@ -932,6 +976,16 @@ const PageLayout: React.FC = () => {
     ];
   }, [selectionActive, selectedIds, bulkDefs, canDelete, canEdit, user, btnlist, clearActive, t]);
 
+  // Categories hierarchy helpers walk the WHOLE tree (the descendant
+  // guard, the edit form's subcategories block, the detail panel's
+  // Sub Categories section) — a server-paginated page no longer
+  // carries it, so they read the option load's raw category rows
+  // (the Categories page's option load fetches them anyway).
+  const categoryRows = useMemo<Row[]>(
+    () => (options.categoryRecords as Row[] | undefined) ?? items,
+    [options.categoryRecords, items],
+  );
+
   const formFields = useMemo(() => {
     // Not every route config declares form fields (media uses its own modal).
     const base = (currentConfig as { formFields?: FormField[] }).formFields || [];
@@ -959,7 +1013,7 @@ const PageLayout: React.FC = () => {
       fields = routed.filter((field) => field.name !== "parentCategory");
     } else {
       const banned = editing
-        ? categoryDescendantIds(String(editing._id || editing.id), items)
+        ? categoryDescendantIds(String(editing._id || editing.id), categoryRows)
         : new Set<string>();
       if (editing) banned.add(String(editing._id || editing.id));
       fields = routed.map((field) => {
@@ -979,7 +1033,7 @@ const PageLayout: React.FC = () => {
     // pattern) — the block is display-only: nothing in it is
     // editable and nothing about it is saved. No subs → no block.
     if (editing) {
-      const subs = directSubcategories(String(editing._id || editing.id), items);
+      const subs = directSubcategories(String(editing._id || editing.id), categoryRows);
       if (subs.length > 0) {
         fields = [
           ...fields,
@@ -1793,6 +1847,27 @@ const PageLayout: React.FC = () => {
     [handleOpenUsage],
   );
 
+  // Hand-off by-id fallback (Phase 15): with server pagination the
+  // clicked record may sit on another page of the (narrowed) list,
+  // so when it is not among the loaded rows it is fetched directly —
+  // once per hand-off + id, so a vanished record never loops.
+  const handoffFetchRef = useRef<Set<string>>(new Set());
+  const fetchHandoffRow = useCallback(
+    (key: string, id: string, apply: (row: Row) => void) => {
+      if (!service?.getById || handoffFetchRef.current.has(key)) return;
+      handoffFetchRef.current.add(key);
+      service
+        .getById(id)
+        .then((row) => {
+          if (row) apply(row as Row);
+        })
+        .catch(() => {
+          /* the record is gone — the hand-off simply does not open */
+        });
+    },
+    [service],
+  );
+
   useEffect(() => {
     if (items.length === 0) return;
     const pageType = pathname.startsWith("/products")
@@ -1826,12 +1901,22 @@ const PageLayout: React.FC = () => {
       /* ignore */
     }
     const row = items.find((item) => String(item._id || item.id) === target);
-    if (!row) return;
+    if (!row) {
+      // Server pagination (Phase 15): the record may sit on another
+      // page — fetch it by id and open the same edit form.
+      fetchHandoffRow(`openEntity:${target}`, target, (fetched) => {
+        setSelectedRawRow(fetched);
+        setFormMode("edit");
+        setFormData(buildInitialFormValues(fetched));
+        setIsModalOpen(true);
+      });
+      return;
+    }
     setSelectedRawRow(row);
     setFormMode("edit");
     setFormData(buildInitialFormValues(row));
     setIsModalOpen(true);
-  }, [pathname, items, buildInitialFormValues]);
+  }, [pathname, items, buildInitialFormValues, fetchHandoffRow]);
 
   // --- Global-search handoff for media (TopBar search → Media edit) --
   // Clicking a media result in the TopBar search stores its id under
@@ -1851,11 +1936,19 @@ const PageLayout: React.FC = () => {
       /* ignore */
     }
     const row = items.find((item) => String(item._id || item.id) === target);
-    if (!row) return;
+    if (!row) {
+      // Server pagination (Phase 15): same by-id fallback as above.
+      fetchHandoffRow(`openMedia:${target}`, target, (fetched) => {
+        setSelectedRawRow(fetched);
+        setFormMode("edit");
+        setIsModalOpen(true);
+      });
+      return;
+    }
     setSelectedRawRow(row);
     setFormMode("edit");
     setIsModalOpen(true);
-  }, [isMediaPage, items]);
+  }, [isMediaPage, items, fetchHandoffRow]);
 
   // --- "Create New" handoff (product form → Categories / Brands) -------
   // When the product form's Category/Brand list is empty, its dropdown
@@ -1973,7 +2066,21 @@ const PageLayout: React.FC = () => {
           "",
       );
       const row = items.find((item) => String(item._id || item.id) === rowId);
-      if (!row) return; // the record vanished meanwhile — no reopen
+      if (!row) {
+        // Server pagination (Phase 15): the record may sit on
+        // another page — reopen from a by-id fetch instead of
+        // treating it as vanished; a failed fetch keeps the old
+        // no-reopen outcome.
+        if (rowId) {
+          fetchHandoffRow(`createNewReturn:${rowId}`, rowId, (fetched) => {
+            setSelectedRawRow(fetched);
+            setFormMode("edit");
+            setFormData({ ...(flow.formData || {}), ...patch });
+            setIsModalOpen(true);
+          });
+        }
+        return;
+      }
       setSelectedRawRow(row);
       setFormMode("edit");
     } else {
@@ -1981,7 +2088,7 @@ const PageLayout: React.FC = () => {
     }
     setFormData({ ...(flow.formData || {}), ...patch });
     setIsModalOpen(true);
-  }, [pathname, optionsLoaded, options, items]);
+  }, [pathname, optionsLoaded, options, items, fetchHandoffRow]);
 
   // Click-through hand-off (TopBar bell / messages, global search,
   // dashboard cards): the target record is handed over via
@@ -2060,7 +2167,22 @@ const PageLayout: React.FC = () => {
       const row = items.find(
         (item) => String(item._id || item.id) === String(targetId),
       );
-      if (!row) return; // list not loaded yet — a later run catches it
+      if (!row) {
+        // Not among the loaded rows: the list may still be loading
+        // (a later run catches it then) — and with server pagination
+        // the record may live on another page entirely, so fetch it
+        // by id once as the fallback. The storage entry is consumed
+        // only when the record actually opens.
+        fetchHandoffRow(`openRecord:${parsed.ts || ""}:${targetId}`, String(targetId), (fetched) => {
+          try {
+            sessionStorage.removeItem("openRecord");
+          } catch {
+            /* ignore */
+          }
+          setSelectedRawRow(fetched);
+        });
+        return;
+      }
       try {
         sessionStorage.removeItem("openRecord");
       } catch {
@@ -2071,26 +2193,13 @@ const PageLayout: React.FC = () => {
     tryOpenRecord();
     window.addEventListener("admin:open-record", tryOpenRecord);
     return () => window.removeEventListener("admin:open-record", tryOpenRecord);
-  }, [items, pathname]);
+  }, [items, pathname, fetchHandoffRow]);
 
   const isBusy = isLoading || isRestoring;
-  const isTruncated = Boolean(meta && meta.total > items.length);
 
-  // A truncated list used to be announced by the old inline banner; it
-  // is an info toast now, fired once per route + total so reloads and
-  // re-renders don't repeat it.
-  const truncatedToastKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isTruncated || !meta) return;
-    const key = `${Route}:${meta.total}`;
-    if (truncatedToastKeyRef.current === key) return;
-    truncatedToastKeyRef.current = key;
-    toast.info(
-      t("Showing the first {count} of {total} records. Narrow the search to see the rest.")
-        .replace("{count}", String(items.length))
-        .replace("{total}", String(meta.total)),
-    );
-  }, [isTruncated, meta, items.length, Route]);
+  // The old "showing the first N of M" truncation toast is gone with
+  // the 200-row cap it announced (Phase 15): every record is now
+  // reachable through the pager, so there is nothing to warn about.
 
   // Direct access to a module the role cannot view: the page's own
   // header shell with the shared permission notice below it — the
@@ -2155,9 +2264,9 @@ const PageLayout: React.FC = () => {
         <section className="flex flex-1 flex-col min-w-0 xl:min-w-158 min-h-0 bg-[var(--background)] space-y-3 lg:overflow-hidden">
           <div className="w-full shrink-0">
             {isMediaPage ? (
-              <MediaStats items={items} isLoading={isBusy} />
+              <MediaStats items={items} summary={summary} isLoading={isBusy} />
             ) : (
-              <StatsGrid pageUrl={Route.toLowerCase()} items={items} isLoading={isBusy} />
+              <StatsGrid pageUrl={Route.toLowerCase()} items={items} summary={summary} isLoading={isBusy} />
             )}
           </div>
 
@@ -2198,11 +2307,12 @@ const PageLayout: React.FC = () => {
             <div className="shrink-0 bg-[var(--surface)] px-3 sm:px-3 pt-3 pb-1">
               <FilterBar
                 key={pathname}
-                sourceData={scopedItems as never}
+                serverSide
+                sourceData={items as never}
                 searchableFieldsKeys={currentConfig.searchFields}
                 searchPlaceholder={t("Search {route}...").replace("{route}", t(Route).toLowerCase())}
                 filtersData={filtersData}
-                onDataChange={setDisplayItems}
+                onDataChange={noopDataChange}
                 onCriteriaChange={setExportCriteria}
                 searchHandoff={searchHandoff}
                 filterHandoff={filterHandoff}
@@ -2252,7 +2362,7 @@ const PageLayout: React.FC = () => {
                 currentPage={currentPage}
                 totalPages={totalPages}
                 itemsPerPage={itemsPerPage}
-                totalItems={displayItems.length}
+                totalItems={meta?.total ?? 0}
                 onPageChange={(page) => setCurrentPage(page)}
                 onItemsPerPageChange={(limit) => {
                   setItemsPerPage(limit);
@@ -2282,7 +2392,7 @@ const PageLayout: React.FC = () => {
             isCategoriesPage && selectedRawRow ? (
               <CategorySubcategoriesSection
                 parentId={String(selectedRawRow._id || selectedRawRow.id)}
-                items={items}
+                items={categoryRows}
                 onOpen={(id) => {
                   // Same hand-off as a table-row click: the panel
                   // re-points at the fresh row from the loaded set.

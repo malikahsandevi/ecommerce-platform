@@ -103,12 +103,23 @@ const BUCKETS = {
         return 'in_stock';
     },
     // admin/config/productConfig.ts stockThreshold filter: the
-    // dashboard low-stock rule (0 < stock ≤ lowStockThreshold).
+    // dashboard low-stock rule (0 < stock ≤ lowStockThreshold) —
+    // including its Phase-10 variant clause: a combination sitting
+    // in the same band flags the product even when the total stock
+    // is healthy. (This bucket previously checked the total only, so
+    // the export could disagree with the panel for variant products;
+    // aligned when the lists moved server-side, Phase 15.)
     stockThreshold(row) {
+        const threshold = Number(row.lowStockThreshold ?? 10);
         const stock = Number(row.stock ?? 0);
-        return stock > 0 && stock <= Number(row.lowStockThreshold ?? 10)
-            ? 'at_threshold'
-            : 'above_threshold';
+        if (stock > 0 && stock <= threshold) return 'at_threshold';
+        const variantLow = (Array.isArray(row.variantItems) ? row.variantItems : []).some(
+            (item) => {
+                const variantStock = Number(item?.stock ?? 0);
+                return variantStock > 0 && variantStock <= threshold;
+            },
+        );
+        return variantLow ? 'at_threshold' : 'above_threshold';
     },
     priceRange(row) {
         const price = Number(row.price ?? 0);

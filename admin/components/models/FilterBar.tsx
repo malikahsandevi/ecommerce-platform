@@ -70,6 +70,21 @@ export interface FilterBarProps<TSearchData extends SearchableEntityRecord> {
   // Consolidated Emission Callback
   onDataChange: (filteredData: TSearchData[]) => void;
 
+  /**
+   * Server-paginated mode (Phase 15): the bar owns NO filtering —
+   * the parent fetches each page from the server with the criteria
+   * this bar reports through `onCriteriaChange` (search + dropdowns
+   * + date range, the same channel the Data Export has always used).
+   * The client pipeline below is skipped, the SearchBar filters an
+   * empty source (its result channel is ignored; its query channel
+   * still reports every keystroke), and the header Clear also
+   * empties the search box — in this mode the typed term alone
+   * drives the list, so a reset that left it behind would lie.
+   * Default off: the Activity and Returns pages keep the client
+   * pipeline exactly as before.
+   */
+  serverSide?: boolean;
+
   /** Optional: reports the current search + filter + date criteria
    * whenever any of them changes (Data Export mirrors them server-side). */
   onCriteriaChange?: (criteria: FilterCriteria) => void;
@@ -113,6 +128,7 @@ export const FilterBar = <TSearchData extends SearchableEntityRecord>({
   dateField = "createdAt",
   onDataChange,
   onCriteriaChange,
+  serverSide = false,
   clearSignal = 0,
   onClearActiveChange,
   searchHandoff = null,
@@ -239,6 +255,9 @@ export const FilterBar = <TSearchData extends SearchableEntityRecord>({
 
   // Main Combined Filter Logic
   useEffect(() => {
+    // Server mode: the parent fetches filtered pages itself — this
+    // pipeline must not emit (its input is only the current page).
+    if (serverSide) return;
     let result = searchedData;
     const configById = new Map(filtersData.map((f) => [f.id, f]));
 
@@ -277,13 +296,15 @@ export const FilterBar = <TSearchData extends SearchableEntityRecord>({
     onDataChange(result);
     // storeTz is a dependency so the pipeline re-runs when the store
     // timezone lands after sign-in (the day keys can shift by one).
-  }, [searchedData, filterValues, filtersData, dateRange, dateField, onDataChange, storeTz]);
+  }, [searchedData, filterValues, filtersData, dateRange, dateField, onDataChange, storeTz, serverSide]);
 
   // Active Checks
   const isDropdownFilterActive = Object.values(filterValues).some(
     (value) => value && value !== "all",
   );
-  const isSearchActive = searchedData.length !== sourceData.length;
+  const isSearchActive = serverSide
+    ? searchQuery.trim() !== ""
+    : searchedData.length !== sourceData.length;
 
   // Clear button is active only when search or filter is applied —
   // an applied date range counts, so the header Clear lights up for
@@ -312,10 +333,11 @@ export const FilterBar = <TSearchData extends SearchableEntityRecord>({
       {/* Dynamic Search Bar */}
       <SearchBar<TSearchData>
         className="w-full min-w-0 max-w-full md:min-w-40 md:max-w-76 lg:max-w-84 border-[var(--border)]"
-        searchSourceData={sourceData}
+        searchSourceData={serverSide ? [] : sourceData}
         searchableFieldsKeys={searchableFieldsKeys}
-        onSearchResultsUpdate={setSearchedData}
+        onSearchResultsUpdate={serverSide ? () => {} : setSearchedData}
         onQueryChange={setSearchQuery}
+        clearNonce={serverSide ? clearSignal : undefined}
         searchPlaceholder={t(searchPlaceholder)}
         searchVariant={searchVariant}
         searchSize={searchSize}

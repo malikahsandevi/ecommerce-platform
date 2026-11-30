@@ -137,7 +137,18 @@ function StatRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
  * ONCE in every total.
  * Everything is computed from the API — nothing is hard-coded.
  */
-export default function MediaStats({ items, isLoading = false }: { items: Row[]; isLoading?: boolean }) {
+export default function MediaStats({
+  items,
+  summary = null,
+  isLoading = false,
+}: {
+  items: Row[];
+  /** Full-set statistics from the server-paginated list (Phase 15):
+   *  the library total + per-status counts without every record in
+   *  the browser. Falls back to counting `items` when absent. */
+  summary?: { total: number; byStatus: Record<string, number> } | null;
+  isLoading?: boolean;
+}) {
   const { t } = useLanguage();
   const [storage, setStorage] = useState<StorageInfo | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -170,7 +181,7 @@ export default function MediaStats({ items, isLoading = false }: { items: Row[];
   const storagePending = storage === null && !storageFailed;
 
   // Refetch when the row count changes (upload/delete) as well as on mount.
-  const itemCount = items.length;
+  const itemCount = summary ? summary.total : items.length;
   useEffect(() => fetchStorage(), [fetchStorage, itemCount]);
 
   const entries = useMemo(() => storage?.entries || [], [storage]);
@@ -194,7 +205,9 @@ export default function MediaStats({ items, isLoading = false }: { items: Row[];
 
   const cards = useMemo<StatCardProps[]>(() => {
     const byStatus = (status: string) =>
-      items.filter((item) => String(item.status || "published") === status).length;
+      summary
+        ? summary.byStatus[status] || 0
+        : items.filter((item) => String(item.status || "published") === status).length;
 
     const published = byStatus("published");
     const draft = byStatus("draft");
@@ -407,7 +420,7 @@ export default function MediaStats({ items, isLoading = false }: { items: Row[];
     return [
       {
         title: t("Media Library"),
-        value: items.length.toLocaleString(),
+        value: itemCount.toLocaleString(),
         change: "",
         isPositive: true,
         period: "",
@@ -477,7 +490,7 @@ export default function MediaStats({ items, isLoading = false }: { items: Row[];
         theme: "purple",
       },
     ] as StatCardProps[];
-  }, [items, storage, entries, uploadableEntries, targetBusy, handleTargetChange, isLoading, storagePending, t]);
+  }, [items, summary, itemCount, storage, entries, uploadableEntries, targetBusy, handleTargetChange, isLoading, storagePending, t]);
 
   return (
     <div className="w-full">

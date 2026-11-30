@@ -10,6 +10,7 @@ const { requirePermission, requireAnyPermission } = require('../middleware/permi
 const { resolveCoupon } = require('../utils/coupon');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // DEFAULT-DENY (Claude Section 9 follow-up): the group guard makes
 // authentication this router's default — a route added here tomorrow
@@ -100,6 +101,15 @@ const getAllCoupons = async (req, res) => {
     try {
         const items = await populateScope(Coupon.find({ ...NOT_DELETED }));
         if (typeof Coupon.withCodes === 'function') await Coupon.withCodes(items);
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — see utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'coupons',
+                segment: 'coupons',
+                rows: items,
+            });
+        }
         res.json(items);
     } catch (error) {
         sendError(res, error, 500);

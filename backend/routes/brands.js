@@ -17,6 +17,7 @@ router.use(protect, requireStaff);
 router.post('/batch', protect, batchPermission('brands'), makeBatchHandler('brands'));
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 
 // List brands with the real number of products for each one.
@@ -31,10 +32,20 @@ router.get('/', protect, requirePermission('Brands', 'view'), async (req, res) =
         ]);
         await Brand.withCodes(brands);
         const byId = new Map(counts.map((entry) => [String(entry._id), entry.count]));
-        res.json(brands.map((brand) => ({
+        const rows = brands.map((brand) => ({
             ...brand,
             productsCount: byId.get(String(brand._id)) || 0,
-        })));
+        }));
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — see utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'brands',
+                segment: 'brands',
+                rows,
+            });
+        }
+        res.json(rows);
     } catch (error) {
         sendError(res, error, 500);
     }

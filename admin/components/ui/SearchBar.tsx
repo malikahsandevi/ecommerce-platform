@@ -62,6 +62,13 @@ export interface SearchBarProps<TSearchData extends SearchableEntityRecord>
    */
   handoffTerm?: string;
   handoffNonce?: number;
+  /**
+   * One-shot clear (server-paginated FilterBar): when this nonce
+   * changes, the box empties — the Clear button's reset must clear
+   * the typed term too, since in server mode the term alone drives
+   * the list. Opt-in: other SearchBar users never pass it.
+   */
+  clearNonce?: number;
 }
 
 export const SearchBar = <TSearchData extends SearchableEntityRecord>({
@@ -77,6 +84,7 @@ export const SearchBar = <TSearchData extends SearchableEntityRecord>({
   debounceDelay = 300,
   handoffTerm,
   handoffNonce,
+  clearNonce,
   disabled = false,
   className = "",
   ...props
@@ -95,6 +103,15 @@ export const SearchBar = <TSearchData extends SearchableEntityRecord>({
     appliedHandoffRef.current = handoffNonce;
     setSearchQuery(handoffTerm ?? "");
   }, [handoffNonce, handoffTerm]);
+
+  // One-shot clear: same once-per-nonce discipline as the hand-off.
+  const appliedClearRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (clearNonce === undefined) return;
+    if (appliedClearRef.current === clearNonce) return;
+    appliedClearRef.current = clearNonce;
+    setSearchQuery("");
+  }, [clearNonce]);
 
   useEffect(() => {
     if (!showShortcut) return;

@@ -20,5 +20,12 @@ export interface EntityOptions {
   userOptions?: EntityOption[];
   shippingMethodOptions?: EntityOption[];
   deliveryOptionOptions?: EntityOption[];
+  /** Raw category rows from the option load (Categories page): the
+   *  hierarchy helpers (descendant guard, the edit form's
+   *  subcategories block, the detail panel's Sub Categories section)
+   *  walk the whole tree, which the paginated list no longer carries
+   *  — the option load already fetched these rows, so they ride along. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  categoryRecords?: any[];
 }
 

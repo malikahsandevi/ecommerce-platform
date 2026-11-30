@@ -18,6 +18,7 @@ router.use(protect, requireStaff);
 router.post('/batch', protect, batchPermission('categories'), makeBatchHandler('categories'));
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // Hierarchy guard for category create/update: a parent must be a
 // real live category, a category can never be its own parent, and it
@@ -117,11 +118,23 @@ router.get('/', protect, requirePermission('Categories', 'view'), async (req, re
             const parentId = String(category.parent._id || category.parent);
             subCounts.set(parentId, (subCounts.get(parentId) || 0) + 1);
         });
-        res.json(categories.map((category) => ({
+        const rows = categories.map((category) => ({
             ...category,
             productsCount: byId.get(String(category._id)) || 0,
             subcategoriesCount: subCounts.get(String(category._id)) || 0,
-        })));
+        }));
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — the counts above are computed over the
+        // whole live set first, so every page's rows carry the real
+        // numbers. See utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'categories',
+                segment: 'categories',
+                rows,
+            });
+        }
+        res.json(rows);
     } catch (error) {
         sendError(res, error, 500);
     }

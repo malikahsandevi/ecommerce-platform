@@ -18,6 +18,7 @@ const {
 const { getTrackingStatus } = require('../utils/courierSync');
 const { sendError } = require('../utils/apiError');
 const { hasVariants, findVariant } = require('../utils/variants');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const Setting = require('../models/Setting');
 const {
     resolveStripeCheckout,
@@ -237,7 +238,17 @@ const getOrders = async (req, res) => {
     try {
         const orders = await Order.find({ ...NOT_DELETED }).populate('user', 'firstName lastName email avatar phone').populate('coupon', 'code');
         await Order.withCodes(orders);
-        res.json(await presentOrders(orders));
+        const presented = await presentOrders(orders);
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — see utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'orders',
+                segment: 'orders',
+                rows: presented,
+            });
+        }
+        res.json(presented);
     } catch (error) {
         sendError(res, error, 500);
     }

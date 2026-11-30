@@ -30,6 +30,7 @@ const {
     destroyAsset,
 } = require('../utils/cloudinaryUrl');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const { sendError, translateErrorMessage } = require('../utils/apiError');
 
 // DEFAULT-DENY (Claude Section 9 follow-up): the group guard makes
@@ -545,7 +546,12 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
     }
 });
 
-// GET /api/media — two modes:
+// GET /api/media — three modes:
+//  • `page` param present: the Media page's server-paginated list
+//    (Phase 15) — the panel's search/filter/sort semantics applied
+//    server-side, answering the { items, total, page, pageSize,
+//    summary } envelope (see utils/listQuery.js). Checked FIRST: the
+//    panel sends `search` too, and it must not fall into picker mode.
 //  • No `search` param: the legacy list (every record, natural order) the
 //    Media page has always consumed.
 //  • `search` param present (even empty): the library-picker mode —
@@ -557,6 +563,16 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const listMedia = async (req, res) => {
     try {
+        if (wantsPagination(req)) {
+            const items = await Media.find({ ...NOT_DELETED });
+            await Media.withCodes(items);
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'media',
+                segment: 'media',
+                rows: items,
+            });
+        }
+
         if (req.query.search === undefined) {
             const items = await Media.find({ ...NOT_DELETED });
             await Media.withCodes(items);

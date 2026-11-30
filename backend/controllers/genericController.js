@@ -6,6 +6,22 @@ const {
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
 const { logActivity, actorExtra } = require('../utils/activity');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
+
+// Paginated-list wiring per model (Phase 15): moduleKey keys the
+// search/filter mirrors, segment the sort-column map. Models not
+// listed fall back to a generic field set — their lists are not
+// panel modules (Setting), and without a `page` parameter nothing
+// changes for them at all.
+const LIST_CONFIG_BY_MODEL = {
+    Product: { moduleKey: 'products', segment: 'products' },
+    Category: { moduleKey: 'categories', segment: 'categories' },
+    Brand: { moduleKey: 'brands', segment: 'brands' },
+    Coupon: { moduleKey: 'coupons', segment: 'coupons' },
+    Media: { moduleKey: 'media', segment: 'media' },
+    Review: { moduleKey: 'reviews', segment: 'reviews' },
+    User: { moduleKey: 'users', segment: 'customers' },
+};
 
 const MODULE_BY_MODEL = { Product: 'Products', Category: 'Categories', Brand: 'Brands', Coupon: 'Coupons', Media: 'Media', Review: 'Reviews', User: 'Users', Setting: 'Settings' };
 const labelOf = (doc) => doc?.name || doc?.title || doc?.code || doc?.email || doc?.slug || String(doc?._id || '');
@@ -59,6 +75,15 @@ const genericController = (Model) => {
                 // Models with a public `code` backfill it lazily here, so
                 // legacy records gain one just by being listed.
                 if (typeof Model.withCodes === 'function') await Model.withCodes(items);
+                // Server-side pagination (Phase 15): only when the
+                // caller asks for a page — see utils/listQuery.js.
+                if (wantsPagination(req)) {
+                    const cfg = LIST_CONFIG_BY_MODEL[Model.modelName] || {
+                        moduleKey: Model.modelName.toLowerCase(),
+                        segment: Model.modelName.toLowerCase(),
+                    };
+                    return await sendPaginatedList(req, res, { ...cfg, rows: items });
+                }
                 res.json(items);
             } catch (error) { sendError(res, error, 500); }
         },

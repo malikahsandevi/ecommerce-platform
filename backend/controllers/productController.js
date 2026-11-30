@@ -7,6 +7,7 @@ const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
 const { normalizeVariantData, derivePriceStock } = require('../utils/variants');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // Every catch answers through sendError (utils/apiError): a
 // duplicate slug/SKU gets its clean sentence, a Mongoose validation
@@ -213,7 +214,17 @@ const getProducts = async (req, res) => {
     try {
         const products = await Product.find({ ...NOT_DELETED }).populate('category brand');
         await Product.withCodes(products);
-        res.json(products.map(shapeProduct));
+        const shaped = products.map(shapeProduct);
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — see utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'products',
+                segment: 'products',
+                rows: shaped,
+            });
+        }
+        res.json(shaped);
     } catch (error) {
         sendError(res, error, 500);
     }

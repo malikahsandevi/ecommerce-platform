@@ -133,35 +133,49 @@ function formatAmount(value: number): string {
   return value.toFixed(2);
 }
 
+/** Full-set statistics from a server-paginated list (Phase 15) —
+ *  the server totals the whole collection, so the cards no longer
+ *  need every record in the browser. Mirrors backend listQuery's
+ *  buildSummary: byStatus keys are already normalised. */
+export interface StatsSummary {
+  total: number;
+  byStatus: Record<string, number>;
+  amounts: Record<string, number>;
+  hierarchy?: { main: number; sub: number };
+}
+
 export interface StatsGridProps {
   pageUrl: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   items?: Record<string, any>[];
+  summary?: StatsSummary | null;
   isLoading?: boolean;
 }
 
 /** Renders four live counters derived from the records the page has loaded. */
-export default function StatsGrid({ pageUrl, items = [], isLoading = false }: StatsGridProps) {
+export default function StatsGrid({ pageUrl, items = [], summary = null, isLoading = false }: StatsGridProps) {
   const { t } = useLanguage();
   const statCards = useMemo<StatCardProps[]>(() => {
     const config = PAGE_STATS[pageUrl] || DEFAULT_STAT_CONFIG;
-    const total = items.length;
+    const total = summary ? summary.total : items.length;
 
-    const liveCount = items.filter((item) =>
-      config.liveStatuses.includes(normaliseStatus(item.status)),
-    ).length;
+    const countFor = (statuses: string[]) =>
+      summary
+        ? statuses.reduce((sum, s) => sum + (summary.byStatus[s] || 0), 0)
+        : items.filter((item) => statuses.includes(normaliseStatus(item.status))).length;
 
-    const pendingCount = items.filter((item) =>
-      config.pendingStatuses.includes(normaliseStatus(item.status)),
-    ).length;
+    const liveCount = countFor(config.liveStatuses);
+    const pendingCount = countFor(config.pendingStatuses);
 
     let amountValue = 0;
     if (config.amountField) {
-      amountValue = items.reduce((sum, item) => {
-        const raw = readNested(item, config.amountField as string);
-        const parsed = typeof raw === "number" ? raw : Number(raw);
-        return Number.isFinite(parsed) ? sum + parsed : sum;
-      }, 0);
+      amountValue = summary
+        ? Number(summary.amounts[config.amountField] || 0)
+        : items.reduce((sum, item) => {
+            const raw = readNested(item, config.amountField as string);
+            const parsed = typeof raw === "number" ? raw : Number(raw);
+            return Number.isFinite(parsed) ? sum + parsed : sum;
+          }, 0);
     }
 
     const placeholder = isLoading ? "…" : undefined;
@@ -174,7 +188,9 @@ export default function StatsGrid({ pageUrl, items = [], isLoading = false }: St
     // too) — main + sub always equals the total, and tab/filter
     // state never reaches this component.
     let hierarchyPeriod: string | null = null;
-    if (config.hierarchyBreakdown) {
+    if (config.hierarchyBreakdown && summary?.hierarchy) {
+      hierarchyPeriod = `${t("Main Category")} ${summary.hierarchy.main} · ${t("Sub Category")} ${summary.hierarchy.sub}`;
+    } else if (config.hierarchyBreakdown) {
       let main = 0;
       let sub = 0;
       items.forEach((item) => {
@@ -251,7 +267,7 @@ export default function StatsGrid({ pageUrl, items = [], isLoading = false }: St
     }
 
     return cards;
-  }, [pageUrl, items, isLoading, t]);
+  }, [pageUrl, items, summary, isLoading, t]);
 
   return (
     <div className="w-full grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 text-[var(--text)]">

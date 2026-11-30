@@ -4,6 +4,7 @@ const User = require('../models/User');
 const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // Keeps Product.averageRating / reviewCount honest. Until now nothing ever
 // maintained those fields, so every product showed 0 stars / 0 reviews in
@@ -50,6 +51,15 @@ const getReviews = async (req, res) => {
     try {
         const reviews = await populateReview(Review.find({ ...NOT_DELETED }));
         await Review.withCodes(reviews);
+        // Server-side pagination (Phase 15): only when the caller
+        // asks for a page — see utils/listQuery.js.
+        if (wantsPagination(req)) {
+            return await sendPaginatedList(req, res, {
+                moduleKey: 'reviews',
+                segment: 'reviews',
+                rows: reviews,
+            });
+        }
         res.json(reviews);
     } catch (error) {
         sendError(res, error, 500);

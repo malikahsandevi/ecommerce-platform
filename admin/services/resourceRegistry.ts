@@ -9,9 +9,28 @@ export interface ServiceCapabilities {
   canDelete: boolean;
 }
 
+/**
+ * Full-set statistics riding along with a server-paginated list
+ * (Phase 15): the stat cards count the WHOLE collection, so the
+ * server totals them over the full live set — see
+ * backend/utils/listQuery.js buildSummary.
+ */
+export interface ListSummary {
+  total: number;
+  byStatus: Record<string, number>;
+  amounts: Record<string, number>;
+  hierarchy?: { main: number; sub: number };
+  categoryFacets?: { value: string; label: string }[];
+  mediaTypes?: string[];
+}
+
 export interface ResourceService {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  list: (params: any) => Promise<{ items: any[]; meta: any }>;
+  list: (params: any) => Promise<{ items: any[]; meta: any; summary: ListSummary | null }>;
+  /** Fetch one record by id (hand-off fallback: a clicked record may
+   *  sit on another page of a server-paginated list). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  getById?: (id: string) => Promise<any>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   create?: (data: any) => Promise<any>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -432,12 +451,32 @@ export function getResourceService(pathname: string): ResourceService | null {
     list: async (params) => {
       const { data } = await apiClient.get(`/${apiEndpoint}`, { params });
       if (Array.isArray(data)) {
+        // Legacy full-list response (no `page` was requested).
         return {
           items: data.map((row) => adaptRow(apiEndpoint, row)),
           meta: { total: data.length, page: 1, limit: data.length },
+          summary: null,
         };
       }
-      return data;
+      // Server-paginated envelope { items, total, page, pageSize,
+      // summary } (Phase 15). The server already adapted the rows;
+      // adaptRow is idempotent, so running it again is harmless and
+      // keeps one normalisation point for both response shapes.
+      const rows = Array.isArray(data?.items) ? data.items : [];
+      return {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        items: rows.map((row: any) => adaptRow(apiEndpoint, row)),
+        meta: {
+          total: typeof data?.total === 'number' ? data.total : rows.length,
+          page: typeof data?.page === 'number' ? data.page : 1,
+          limit: typeof data?.pageSize === 'number' ? data.pageSize : rows.length,
+        },
+        summary: (data?.summary as ListSummary) ?? null,
+      };
+    },
+    getById: async (id) => {
+      const res = await apiClient.get(`/${apiEndpoint}/${id}`);
+      return adaptRow(apiEndpoint, res.data);
     },
     create: async (data) => {
       const payload =
@@ -606,6 +645,7 @@ export function getResourceService(pathname: string): ResourceService | null {
         const activeCategories = (categoriesResponse.data || []).filter(isEnabled);
 
         return {
+          categoryRecords: categoriesResponse.data || [],
           categoryOptions: hierarchicalCategoryOptions(activeCategories),
           ...categoryPickerData(activeCategories),
           brandOptions: (brandsResponse.data || [])
