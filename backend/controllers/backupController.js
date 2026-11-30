@@ -190,7 +190,10 @@ const takeSafetySnapshot = async (req) => {
         payload: serialized,
         sizeBytes: Buffer.byteLength(serialized),
     });
-    const stale = await BackupSnapshot.find()
+    // Scoped to pre-restore snapshots: automatic backups share this
+    // collection (reason 'auto') under their OWN retention rule, and
+    // neither rule may prune the other's snapshots.
+    const stale = await BackupSnapshot.find({ reason: 'pre-restore' })
         .sort({ createdAt: -1 })
         .skip(SAFETY_SNAPSHOT_KEEP)
         .select('_id')
@@ -207,7 +210,7 @@ const takeSafetySnapshot = async (req) => {
 // the same integration secrets.
 const downloadSafetyBackup = async (req, res) => {
     try {
-        const snapshot = await BackupSnapshot.findOne().sort({ createdAt: -1 }).lean();
+        const snapshot = await BackupSnapshot.findOne({ reason: 'pre-restore' }).sort({ createdAt: -1 }).lean();
         if (!snapshot) {
             return res.status(404).json({
                 message: 'No safety backup exists yet — one is saved automatically before every restore.',
@@ -494,4 +497,4 @@ const restoreBackup = async (req, res) => {
     }
 };
 
-module.exports = { createBackup, restoreBackup, downloadSafetyBackup };
+module.exports = { createBackup, restoreBackup, downloadSafetyBackup, buildBackupPayload };

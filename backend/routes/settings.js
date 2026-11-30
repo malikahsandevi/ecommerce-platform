@@ -4,6 +4,7 @@ const { Setting } = require('../models');
 const genericController = require('../controllers/genericController')(Setting);
 const { getSettings, getShellBootstrap, updateSettings, verifySettingsPassword, updateSettingsAppearance, executeIntegration, getServicesCatalogue, getSettingById, updateSettingById, saveIntegrationEntry, deleteIntegrationEntry } = require('../controllers/settingController');
 const { createBackup, restoreBackup, downloadSafetyBackup } = require('../controllers/backupController');
+const { getBackupSchedule, updateBackupSchedule, generateCronSecret, downloadAutoBackup } = require('../controllers/autoBackupController');
 const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
@@ -50,6 +51,17 @@ router.post('/backup/restore', requirePermission('Settings', 'edit'), requireSup
 // The pre-restore safety snapshot (GAP C) downloads behind exactly
 // the same gates — it carries the same integration secrets.
 router.get('/backup/safety', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, downloadSafetyBackup);
+// Automatic (scheduled) backups: the schedule + cron-secret controls
+// for the same panel. Reads sit behind the entry lock like every
+// Settings read; writes and the one-time secret generation are
+// Settings saves (per-save password), Super Admin only — the secret
+// authorizes unattended full-store backups, so it is minted under
+// exactly the backup gates. Automatic snapshot downloads carry the
+// same secrets as the safety copy and share its gates.
+router.get('/backup/schedule', requirePermission('Settings', 'view'), requireSuperAdmin, requireSettingsUnlock, getBackupSchedule);
+router.put('/backup/schedule', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateBackupSchedule);
+router.post('/backup/cron-secret', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, generateCronSecret);
+router.get('/backup/auto/:id', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, downloadAutoBackup);
 
 // Universal Driver execution route (to trigger dynamic integrations).
 // NOT a save and NOT password-gated: it executes the saved entry — or

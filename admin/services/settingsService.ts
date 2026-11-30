@@ -457,7 +457,63 @@ export const settingsService = {
       responseType: "blob",
     });
   },
+
+  /** Automatic backups — the schedule state for the Backup panel:
+   *  enabled/frequency, whether a cron secret is set (never the
+   *  value), the last actual run, the next expected run, and the
+   *  stored automatic snapshots' metadata. Behind the Settings entry
+   *  lock like every full Settings read. */
+  async getBackupSchedule(): Promise<BackupScheduleState> {
+    const { data } = await apiClient.get<BackupScheduleState>("/settings/backup/schedule");
+    return data;
+  },
+
+  /** Automatic backups — save the schedule (Settings save: per-save
+   *  password check, Super Admin only). Returns the fresh state. */
+  async updateBackupSchedule(
+    enabled: boolean,
+    frequency: "daily" | "weekly",
+    securityPassword: string,
+  ): Promise<BackupScheduleState> {
+    const { data } = await apiClient.put<BackupScheduleState>("/settings/backup/schedule", {
+      enabled,
+      frequency,
+      securityPassword,
+    });
+    return data;
+  },
+
+  /** Automatic backups — generate/rotate the cron secret. The value
+   *  comes back in THIS response only; it is never readable again. */
+  async generateCronSecret(securityPassword: string): Promise<{ secret: string }> {
+    const { data } = await apiClient.post<{ secret: string }>("/settings/backup/cron-secret", {
+      securityPassword,
+    });
+    return data;
+  },
+
+  /** Automatic backups — download one stored automatic snapshot as a
+   *  backup file (restoring it uses the normal restore flow). Same
+   *  gates as the safety copy, so the password rides the header. */
+  async downloadAutoBackup(id: string, securityPassword: string): Promise<AxiosResponse<Blob>> {
+    return apiClient.get<Blob>(`/settings/backup/auto/${id}`, {
+      headers: { "x-settings-password": securityPassword },
+      responseType: "blob",
+    });
+  },
 };
+
+/** Automatic-backup schedule state served by GET /settings/backup/schedule. */
+export interface BackupScheduleState {
+  enabled: boolean;
+  frequency: "daily" | "weekly";
+  hasCronSecret: boolean;
+  envCronSecretAccepted: boolean;
+  lastRun: { at: string; status: string; message: string } | null;
+  nextRunAt: string | null;
+  retention: number;
+  snapshots: Array<{ id: string; createdAt: string; sizeBytes: number }>;
+}
 
 /** Per-collection record counts from a backup file (its summary) and
  *  from a restore (what was actually written). */

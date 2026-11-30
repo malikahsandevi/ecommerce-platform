@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Download, FileJson, LoaderCircle, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarClock, Check, Copy, Download, FileJson, KeyRound, LoaderCircle, Upload } from "lucide-react";
 import Button from "@/components/ui/Button";
-import { SettingsCard } from "./SettingsControls";
+import { SettingsCard, SettingsSelect, SettingsToggle } from "./SettingsControls";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { securityCheckDialog } from "@/components/ui/SecurityCheckDialog";
 import { settingsService } from "@/services/settingsService";
-import type { BackupRestoreCounts } from "@/services/settingsService";
+import type { BackupRestoreCounts, BackupScheduleState } from "@/services/settingsService";
 import { extractApiError, sanitizeApiMessage } from "@/services/api";
 import { toast } from "@/components/ui/Toast";
 import { useLanguage } from "@/services/i18n";
@@ -74,6 +74,131 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
   const [downloadingSafety, setDownloadingSafety] = useState(false);
   const [loaded, setLoaded] = useState<LoadedBackup | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ── Automatic (scheduled) backups ──
+  const [schedule, setSchedule] = useState<BackupScheduleState | null>(null);
+  const [scheduleLoading, setScheduleLoading] = useState(true);
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [frequency, setFrequency] = useState<"daily" | "weekly">("daily");
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [generatingSecret, setGeneratingSecret] = useState(false);
+  const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [downloadingAutoId, setDownloadingAutoId] = useState<string | null>(null);
+
+  const applySchedule = (state: BackupScheduleState) => {
+    setSchedule(state);
+    setAutoEnabled(state.enabled);
+    setFrequency(state.frequency);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    settingsService
+      .getBackupSchedule()
+      .then((state) => {
+        if (!cancelled) applySchedule(state);
+      })
+      .catch(() => {
+        /* the card shows its empty state; manual backups are unaffected */
+      })
+      .finally(() => {
+        if (!cancelled) setScheduleLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveSchedule = async () => {
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to save the backup schedule."),
+      confirmLabel: t("Verify & Save"),
+    });
+    if (!securityPassword) return;
+    setSavingSchedule(true);
+    try {
+      const state = await settingsService.updateBackupSchedule(autoEnabled, frequency, securityPassword);
+      applySchedule(state);
+      toast.success(t("Backup schedule saved."));
+    } catch (error) {
+      toast.error(extractApiError(error));
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const generateSecret = async () => {
+    if (schedule?.hasCronSecret) {
+      const confirmed = await confirmDialog({
+        title: t("Regenerate the cron secret?"),
+        message: t(
+          "The current secret stops working immediately. Update CRON_SECRET in the backend's Vercel project with the new value, or scheduled backups will be refused.",
+        ),
+        confirmLabel: t("Regenerate Secret"),
+        variant: "danger",
+      });
+      if (!confirmed) return;
+    }
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to generate the cron secret."),
+      confirmLabel: t("Verify & Generate"),
+    });
+    if (!securityPassword) return;
+    setGeneratingSecret(true);
+    try {
+      const { secret } = await settingsService.generateCronSecret(securityPassword);
+      setNewSecret(secret);
+      setSecretCopied(false);
+      setSchedule((current) => (current ? { ...current, hasCronSecret: true } : current));
+    } catch (error) {
+      toast.error(extractApiError(error));
+    } finally {
+      setGeneratingSecret(false);
+    }
+  };
+
+  const copySecret = async () => {
+    if (!newSecret) return;
+    try {
+      await navigator.clipboard.writeText(newSecret);
+      setSecretCopied(true);
+    } catch {
+      toast.error(t("Copy failed — select the secret and copy it manually."));
+    }
+  };
+
+  const downloadAutoBackup = async (id: string) => {
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to download this automatic backup."),
+      confirmLabel: t("Verify & Download"),
+    });
+    if (!securityPassword) return;
+    setDownloadingAutoId(id);
+    try {
+      const response = await settingsService.downloadAutoBackup(id, securityPassword);
+      const disposition = String(response.headers?.["content-disposition"] || "");
+      const match = /filename="?([^"]+)"?/.exec(disposition);
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = match ? match[1] : "auto-backup.json";
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(t("Automatic backup downloaded."));
+    } catch (error) {
+      toast.error(await blobErrorMessage(error));
+    } finally {
+      setDownloadingAutoId(null);
+    }
+  };
+
+  const formatSize = (bytes: number) => {
+    if (!bytes) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
 
   const formatCreatedAt = (value?: string) => {
     if (!value) return "";
@@ -250,6 +375,166 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
             {creating ? t("Creating...") : t("Create Backup")}
           </Button>
         </div>
+      </SettingsCard>
+
+      <SettingsCard
+        title="Automatic Backups"
+        description="Scheduled backups are saved on the server automatically, so the newest copy is never stale. Download one any time and restore it like a normal backup file."
+      >
+        {scheduleLoading ? (
+          <p className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+            <LoaderCircle size={14} className="animate-spin" /> {t("Loading schedule...")}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end gap-6">
+              <div>
+                <span className="mb-2 block text-xs font-medium text-[var(--text-soft)]">
+                  {t("Enable automatic backups")}
+                </span>
+                <SettingsToggle
+                  label="Enable automatic backups"
+                  enabled={autoEnabled}
+                  onChange={setAutoEnabled}
+                />
+              </div>
+              <div className="min-w-44">
+                <SettingsSelect
+                  label="Frequency"
+                  value={frequency}
+                  options={[
+                    { label: t("Daily"), value: "daily" },
+                    { label: t("Weekly"), value: "weekly" },
+                  ]}
+                  onChange={(value) => setFrequency(value === "weekly" ? "weekly" : "daily")}
+                />
+              </div>
+            </div>
+
+            <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-[var(--text-muted)]">{t("Schedule")}</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-[var(--text)]">
+                  {schedule?.enabled
+                    ? frequency === "weekly"
+                      ? t("Enabled · Weekly")
+                      : t("Enabled · Daily")
+                    : t("Disabled")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--text-muted)]">{t("Last automatic run")}</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-[var(--text)]">
+                  {schedule?.lastRun
+                    ? `${formatCreatedAt(schedule.lastRun.at)} · ${
+                        schedule.lastRun.status === "success" ? t("Succeeded") : t("Failed")
+                      }`
+                    : t("Never")}
+                </dd>
+                {schedule?.lastRun?.status === "failed" && schedule.lastRun.message && (
+                  <dd className="mt-0.5 text-xs text-[var(--danger,#dc2626)]">{schedule.lastRun.message}</dd>
+                )}
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--text-muted)]">{t("Next expected run")}</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-[var(--text)]">
+                  {schedule?.nextRunAt ? formatCreatedAt(schedule.nextRunAt) : "—"}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-3 max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">
+              {t(
+                "The newest {count} automatic backups are kept; older ones are removed automatically. Pre-restore safety copies are kept separately and are never touched by this schedule.",
+              ).replace("{count}", String(schedule?.retention ?? 7))}
+            </p>
+
+            <div className="mt-6 flex justify-end border-t border-[var(--border)] pt-5">
+              <Button
+                onClick={() => void saveSchedule()}
+                disabled={savingSchedule}
+                icon={savingSchedule ? LoaderCircle : CalendarClock}
+              >
+                {savingSchedule ? t("Saving...") : t("Save Schedule")}
+              </Button>
+            </div>
+
+            <div className="mt-6 border-t border-[var(--border)] pt-5">
+              <h3 className="text-sm font-semibold text-[var(--text)]">{t("Cron Secret")}</h3>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">
+                {t(
+                  "The scheduler calls the backup endpoint with this secret. Generate one here, then set it as the CRON_SECRET environment variable in the backend's Vercel project — the scheduled calls are refused without it.",
+                )}
+              </p>
+              <p className="mt-2 text-xs font-medium text-[var(--text-soft)]">
+                {schedule?.hasCronSecret || schedule?.envCronSecretAccepted
+                  ? t("A cron secret is set.")
+                  : t("No cron secret yet — automatic backups cannot run until one is generated.")}
+              </p>
+              {newSecret && (
+                <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
+                  <p className="text-xs font-medium text-[var(--danger,#dc2626)]">
+                    {t("Copy this secret now — it is shown only once.")}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <code className="min-w-0 flex-1 truncate rounded bg-[var(--surface-muted,var(--background))] px-2 py-1.5 text-xs text-[var(--text)]">
+                      {newSecret}
+                    </code>
+                    <Button variant="secondary" onClick={() => void copySecret()} icon={secretCopied ? Check : Copy}>
+                      {secretCopied ? t("Copied") : t("Copy")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div className="mt-4 flex justify-end">
+                <Button
+                  variant="secondary"
+                  onClick={() => void generateSecret()}
+                  disabled={generatingSecret}
+                  icon={generatingSecret ? LoaderCircle : KeyRound}
+                >
+                  {generatingSecret
+                    ? t("Generating...")
+                    : schedule?.hasCronSecret
+                      ? t("Regenerate Secret")
+                      : t("Generate Secret")}
+                </Button>
+              </div>
+            </div>
+
+            <div className="mt-6 border-t border-[var(--border)] pt-5">
+              <h3 className="text-sm font-semibold text-[var(--text)]">{t("Automatic backup snapshots")}</h3>
+              {schedule && schedule.snapshots.length > 0 ? (
+                <ul className="mt-3 flex flex-col gap-2">
+                  {schedule.snapshots.map((snapshot) => (
+                    <li
+                      key={snapshot.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2"
+                    >
+                      <span className="flex items-center gap-2 text-xs text-[var(--text-soft)]">
+                        <FileJson size={15} className="shrink-0 text-[var(--primary)]" />
+                        <span className="font-medium text-[var(--text)]">{formatCreatedAt(snapshot.createdAt)}</span>
+                        <span>· {formatSize(snapshot.sizeBytes)}</span>
+                        <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                          {t("Automatic")}
+                        </span>
+                      </span>
+                      <Button
+                        variant="secondary"
+                        onClick={() => void downloadAutoBackup(snapshot.id)}
+                        disabled={downloadingAutoId === snapshot.id}
+                        icon={downloadingAutoId === snapshot.id ? LoaderCircle : Download}
+                      >
+                        {downloadingAutoId === snapshot.id ? t("Downloading...") : t("Download")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-[var(--text-muted)]">{t("No automatic backups yet.")}</p>
+              )}
+            </div>
+          </>
+        )}
       </SettingsCard>
 
       <SettingsCard

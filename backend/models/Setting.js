@@ -305,6 +305,29 @@ const settingSchema = new mongoose.Schema(
       // the cache from the doc. Written by the TopBar theme toggle.
       mode: { type: String, enum: ["dark", "light", ""], default: "" },
     },
+
+    // 8. Backup & Recovery — automatic (scheduled) backups.
+    // Manual backups are download-only and never persisted; the
+    // AUTOMATIC schedule lives here, in the Settings store, like
+    // every other store configuration. `cronSecret` is the bearer
+    // secret the scheduled caller (Vercel Cron) must present to
+    // POST/GET /api/backup/cron — generated server-side, shown ONCE
+    // to the Super Admin at generation time, and never served again
+    // (settings reads strip it; the schedule endpoint reports only
+    // whether one is set). Ships DISABLED: nothing runs until the
+    // owner enables it in Settings → Backup.
+    backup: {
+      autoEnabled: { type: Boolean, default: false },
+      frequency: { type: String, enum: ["daily", "weekly"], default: "daily" },
+      cronSecret: { type: String, default: "" },
+      // The last ACTUAL automatic attempt (a skip is not an attempt):
+      // status "success" | "failed", with a short human message.
+      lastAutoRun: {
+        at: { type: Date, default: null },
+        status: { type: String, default: "" },
+        message: { type: String, default: "" },
+      },
+    },
   },
   {
     timestamps: true,

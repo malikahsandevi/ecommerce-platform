@@ -169,6 +169,11 @@ const maskSettingsDocument = (doc) => {
     // settings document never carries them (or their credentials)
     // out through a settings read.
     delete obj.deletedIntegrations;
+    // The automatic-backup cron secret never leaves in a settings
+    // read — not even masked. The schedule endpoint reports only
+    // whether one is set; the value itself is shown once, at
+    // generation time, by its own gated endpoint.
+    if (obj.backup) obj.backup = { ...obj.backup, cronSecret: '' };
     if (Array.isArray(obj.integrations)) {
         obj.integrations = obj.integrations.map(maskIntegrationEntry);
     }
