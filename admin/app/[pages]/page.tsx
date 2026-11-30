@@ -861,13 +861,13 @@ const PageLayout: React.FC = () => {
       return [
         {
           id: "bulk-count",
-          label: `${selectedIds.size} Selected`,
+          label: t("{count} Selected").replace("{count}", String(selectedIds.size)),
           variant: "ghost" as const,
           disabled: true,
         },
         ...bulkDefs.map((def) => ({
           id: def.id,
-          label: def.label,
+          label: t(def.label),
           icon: def.icon,
           variant: def.id === "bulk-delete" ? ("primary" as const) : ("secondary" as const),
           disabled:
@@ -1120,9 +1120,19 @@ const PageLayout: React.FC = () => {
   const bulkToast = useCallback(
     (succeeded: number, failedCount: number, verb: string) => {
       if (failedCount === 0) {
-        toast.success(`${succeeded} ${t(Route).toLowerCase()} ${verb}.`);
+        toast.success(
+          t("{count} {items} {verb}.")
+            .replace("{count}", String(succeeded))
+            .replace("{items}", t(Route).toLowerCase())
+            .replace("{verb}", t(verb)),
+        );
       } else {
-        toast.success(`${succeeded} ${verb}, ${failedCount} skipped.`);
+        toast.success(
+          t("{count} {verb}, {failed} skipped.")
+            .replace("{count}", String(succeeded))
+            .replace("{verb}", t(verb))
+            .replace("{failed}", String(failedCount)),
+        );
       }
     },
     [Route, t],

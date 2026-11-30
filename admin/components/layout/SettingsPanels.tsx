@@ -1544,8 +1544,14 @@ function RolePermissionsPanel({
       setCheckedRoles(new Set());
       if (names.includes(selectedRole)) setSelectedRole("Admin");
       await loadPermissions();
-      if (succeeded > 0 && failed === 0) toast.success(`${succeeded} roles deleted.`);
-      else if (succeeded > 0) toast.success(`${succeeded} deleted, ${failed} skipped.`);
+      if (succeeded > 0 && failed === 0)
+        toast.success(t("{count} roles deleted.").replace("{count}", String(succeeded)));
+      else if (succeeded > 0)
+        toast.success(
+          t("{count} deleted, {failed} skipped.")
+            .replace("{count}", String(succeeded))
+            .replace("{failed}", String(failed)),
+        );
       else toast.error(t("Unable to delete roles."));
     } finally {
       setDeletingRole(false);

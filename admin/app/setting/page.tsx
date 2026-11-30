@@ -280,9 +280,15 @@ export default function SettingsPage() {
       setUsers((currentUsers) => currentUsers.filter((user) => !gone.has(String(user._id))));
     }
     if (succeededIds.length && !failed) {
-      toast.success(`${succeededIds.length} users deleted.`);
+      toast.success(
+        t("{count} users deleted.").replace("{count}", String(succeededIds.length)),
+      );
     } else if (succeededIds.length) {
-      toast.success(`${succeededIds.length} deleted, ${failed} skipped.`);
+      toast.success(
+        t("{count} deleted, {failed} skipped.")
+          .replace("{count}", String(succeededIds.length))
+          .replace("{failed}", String(failed)),
+      );
     } else {
       toast.error(t("Unable to delete users."));
     }
