@@ -325,18 +325,28 @@ const createOrder = async (req, res) => {
         // skip this entirely and keep their exact previous behaviour.
         const couponCode = typeof data.couponCode === 'string' ? data.couponCode.trim() : '';
         delete data.couponCode;
+        // Storefront guest flag (Phase 7): the storefront passes true
+        // when the shopper is NOT signed in, so a first-order-only
+        // coupon cannot be redeemed by a guest checkout even though
+        // placement find-or-creates their account first. Server-owned
+        // — never stored on the order.
+        const couponGuest = data.couponGuest === true;
+        delete data.couponGuest;
         // The coupon-counted marker is server-owned: a fresh order
         // starts uncounted, and the sync after the save records the
         // redemption when the created state is a counted one.
         data.couponCounted = false;
         let appliedCoupon = null;
+        let couponFreeShipping = false;
         if (couponCode) {
             const resolved = await resolveCoupon(couponCode, {
                 subtotal: data.subtotal,
                 userId: data.user,
                 lines: couponLines,
+                authenticated: !couponGuest,
             });
             appliedCoupon = resolved.coupon;
+            couponFreeShipping = Boolean(resolved.freeShipping);
             data.coupon = appliedCoupon._id;
             data.discount = resolved.discount;
         }
@@ -364,7 +374,9 @@ const createOrder = async (req, res) => {
             city: data.shippingAddress?.city,
         });
         if (shippingQuote.configured) {
-            data.shippingCost = shippingQuote.charge;
+            // A free-shipping coupon zeroes the recorded charge —
+            // the same zero the storefront quote showed (parity).
+            data.shippingCost = couponFreeShipping ? 0 : shippingQuote.charge;
             data.shippingMethodId = shippingQuote.methodId;
             data.shippingMethodName = shippingQuote.methodName;
             data.deliveryOptionId = shippingQuote.deliveryOptionId;

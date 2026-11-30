@@ -415,6 +415,7 @@ const quoteCart = async (req, res) => {
 
         let discount = 0;
         let coupon = null;
+        let couponFreeShipping = false;
         const code = typeof couponCode === 'string' ? couponCode.trim() : '';
         if (code) {
             let userId = null;
@@ -424,9 +425,18 @@ const quoteCart = async (req, res) => {
                 const byEmail = await User.findOne({ email: String(email).trim().toLowerCase(), ...NOT_DELETED }).select('_id').lean();
                 if (byEmail) userId = byEmail._id;
             }
-            const resolved = await resolveCoupon(code, { subtotal, userId, lines: couponLines });
+            // A shopper identified only by a typed email is a GUEST
+            // for coupon purposes: a first-order-only coupon needs a
+            // signed-in account to prove the first order.
+            const resolved = await resolveCoupon(code, {
+                subtotal,
+                userId,
+                lines: couponLines,
+                authenticated: Boolean(customer),
+            });
             discount = resolved.discount;
-            coupon = { code: resolved.coupon.code, discount };
+            couponFreeShipping = Boolean(resolved.freeShipping);
+            coupon = { code: resolved.coupon.code, discount, freeShipping: couponFreeShipping };
         }
 
         const config = await getShippingConfig();
@@ -436,7 +446,9 @@ const quoteCart = async (req, res) => {
             deliveryOptionId,
             city,
         });
-        const shippingCost = quote.configured ? quote.charge : 0;
+        // Free-shipping coupon: the quote shows shipping 0, exactly
+        // what the placed order will record (quote↔order parity).
+        const shippingCost = couponFreeShipping ? 0 : (quote.configured ? quote.charge : 0);
         res.json({
             subtotal,
             discount,
@@ -567,6 +579,10 @@ const placeOrder = async (req, res) => {
             paymentMethod: String(paymentMethod || 'Cash on Delivery'),
             paymentStatus: 'pending',
             ...(typeof couponCode === 'string' && couponCode.trim() ? { couponCode: couponCode.trim() } : {}),
+            // Guest placement (no signed-in customer) cannot redeem a
+            // first-order-only coupon — createOrder's resolver refuses
+            // it with the sign-in message when this flag rides along.
+            ...(!signedIn ? { couponGuest: true } : {}),
             ...(shippingMethodId ? { shippingMethodId: String(shippingMethodId) } : {}),
             ...(deliveryOptionId ? { deliveryOptionId: String(deliveryOptionId) } : {}),
         });
@@ -910,7 +926,13 @@ const shapeOffer = (coupon, extra = {}) => ({
     description: coupon.description || '',
     discountType: coupon.discountType,
     discountValue: coupon.discountValue,
-    minPurchaseAmount: coupon.minPurchaseAmount || 0,
+    // Phase 7 conditions, served so the storefront can state them
+    // honestly ("Free shipping", "on orders over X", "First order
+    // only"). minPurchaseAmount stays as the legacy mirror of
+    // minOrderAmount for older storefront builds.
+    minOrderAmount: coupon.minOrderAmount ?? (coupon.minPurchaseAmount || null),
+    minPurchaseAmount: coupon.minOrderAmount ?? coupon.minPurchaseAmount ?? 0,
+    firstOrderOnly: Boolean(coupon.firstOrderOnly),
     validUntil: coupon.validUntil || null,
     ...extra,
 });

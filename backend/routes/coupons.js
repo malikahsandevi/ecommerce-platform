@@ -64,7 +64,7 @@ router.post('/validate', requireAnyPermission([['Orders', 'create'], ['Orders', 
             }
             subtotal = Math.round(subtotal * 100) / 100;
         }
-        const { coupon, discount } = await resolveCoupon(body.code, {
+        const { coupon, discount, freeShipping } = await resolveCoupon(body.code, {
             subtotal,
             userId: body.user || null,
             lines,
@@ -75,6 +75,7 @@ router.post('/validate', requireAnyPermission([['Orders', 'create'], ['Orders', 
             discountType: coupon.discountType,
             discountValue: coupon.discountValue,
             discount,
+            freeShipping: Boolean(freeShipping),
         });
     } catch (error) {
         sendError(res, error, 400);

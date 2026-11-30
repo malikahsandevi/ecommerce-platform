@@ -10,9 +10,15 @@ export interface Coupon {
   code: string;
   type: "percentage" | "fixed_amount" | "free_shipping" | string;
   value: number | string;
-  discountType?: "percentage" | "fixed" | string;
+  discountType?: "percentage" | "fixed" | "free_shipping" | string;
   discountValue?: number | string;
   minPurchaseAmount?: number;
+  /** Phase 7: minimum order amount — null/blank = no minimum,
+   *  measured on the eligible lines' subtotal. Canonical name;
+   *  minPurchaseAmount is its legacy mirror. */
+  minOrderAmount?: number | null;
+  /** Phase 7: only a signed-in customer's very first order. */
+  firstOrderOnly?: boolean;
   maxDiscountAmount?: number;
   /** null = no limit (shown "--"); 0 = the coupon can never be used. */
   usageLimit?: number | null;
@@ -165,10 +171,14 @@ export const couponConfig = {
     _id: coupon._id,
     publicId: coupon.publicId,
     code: coupon.code,
-    type: getDiscountType(coupon) === "percentage" ? "Percentage (%)" : `Fixed Amount (${getCurrencySymbol()})`,
-    value: getDiscountType(coupon) === "percentage"
-      ? `${getDiscountValue(coupon)}%`
-      : formatMoney(getDiscountValue(coupon), 2),
+    type: getDiscountType(coupon) === "free_shipping"
+      ? "Free Shipping"
+      : getDiscountType(coupon) === "percentage" ? "Percentage (%)" : `Fixed Amount (${getCurrencySymbol()})`,
+    value: getDiscountType(coupon) === "free_shipping"
+      ? "Free shipping"
+      : getDiscountType(coupon) === "percentage"
+        ? `${getDiscountValue(coupon)}%`
+        : formatMoney(getDiscountValue(coupon), 2),
     usage: `${coupon.usedCount} / ${coupon.usageLimit ?? "--"}`,
     status: getCouponStatus(coupon),
   }),
@@ -179,12 +189,15 @@ export const couponConfig = {
     publicId: coupon.publicId,
     title: `Code: ${coupon.code}`,
     status: getCouponStatus(coupon),
-    shortDescription: coupon.description || `Discount: ${getDiscountType(coupon) === "percentage" ? `${getDiscountValue(coupon)}%` : formatMoney(getDiscountValue(coupon), 2)}`,
+    shortDescription: coupon.description || (getDiscountType(coupon) === "free_shipping"
+      ? "Discount: Free shipping"
+      : `Discount: ${getDiscountType(coupon) === "percentage" ? `${getDiscountValue(coupon)}%` : formatMoney(getDiscountValue(coupon), 2)}`),
     attributes: {
       "Coupon Code": coupon.code,
       "Discount Type": getDiscountType(coupon)?.toUpperCase() || "N/A",
-      "Discount Value": getDiscountType(coupon) === "percentage" ? `${getDiscountValue(coupon)}%` : formatMoney(getDiscountValue(coupon), 2),
-      "Min Purchase": coupon.minPurchaseAmount ? formatMoney(coupon.minPurchaseAmount, 2) : "None",
+      "Discount Value": getDiscountType(coupon) === "free_shipping" ? "Free shipping" : getDiscountType(coupon) === "percentage" ? `${getDiscountValue(coupon)}%` : formatMoney(getDiscountValue(coupon), 2),
+      "Min Order Amount": (coupon.minOrderAmount ?? coupon.minPurchaseAmount) ? formatMoney((coupon.minOrderAmount ?? coupon.minPurchaseAmount) as number, 2) : "None",
+      "First Order Only": coupon.firstOrderOnly ? "Yes" : "No",
       "Max Discount": coupon.maxDiscountAmount ? formatMoney(coupon.maxDiscountAmount, 2) : "N/A",
       "Usage Limit": `${coupon.usedCount} / ${coupon.usageLimit ?? "--"}`,
       // No hyphen: the DetailPanel inserts a space before capitals in
@@ -208,7 +221,10 @@ export const couponConfig = {
         code: "",
         discountType: "percentage",
         discountValue: 10,
-        minPurchaseAmount: 0,
+        // Blank = no minimum (stored null); 0 would also mean none,
+        // so a new coupon starts blank like the usage limits.
+        minOrderAmount: "",
+        firstOrderOnly: false,
         maxDiscountAmount: 0,
         // Blank = no limit (stored null, shown "--"); 0 would make
         // the coupon unusable, so a new coupon starts unlimited.
@@ -232,7 +248,9 @@ export const couponConfig = {
       code: coupon.code || "",
       discountType: coupon.discountType || (coupon.type === "fixed_amount" ? "fixed" : coupon.type) || "percentage",
       discountValue: coupon.discountValue ?? coupon.value ?? 0,
-      minPurchaseAmount: coupon.minPurchaseAmount || 0,
+      // null (no minimum) edits as blank; a stored amount stays.
+      minOrderAmount: coupon.minOrderAmount ?? coupon.minPurchaseAmount ?? "",
+      firstOrderOnly: coupon.firstOrderOnly ?? false,
       maxDiscountAmount: coupon.maxDiscountAmount || 0,
       // null (no limit) edits as blank; a stored 0 stays 0 (dead).
       usageLimit: coupon.usageLimit ?? "",
@@ -268,6 +286,7 @@ export const couponConfig = {
         { label: "All Types", value: "all" },
         { label: "Percentage", value: "percentage" },
         { label: "Fixed Amount", value: "fixed" },
+        { label: "Free Shipping", value: "free_shipping" },
       ],
     },
   ],
@@ -276,6 +295,7 @@ export const couponConfig = {
   categoryOptions: [
     { label: "Percentage (%)", value: "percentage" },
     { label: "Fixed Amount ($)", value: "fixed" },
+    { label: "Free Shipping", value: "free_shipping" },
   ] as SelectOption[],
 
   brandOptions: [
@@ -310,6 +330,7 @@ export const couponConfig = {
       options: [
         { label: "Percentage (%)", value: "percentage" },
         { label: "Fixed Amount ($)", value: "fixed" },
+        { label: "Free Shipping", value: "free_shipping" },
       ],
       section: "Coupon Details",
     },
@@ -320,6 +341,7 @@ export const couponConfig = {
       required: true,
       min: 0,
       colSpan: 1,
+      helperText: "Free shipping coupons carry no discount value — they make shipping free.",
       section: "Coupon Details",
     },
     {
@@ -332,11 +354,20 @@ export const couponConfig = {
 
     // Section 2: Limits & Conditions
     {
-      name: "minPurchaseAmount",
-      label: "Minimum Spend ($)",
+      name: "minOrderAmount",
+      label: "Minimum Order Amount ($)",
       type: "number",
       min: 0,
       colSpan: 1,
+      helperText: "Leave blank for no minimum. Measured on the eligible items' subtotal.",
+      section: "Discount Rules & Limits",
+    },
+    {
+      name: "firstOrderOnly",
+      label: "First Order Only",
+      type: "switch",
+      colSpan: 1,
+      helperText: "Only a signed-in customer placing their very first order can use this coupon.",
       section: "Discount Rules & Limits",
     },
     {

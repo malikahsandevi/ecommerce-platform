@@ -258,6 +258,20 @@ function transformCouponPayload(data: any) {
   if (payload.maxDiscountAmount === '' || payload.maxDiscountAmount === 0) {
     delete payload.maxDiscountAmount;
   }
+  // Phase 7: blank minimum = NO minimum (stored null); a typed amount
+  // is sent as a number. The backend mirrors it into the legacy
+  // minPurchaseAmount field, so the form sends only the new name.
+  if (payload.minOrderAmount === '' || payload.minOrderAmount === undefined) {
+    payload.minOrderAmount = null;
+  } else if (payload.minOrderAmount != null) {
+    payload.minOrderAmount = Number(payload.minOrderAmount) || null;
+  }
+  delete payload.minPurchaseAmount;
+  // Free shipping carries no discount value (the backend forces 0
+  // too) — send 0 so the form's required-value check stays honest.
+  if (payload.discountType === 'free_shipping') {
+    payload.discountValue = 0;
+  }
   // Scoping pickers hold plain id arrays — send them as-is (an empty
   // array means no restriction); drop anything that is not an array.
   for (const key of ['applicableProducts', 'applicableCategories', 'applicableUsers']) {

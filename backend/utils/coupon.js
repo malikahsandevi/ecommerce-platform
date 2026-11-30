@@ -72,7 +72,7 @@ const couponExpired = (validUntil, now = new Date()) => {
  * that message as a 400 and create NO order.
  */
 const resolveCoupon = async (rawCode, context = {}) => {
-    const { subtotal = 0, userId = null, lines = null } = context || {};
+    const { subtotal = 0, userId = null, lines = null, authenticated = true } = context || {};
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code) throw new Error('Please enter a coupon code.');
 
@@ -140,13 +140,30 @@ const resolveCoupon = async (rawCode, context = {}) => {
         }
     }
 
-    const amount = Number(subtotal) || 0;
-    const minimum = Number(coupon.minPurchaseAmount) || 0;
-    if (amount < minimum) {
-        throw new Error(
-            `This coupon needs a minimum order of ${minimum.toFixed(2)} — the current subtotal is ${amount.toFixed(2)}.`
-        );
+    // First-order-only (Phase 7): eligible only for a customer with
+    // ZERO prior counted orders — counted under the ONE state rule
+    // (live, not cancelled/refunded; the same rule the per-customer
+    // limit and usedCount follow). A guest checkout cannot prove a
+    // first order, so an unauthenticated redemption is refused with
+    // a sign-in message — even when the guest's email matches an
+    // existing account (the quote path resolves that id by email).
+    if (coupon.firstOrderOnly) {
+        if (!userId || authenticated === false) {
+            throw new Error(
+                'This coupon is for first orders only — please sign in or register, and it will apply to your first order.'
+            );
+        }
+        const priorCounted = await Order.countDocuments({
+            user: userId,
+            ...NOT_DELETED,
+            status: { $nin: ['cancelled', 'refunded'] },
+        });
+        if (priorCounted > 0) {
+            throw new Error('This coupon is for first orders only — this customer has already placed an order.');
+        }
     }
+
+    const amount = Number(subtotal) || 0;
 
     // Product/category scoping: the discount base narrows to the
     // eligible lines' subtotal; no eligible line refuses the coupon.
@@ -168,6 +185,25 @@ const resolveCoupon = async (rawCode, context = {}) => {
         discountBase = eligible;
     }
 
+    // Minimum order amount (Phase 7): measured on the ELIGIBLE
+    // subtotal (discountBase — after scoping), the commercially
+    // honest base: a coupon scoped to one category must not be
+    // unlocked by spend on items it does not discount. minOrderAmount
+    // is the canonical field; minPurchaseAmount is its legacy mirror.
+    const minimum = coupon.minOrderAmount != null
+        ? Number(coupon.minOrderAmount) || 0
+        : Number(coupon.minPurchaseAmount) || 0;
+    if (minimum > 0 && discountBase < minimum) {
+        throw new Error(`This coupon needs an order of at least ${minimum.toFixed(2)}.`);
+    }
+
+    // Free shipping (Phase 7): the coupon's one job is zeroing the
+    // shipping charge — it carries no item discount. Callers apply
+    // the flag to their shipping quote (quote↔order parity).
+    if (coupon.discountType === 'free_shipping') {
+        return { coupon, discount: 0, freeShipping: true };
+    }
+
     let discount;
     if (coupon.discountType === 'percentage') {
         discount = (discountBase * (Number(coupon.discountValue) || 0)) / 100;
@@ -179,7 +215,7 @@ const resolveCoupon = async (rawCode, context = {}) => {
     }
     discount = round2(Math.min(Math.max(discount, 0), discountBase));
 
-    return { coupon, discount };
+    return { coupon, discount, freeShipping: false };
 };
 
 /** Records one redemption after the order carrying it has been saved.
