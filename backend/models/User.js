@@ -141,6 +141,23 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     isVerified: { type: Boolean, default: false },
 
+    // Anonymisation (Phase 14) — set ONCE by POST /api/users/:id/
+    // anonymise when a customer exercises their erasure right. The
+    // record itself SURVIVES (orders keep pointing at it for the
+    // shop's financial/legal retention), but every personal field on
+    // it has been scrubbed, the email replaced with a non-deliverable
+    // placeholder (freeing the original for re-registration) and the
+    // password replaced with a random unusable hash. `protect` and
+    // both login paths refuse an anonymised account, so it can never
+    // sign in again. Irreversible — there is no un-anonymise.
+    anonymised: { type: Boolean, default: false },
+    anonymisedAt: { type: Date, default: null },
+    anonymisedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     // Wishlist
     wishlist: [
       {

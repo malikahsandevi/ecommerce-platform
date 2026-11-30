@@ -27,6 +27,9 @@ export interface Customer {
   createdAt?: string;
   /** Stored shopping-profile category ids (max 3, backend-enforced). */
   favoriteCategories?: string[];
+  /** Anonymisation state (Phase 14) — set once by the erasure action. */
+  anonymised?: boolean;
+  anonymisedAt?: string | null;
 }
 
 const ROLE_OPTIONS = [
@@ -140,6 +143,13 @@ export const customerConfig = {
         Phone: customer.phone || "—",
         Role: customer.role || "Customer",
         "Email Verified": customer.isVerified ? "Yes" : "No",
+        ...(customer.anonymised
+          ? {
+              Anonymised: customer.anonymisedAt
+                ? new Date(customer.anonymisedAt).toLocaleDateString()
+                : "Yes",
+            }
+          : {}),
         Address: addressText || "—",
         Joined: customer.createdAt
           ? new Date(customer.createdAt).toLocaleDateString()

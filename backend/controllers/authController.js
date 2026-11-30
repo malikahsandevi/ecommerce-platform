@@ -139,6 +139,14 @@ const panelAccessError = (user) => {
             message: 'This account has been deactivated. Contact the store administrator.',
         };
     }
+    // Anonymised accounts (Phase 14 — customers only, so this is
+    // defence in depth) are closed permanently.
+    if (user.anonymised) {
+        return {
+            status: 403,
+            message: 'This account has been closed.',
+        };
+    }
     return null;
 };
 

@@ -970,3 +970,32 @@ export const customerProfileService = {
     return res.data as CustomerProfile;
   },
 };
+
+export interface AnonymisePreview {
+  totalOrders: number;
+  openOrders: number;
+  openReturns: number;
+  reviews: number;
+}
+
+/**
+ * Customer anonymisation (Phase 14): the preview counts the confirm
+ * dialog warns about, and the anonymise call itself — which carries
+ * the caller's own password (the sensitive-action security check) and
+ * answers with the scrubbed record.
+ */
+export const customerAnonymiseService = {
+  preview: async (userId: string): Promise<AnonymisePreview> => {
+    const res = await apiClient.get(`/users/${userId}/anonymise-preview`);
+    return res.data as AnonymisePreview;
+  },
+  anonymise: async (
+    userId: string,
+    securityPassword: string,
+  ): Promise<{ message: string; user: Record<string, unknown>; ordersScrubbed: number }> => {
+    const res = await apiClient.post(`/users/${userId}/anonymise`, {
+      securityPassword,
+    });
+    return res.data;
+  },
+};

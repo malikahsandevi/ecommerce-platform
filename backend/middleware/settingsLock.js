@@ -144,9 +144,29 @@ const requireSavePasswordForUserDelete = async (req, res, next) => {
     }
 };
 
+/** Save gate for a SENSITIVE ACTION outside Settings proper (Phase
+ *  14's customer anonymisation): the same per-action verification of
+ *  the caller's own password — body `securityPassword` or the
+ *  `x-settings-password` header, stripped before the controller runs
+ *  — with a failure copy that names THIS action instead of a Settings
+ *  save. Missing/wrong → 403 and NOTHING happens: the action is
+ *  irreversible, so it never runs on a merely-signed-in session. */
+const requireSensitiveActionPassword = async (req, res, next) => {
+    try {
+        if (await verifySavePassword(req, res)) return next();
+        return res.status(403).json({
+            code: 'SETTINGS_PASSWORD_REQUIRED',
+            message: 'Security check failed — your password could not be verified, so nothing was done. Enter your own account password to confirm this action.',
+        });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
 module.exports = {
     requireSettingsUnlock,
     requireSettingsSavePassword,
+    requireSensitiveActionPassword,
     requireSavePasswordForUserCreate,
     requireSavePasswordForUserUpdate,
     requireSavePasswordForUserDelete,

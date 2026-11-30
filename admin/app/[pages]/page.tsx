@@ -27,6 +27,8 @@ import { CreateTable } from "@/components/models/CreateTable";
 import Pagination from "@/components/models/Pagination";
 import { DetailPanel } from "@/components/models/DetailPanel";
 import { CustomerProfileSections } from "@/components/models/CustomerProfileSections";
+import { CustomerAnonymiseSection } from "@/components/models/CustomerAnonymiseSection";
+import type { Customer } from "@/config/customerConfig";
 import {
   CategorySubcategoriesSection,
   directSubcategories,
@@ -2291,9 +2293,23 @@ const PageLayout: React.FC = () => {
                 }}
               />
             ) : isCustomersPage && selectedRawRow ? (
-              <CustomerProfileSections
-                customerId={String(selectedRawRow._id || selectedRawRow.id)}
-              />
+              <>
+                <CustomerProfileSections
+                  // Remount after an anonymise (same customer id, new
+                  // identity) so the profile blocks refetch the
+                  // scrubbed lists instead of showing the pre-scrub ones.
+                  key={`${String(selectedRawRow._id || selectedRawRow.id)}-${selectedRawRow.anonymised ? "anon" : "live"}`}
+                  customerId={String(selectedRawRow._id || selectedRawRow.id)}
+                />
+                <CustomerAnonymiseSection
+                  customer={selectedRawRow as unknown as Customer}
+                  canDelete={canDelete}
+                  onAnonymised={(updated) => {
+                    setSelectedRawRow(updated as unknown as Row);
+                    reload();
+                  }}
+                />
+              </>
             ) : isReviewsPage && selectedRawRow ? (
               <ReviewReplySection
                 review={selectedRawRow as unknown as ProductReview}

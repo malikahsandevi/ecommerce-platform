@@ -1112,6 +1112,13 @@ const loginCustomer = async (req, res) => {
         if (user.isActive === false) {
             return res.status(403).json({ message: 'This account has been deactivated.' });
         }
+        // An anonymised account (Phase 14) can never sign in again —
+        // defence in depth: its email was replaced and its password
+        // randomised by the scrub, so this only fires if a record was
+        // flagged without the full scrub.
+        if (user.anonymised) {
+            return res.status(403).json({ message: 'This account has been closed.' });
+        }
         const isMatch = await user.comparePassword(password);
         if (!isMatch) {
             await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));

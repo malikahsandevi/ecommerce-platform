@@ -30,6 +30,12 @@ const protect = async (req, res, next) => {
         // record waits in Settings → Deleted Items, and until it is
         // restored its tokens resolve to no account at all.
         const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED }).select('-password');
+        // An anonymised account (Phase 14) is dead the same way: its
+        // identity was erased at the customer's request, so any token
+        // minted before the scrub stops resolving immediately.
+        if (user?.anonymised) {
+            return res.status(401).json({ message: 'Not authorized — account no longer exists.' });
+        }
         if (!user) {
             return res.status(401).json({ message: 'Not authorized — account no longer exists.' });
         }

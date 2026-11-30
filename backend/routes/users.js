@@ -16,10 +16,15 @@ const { requireStaff } = require('../middleware/admin');
 const { requirePermission, requireAnyPermission } = require('../middleware/permissions');
 const {
     requireSettingsSavePassword,
+    requireSensitiveActionPassword,
     requireSavePasswordForUserCreate,
     requireSavePasswordForUserUpdate,
     requireSavePasswordForUserDelete,
 } = require('../middleware/settingsLock');
+const {
+    getAnonymisePreview,
+    anonymiseCustomer,
+} = require('../controllers/anonymiseController');
 
 
 // User management is staff-only: signed in AND holding a staff role.
@@ -117,6 +122,26 @@ router.post(
     guardResetTwoFactor,
     requireSettingsSavePassword,
     resetUserTwoFactor
+);
+
+// Customer anonymisation (Phase 14): erasure of a customer's personal
+// data while the shop's financial records are retained. Gated on the
+// Customers DELETE permission (erasure is at least as destructive as
+// delete) and, because it is irreversible, on the caller's own
+// password verified for this one action — the sensitive-action form
+// of the Settings Lock per-save pattern. The preview only counts what
+// the confirm dialog warns about, so it needs the permission but not
+// the password.
+router.get(
+    '/:id/anonymise-preview',
+    requirePermission('Customers', 'delete'),
+    getAnonymisePreview
+);
+router.post(
+    '/:id/anonymise',
+    requirePermission('Customers', 'delete'),
+    requireSensitiveActionPassword,
+    anonymiseCustomer
 );
 
 // The customer's shopping profile: stored lists + order-derived stats.
