@@ -32,6 +32,7 @@ import {
   directSubcategories,
 } from "@/components/models/CategorySubcategories";
 import { OrderShipmentSection } from "@/components/models/OrderShipmentSection";
+import { OrderPrintSection } from "@/components/models/OrderPrintDocument";
 import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
 import FormModal, { FormField, ItemFormData } from "@/components/models/FormModal";
@@ -2305,13 +2306,16 @@ const PageLayout: React.FC = () => {
                 customerId={String(selectedRawRow._id || selectedRawRow.id)}
               />
             ) : isOrdersPage && selectedRawRow ? (
-              <OrderShipmentSection
-                order={selectedRawRow as unknown as Order}
-                onOrderUpdated={(updated) => {
-                  setSelectedRawRow(updated as unknown as Row);
-                  reload();
-                }}
-              />
+              <>
+                <OrderShipmentSection
+                  order={selectedRawRow as unknown as Order}
+                  onOrderUpdated={(updated) => {
+                    setSelectedRawRow(updated as unknown as Row);
+                    reload();
+                  }}
+                />
+                <OrderPrintSection order={selectedRawRow as unknown as Order} />
+              </>
             ) : undefined
           }
         />

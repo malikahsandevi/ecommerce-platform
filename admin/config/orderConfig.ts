@@ -8,6 +8,7 @@ export interface OrderUser {
   firstName?: string;
   lastName?: string;
   email?: string;
+  phone?: string;
   avatar?: string;
 }
 
@@ -15,6 +16,7 @@ export interface OrderLineItem {
   product?: string;
   name?: string;
   sku?: string;
+  variant?: string;
   price?: number;
   quantity?: number;
   image?: string;
@@ -71,6 +73,7 @@ export interface Order {
   deliveryOptionId?: string;
   deliveryOptionName?: string;
   deliveryZoneName?: string;
+  customerNote?: string;
   createdAt?: string;
 }
 

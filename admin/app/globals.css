@@ -343,3 +343,149 @@ input:-webkit-autofill:active {
   caret-color: var(--text);
   transition: background-color 9999s ease-in-out 0s;
 }
+
+/* ── Order print documents (invoice / packing slip) ─────────────────
+   The print root is rendered (portalled to <body>) only while a print
+   is in flight and is invisible on screen. Under @media print the
+   whole admin shell is hidden and ONLY the document shows — black on
+   white, A4-friendly, regardless of the admin theme/palette. */
+#order-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body > *:not(#order-print-root) {
+    display: none !important;
+  }
+
+  #order-print-root {
+    display: block !important;
+    background: #ffffff;
+    color: #000000;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .opd-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+    border-bottom: 2px solid #000000;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+
+  .opd-store {
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .opd-sub {
+    color: #333333;
+    font-size: 11px;
+  }
+
+  .opd-title-block {
+    text-align: right;
+  }
+
+  .opd-title {
+    font-size: 20px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .opd-parties {
+    display: flex;
+    gap: 32px;
+    margin-bottom: 16px;
+  }
+
+  .opd-party {
+    flex: 1;
+  }
+
+  .opd-party-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #555555;
+    margin-bottom: 2px;
+  }
+
+  .opd-party-name {
+    font-weight: 700;
+  }
+
+  .opd-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+  }
+
+  .opd-table th,
+  .opd-table td {
+    border-bottom: 1px solid #cccccc;
+    padding: 6px 4px;
+    vertical-align: top;
+  }
+
+  .opd-table thead th {
+    border-bottom: 2px solid #000000;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .opd-left {
+    text-align: left;
+  }
+
+  .opd-right {
+    text-align: right;
+  }
+
+  .opd-meta {
+    color: #555555;
+    font-size: 11px;
+  }
+
+  .opd-totals {
+    margin-left: auto;
+    width: 260px;
+  }
+
+  .opd-total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+
+  .opd-grand {
+    border-top: 2px solid #000000;
+    margin-top: 4px;
+    padding-top: 6px;
+    font-weight: 700;
+    font-size: 14px;
+  }
+
+  .opd-payment,
+  .opd-shipment {
+    margin-top: 16px;
+    border-top: 1px solid #cccccc;
+    padding-top: 8px;
+  }
+
+  .opd-note {
+    margin-top: 12px;
+  }
+}

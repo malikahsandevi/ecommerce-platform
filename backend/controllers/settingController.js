@@ -328,6 +328,22 @@ const getShellBootstrap = async (req, res) => {
                 currency: doc?.general?.currency || '',
                 timeZone: doc?.general?.timeZone || '',
             },
+            // The store's PUBLIC identity — the same name / contact /
+            // address the storefront itself shows shoppers (the
+            // storefront config serves the name publicly). The order
+            // print documents (invoice / packing slip) head themselves
+            // with it; roles without Settings view still print, so it
+            // rides this staff-wide slice rather than the gated
+            // Settings read. No credential or configuration values.
+            store: {
+                name: doc?.general?.storeName || '',
+                tagline: doc?.general?.storeTagline || '',
+                email: doc?.general?.storeEmail || '',
+                phone: doc?.general?.phone || '',
+                businessName: doc?.storeInfo?.businessName || '',
+                website: doc?.storeInfo?.website || '',
+                address: doc?.storeInfo?.address || {},
+            },
         });
     } catch (error) {
         sendError(res, error, 500);

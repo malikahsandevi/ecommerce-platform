@@ -192,7 +192,7 @@ const presentOrder = async (order) => (await presentOrders([order]))[0];
 // @access  Admin
 const getOrders = async (req, res) => {
     try {
-        const orders = await Order.find({ ...NOT_DELETED }).populate('user', 'firstName lastName email avatar').populate('coupon', 'code');
+        const orders = await Order.find({ ...NOT_DELETED }).populate('user', 'firstName lastName email avatar phone').populate('coupon', 'code');
         await Order.withCodes(orders);
         res.json(await presentOrders(orders));
     } catch (error) {
@@ -205,7 +205,7 @@ const getOrders = async (req, res) => {
 // @access  Admin
 const getOrderById = async (req, res) => {
     try {
-        const order = await Order.findOne({ _id: req.params.id, ...NOT_DELETED }).populate('user', 'firstName lastName email avatar').populate('coupon', 'code');
+        const order = await Order.findOne({ _id: req.params.id, ...NOT_DELETED }).populate('user', 'firstName lastName email avatar phone').populate('coupon', 'code');
         if (!order) {
             return res.status(404).json({ message: 'Order not found' });
         }
