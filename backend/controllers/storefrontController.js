@@ -7,6 +7,7 @@ const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError, translateError } = require('../utils/apiError');
 const { getJwtSecret, getJwtSignSecret } = require('../utils/credentials');
 const { resolveCoupon, couponExpired } = require('../utils/coupon');
+const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent } = require('../utils/stripePay');
@@ -84,6 +85,16 @@ const shapeCatalogProduct = (product) => {
         category,
         brand,
         variants: Array.isArray(obj.variants) ? obj.variants : [],
+        // The sellable combinations (Phase 10): label, selections,
+        // SKU, absolute price and own stock — everything the picker
+        // needs, nothing internal.
+        variantItems: (Array.isArray(obj.variantItems) ? obj.variantItems : []).map((item) => ({
+            label: item.label,
+            selections: (item.selections || []).map((s) => ({ name: s.name, option: s.option })),
+            sku: item.sku || '',
+            price: Number(item.price) || 0,
+            stock: Number(item.stock) || 0,
+        })),
         attributes: Array.isArray(obj.attributes) ? obj.attributes : [],
         tags: Array.isArray(obj.tags) ? obj.tags : [],
         averageRating: obj.averageRating || 0,
@@ -368,13 +379,22 @@ const priceCartItems = async (items) => {
             throw new Error('Invalid item quantity.');
         }
         const product = await Product.findOne({ _id: item.product, ...PUBLISHED })
-            .select('name sku price image category stock').lean();
+            .select('name sku price image category stock variantItems').lean();
         if (!product) {
             throw new Error('One of the items in your cart is no longer available.');
         }
-        const price = Number(product.price) || 0;
+        // Variant lines price from their combination (Phase 10) and
+        // refuse honestly when the choice is missing or gone — the
+        // same rule createOrder enforces at placement.
+        const variantItem = hasVariants(product) ? findVariant(product, item.variant) : null;
+        if (hasVariants(product) && !variantItem) {
+            throw new Error(item.variant
+                ? `The variant "${item.variant}" is no longer available for "${product.name}".`
+                : `Please choose a variant for "${product.name}".`);
+        }
+        const price = variantItem ? Number(variantItem.price) || 0 : Number(product.price) || 0;
         subtotal += price * quantity;
-        lines.push({ product: product._id, name: product.name, price, quantity });
+        lines.push({ product: product._id, name: product.name, price, quantity, variant: variantItem ? variantItem.label : undefined });
         couponLines.push({ product: product._id, category: product.category || null, lineTotal: price * quantity });
     }
     return { lines, couponLines, subtotal: roundMoney(subtotal) };
@@ -584,7 +604,11 @@ const placeOrder = async (req, res) => {
 
         const result = await invoke(createOrder, {
             user: user._id,
-            items: items.map((item) => ({ product: item.product, quantity: parseInt(item.quantity, 10) || 0 })),
+            items: items.map((item) => ({
+                product: item.product,
+                quantity: parseInt(item.quantity, 10) || 0,
+                ...(typeof item.variant === 'string' && item.variant ? { variant: item.variant } : {}),
+            })),
             tax: 0,
             shippingAddress: addr,
             billingAddress: addr,
@@ -614,6 +638,7 @@ const placeOrder = async (req, res) => {
             total: order.total,
             items: (order.items || []).map((item) => ({
                 name: item.name, price: item.price, quantity: item.quantity, image: item.image || '',
+                variant: item.variant || '',
             })),
             createdAt: order.createdAt,
         });
@@ -825,6 +850,7 @@ const trackOrder = async (req, res) => {
             paymentMethod: order.paymentMethod,
             items: (order.items || []).map((item) => ({
                 name: item.name, price: item.price, quantity: item.quantity, image: item.image || '',
+                variant: item.variant || '',
             })),
             subtotal: order.subtotal,
             discount: order.discount,
@@ -1197,12 +1223,12 @@ const resetCustomerPassword = async (req, res) => {
 // removes them at delete time; this is the belt to that suspenders).
 const populatedLists = async (user) => {
     const populated = await User.findById(user._id)
-        .populate({ path: 'cart.product', select: 'name slug price comparePrice image images stock status category', populate: { path: 'category', select: 'name slug' } })
-        .populate({ path: 'wishlist', select: 'name slug price comparePrice image images stock status category', populate: { path: 'category', select: 'name slug' } })
+        .populate({ path: 'cart.product', select: 'name slug price comparePrice image images stock status category variants variantItems', populate: { path: 'category', select: 'name slug' } })
+        .populate({ path: 'wishlist', select: 'name slug price comparePrice image images stock status category variants variantItems', populate: { path: 'category', select: 'name slug' } })
         .lean();
     const cart = (populated?.cart || [])
         .filter((entry) => entry.product)
-        .map((entry) => ({ product: shapeCatalogProduct(entry.product), quantity: entry.quantity || 1 }));
+        .map((entry) => ({ product: shapeCatalogProduct(entry.product), quantity: entry.quantity || 1, variant: entry.variant || '' }));
     const wishlist = (populated?.wishlist || []).filter(Boolean).map(shapeCatalogProduct);
     return { cart, wishlist };
 };
@@ -1377,8 +1403,19 @@ const updateCart = async (req, res) => {
         for (const item of items) {
             const quantity = parseInt(item?.quantity, 10);
             if (!item?.product || !Number.isFinite(quantity) || quantity < 1) continue;
-            const product = await Product.findOne({ _id: item.product, ...NOT_DELETED }).select('_id').lean();
-            if (product) cart.push({ product: product._id, quantity });
+            const product = await Product.findOne({ _id: item.product, ...NOT_DELETED }).select('_id variantItems').lean();
+            if (!product) continue;
+            // The saved cart keeps the line's combination label
+            // (Phase 10) — validated against the product: a variant
+            // product line whose combination is gone is dropped, not
+            // silently re-pointed at another combination.
+            if (hasVariants(product)) {
+                const variantItem = findVariant(product, item.variant);
+                if (!variantItem) continue;
+                cart.push({ product: product._id, quantity, variant: variantItem.label });
+            } else {
+                cart.push({ product: product._id, quantity, variant: '' });
+            }
         }
         const user = await User.findById(req.user._id);
         user.cart = cart;
@@ -1433,6 +1470,7 @@ const shapeMyOrder = async (order, config) => {
         items: (obj.items || []).map((item) => ({
             name: item.name || legacyNames.get(String(item.product)) || '',
             price: item.price, quantity: item.quantity, image: item.image || '',
+            variant: item.variant || '',
         })),
         subtotal: obj.subtotal,
         discount: obj.discount,

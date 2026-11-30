@@ -98,13 +98,27 @@ const productSchema = new mongoose.Schema({
     isPrimary: { type: Boolean, default: false }
   }],
   
-  // Variants (Size, Color, etc.)
+  // Variants (Phase 10 — see utils/variants.js for the contract).
+  // `variants` = the option groups (Size, Color…); `variantItems` = the
+  // sellable combinations, each with an ABSOLUTE price and its own
+  // stock, keyed by its label ("Size: M, Color: Red"). When
+  // variantItems is non-empty the top-level price/stock are derived
+  // mirrors (cheapest combination / sum of stocks), written by the
+  // product controller on every save. The pre-phase-10 per-group
+  // price/stock/sku fields were never written or read and are gone.
   variants: [{
     name: { type: String, required: true }, // e.g., "Size", "Color"
-    options: [{ type: String, required: true }], // e.g., ["S", "M", "L"]
-    price: { type: Number, min: 0 },
-    stock: { type: Number, min: 0, default: 0 },
-    sku: { type: String }
+    options: [{ type: String, required: true }] // e.g., ["S", "M", "L"]
+  }],
+  variantItems: [{
+    label: { type: String, required: true }, // "Size: M, Color: Red"
+    selections: [{
+      name: { type: String, required: true },
+      option: { type: String, required: true }
+    }],
+    sku: { type: String, trim: true },
+    price: { type: Number, required: true, min: 0 },
+    stock: { type: Number, min: 0, default: 0 }
   }],
   
   // Attributes

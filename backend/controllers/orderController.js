@@ -17,6 +17,7 @@ const {
 } = require('../utils/shipping');
 const { getTrackingStatus } = require('../utils/courierSync');
 const { sendError } = require('../utils/apiError');
+const { hasVariants, findVariant } = require('../utils/variants');
 const Setting = require('../models/Setting');
 const {
     resolveStripeCheckout,
@@ -122,6 +123,27 @@ const syncCouponUse = async (order, session) => {
 const adjustStock = async (items, direction, session) => {
     for (const item of items || []) {
         if (!item.product || !item.quantity) continue;
+        // Variant lines (Phase 10): when the line's label still names a
+        // combination on the product, that combination and the product
+        // mirror move together. A line whose combination was deleted
+        // since (or that never had one) moves the mirror only — the
+        // order snapshot stays valid either way.
+        if (item.variant) {
+            const product = await Product.findOne({ _id: item.product })
+                .select('variantItems')
+                .lean();
+            if (product && findVariant(product, item.variant)) {
+                await Product.updateOne(
+                    { _id: item.product },
+                    { $inc: { 'variantItems.$[elem].stock': direction * item.quantity, stock: direction * item.quantity } },
+                    {
+                        arrayFilters: [{ 'elem.label': item.variant }],
+                        ...(session ? { session } : {}),
+                    }
+                );
+                continue;
+            }
+        }
         await Product.updateOne(
             { _id: item.product },
             { $inc: { stock: direction * item.quantity } },
@@ -137,10 +159,23 @@ const logLowStockAlerts = async (items) => {
     for (const item of items || []) {
         if (!item.product) continue;
         const product = await Product.findOne({ _id: item.product, ...NOT_DELETED })
-            .select('name stock lowStockThreshold')
+            .select('name stock lowStockThreshold variantItems')
             .lean();
         if (!product) continue;
         const threshold = product.lowStockThreshold ?? 10;
+        // A variant line alerts on ITS combination's stock (Phase 10);
+        // a simple line keeps the product-level rule exactly as before.
+        const variantItem = item.variant ? findVariant(product, item.variant) : null;
+        if (variantItem) {
+            if (variantItem.stock <= threshold) {
+                await logActivity(
+                    'STOCK_ALERT',
+                    `${product.name} (${variantItem.label}) is running low (${variantItem.stock} left)`,
+                    { productId: product._id }
+                );
+            }
+            continue;
+        }
         if (product.stock <= threshold) {
             await logActivity(
                 'STOCK_ALERT',
@@ -278,24 +313,43 @@ const createOrder = async (req, res) => {
         let computedSubtotal = 0;
         for (const item of data.items) {
             const product = await Product.findOne({ _id: item.product, ...NOT_DELETED })
-                .select('stock name sku price image category')
+                .select('stock name sku price image category variantItems')
                 .lean();
             if (!product) {
                 return res.status(400).json({ message: 'One of the ordered products no longer exists.' });
             }
             productById.set(String(product._id), product);
+            // Variant lines (Phase 10): a variant product can only be
+            // ordered as one of its combinations — the line's price
+            // and SKU come from the combination, never the caller and
+            // never the product's derived mirror. A label sent for a
+            // simple product is ignored (the line stays exactly as it
+            // always was).
+            const variantItem = hasVariants(product)
+                ? findVariant(product, item.variant)
+                : null;
+            if (hasVariants(product) && !variantItem) {
+                return res.status(400).json({
+                    message: item.variant
+                        ? `The variant "${item.variant}" is no longer available for "${product.name}".`
+                        : `Please choose a variant for "${product.name}".`,
+                });
+            }
             // No stock DECISION is taken from this read: between the
             // read and the write another order could take the units.
             // The atomic reservation below is the only stock check —
             // this loop prices the lines. The reservation plan is
-            // aggregated here, keyed by the product's canonical id,
-            // so it can never drift from the priced lines.
+            // aggregated here, keyed by product + variant label, so
+            // it can never drift from the priced lines.
             const quantity = Number(item.quantity) || 0;
-            reservationQty.set(
-                String(product._id),
-                (reservationQty.get(String(product._id)) || 0) + quantity
-            );
-            const price = Number(product.price) || 0;
+            const reservationKey = `${String(product._id)}::${variantItem ? variantItem.label : ''}`;
+            const existingPlan = reservationQty.get(reservationKey);
+            reservationQty.set(reservationKey, {
+                product,
+                variantLabel: variantItem ? variantItem.label : '',
+                qty: (existingPlan?.qty || 0) + quantity,
+            });
+            const price = variantItem ? Number(variantItem.price) || 0 : Number(product.price) || 0;
             computedSubtotal += price * quantity;
             // The coupon resolver's scoping view of this line: which
             // product, which category it belongs to, what it totals.
@@ -307,9 +361,10 @@ const createOrder = async (req, res) => {
             pricedItems.push({
                 ...item,
                 name: item.name || product.name,
-                sku: item.sku || product.sku,
+                sku: variantItem ? variantItem.sku || product.sku : item.sku || product.sku,
                 price,
                 quantity,
+                variant: variantItem ? variantItem.label : undefined,
                 image: item.image || product.image || '',
             });
         }
@@ -437,16 +492,65 @@ const createOrder = async (req, res) => {
             const rollbackReservations = async () => {
                 if (session) return;
                 for (const held of reservations) {
-                    // eslint-disable-next-line no-await-in-loop
-                    await Product.updateOne({ _id: held.id }, { $inc: { stock: held.qty } });
+                    if (held.variantLabel) {
+                        // eslint-disable-next-line no-await-in-loop
+                        await Product.updateOne(
+                            { _id: held.id },
+                            { $inc: { 'variantItems.$[elem].stock': held.qty, stock: held.qty } },
+                            { arrayFilters: [{ 'elem.label': held.variantLabel }] }
+                        );
+                    } else {
+                        // eslint-disable-next-line no-await-in-loop
+                        await Product.updateOne({ _id: held.id }, { $inc: { stock: held.qty } });
+                    }
                 }
                 reservations.length = 0;
             };
             if (stockOut) {
-                for (const [productKey, qty] of reservationQty) {
+                for (const plan of reservationQty.values()) {
+                    const { product, variantLabel, qty } = plan;
                     if (!qty) continue;
-                    const product = productById.get(productKey);
-                    if (!product) continue;
+                    if (variantLabel) {
+                        // Variant reservation: ONE conditional filtered
+                        // update — the matched combination must still
+                        // hold the units; the product mirror (the sum)
+                        // moves in the same write.
+                        // eslint-disable-next-line no-await-in-loop
+                        const taken = await Product.updateOne(
+                            {
+                                _id: product._id,
+                                ...NOT_DELETED,
+                                // The stock condition lives in the QUERY
+                                // (via $elemMatch on the one element), not
+                                // only in arrayFilters — otherwise the
+                                // unfiltered mirror $inc would still land
+                                // when no element matched.
+                                variantItems: { $elemMatch: { label: variantLabel, stock: { $gte: qty } } },
+                            },
+                            { $inc: { 'variantItems.$[elem].stock': -qty, stock: -qty } },
+                            {
+                                arrayFilters: [{ 'elem.label': variantLabel }],
+                                ...(session ? { session } : {}),
+                            }
+                        );
+                        if (taken.modifiedCount !== 1) {
+                            // eslint-disable-next-line no-await-in-loop
+                            const fresh = await Product.findOne({ _id: product._id, ...NOT_DELETED })
+                                .select('variantItems')
+                                .lean();
+                            // eslint-disable-next-line no-await-in-loop
+                            await rollbackReservations();
+                            if (!fresh) {
+                                throw new Error('One of the ordered products no longer exists.');
+                            }
+                            const freshItem = findVariant(fresh, variantLabel);
+                            throw new Error(
+                                `Not enough stock for "${product.name}" (${variantLabel}) — ${freshItem?.stock ?? 0} left, ${qty} requested.`
+                            );
+                        }
+                        reservations.push({ id: product._id, qty, variantLabel });
+                        continue;
+                    }
                     // eslint-disable-next-line no-await-in-loop
                     const taken = await Product.updateOne(
                         { _id: product._id, ...NOT_DELETED, stock: { $gte: qty } },
@@ -467,7 +571,7 @@ const createOrder = async (req, res) => {
                             `Not enough stock for "${product.name}" — ${fresh.stock ?? 0} left, ${qty} requested.`
                         );
                     }
-                    reservations.push({ id: product._id, qty });
+                    reservations.push({ id: product._id, qty, variantLabel: '' });
                 }
             }
 

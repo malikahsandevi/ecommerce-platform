@@ -172,6 +172,10 @@ const userSchema = new mongoose.Schema(
           ref: "Product",
         },
         quantity: { type: Number, default: 1, min: 1 },
+        // The chosen combination's label for a variant product
+        // (Phase 10); empty for simple products. The wishlist stays
+        // product-level by design — only the cart names a combination.
+        variant: { type: String, default: "" },
       },
     ],
     // The welcome coupon this customer was granted at registration

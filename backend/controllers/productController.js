@@ -6,6 +6,7 @@ const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
+const { normalizeVariantData, derivePriceStock } = require('../utils/variants');
 
 // Every catch answers through sendError (utils/apiError): a
 // duplicate slug/SKU gets its clean sentence, a Mongoose validation
@@ -178,6 +179,29 @@ const normalizeProductInput = async (data, { existingCategoryId = null } = {}) =
     }
 
     normalizeGallery(data, normalized);
+
+    // Variants (Phase 10): only when the payload speaks about them at
+    // all — a partial update that omits both keys leaves the stored
+    // combinations untouched. When it does speak, the pair is
+    // canonicalised together (utils/variants) and, for a variant
+    // product, price/stock are DERIVED from the combinations: the
+    // payload's own price/stock never win over the combinations.
+    if (data.variants !== undefined || data.variantItems !== undefined) {
+        const { variants, variantItems } = normalizeVariantData(
+            {
+                variants: data.variants ?? [],
+                variantItems: data.variantItems ?? [],
+            },
+            normalized.sku || data.sku
+        );
+        normalized.variants = variants;
+        normalized.variantItems = variantItems;
+        if (variantItems.length) {
+            const derived = derivePriceStock(variantItems);
+            normalized.price = derived.price;
+            normalized.stock = derived.stock;
+        }
+    }
 
     return normalized;
 };

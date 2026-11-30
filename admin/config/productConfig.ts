@@ -18,6 +18,20 @@ export interface ProductAttribute {
   value: string;
 }
 
+/** Phase 10: option groups + the sellable combinations. */
+export interface ProductVariantGroup {
+  name: string;
+  options: string[];
+}
+
+export interface ProductVariantItem {
+  label: string;
+  selections: { name: string; option: string }[];
+  sku?: string;
+  price: number;
+  stock: number;
+}
+
 export interface Product {
   code?: string;
   _id?: string;
@@ -47,6 +61,8 @@ export interface Product {
   dimensions?: { length?: number; width?: number; height?: number } | string;
   tags?: string[];
   attributes?: ProductAttribute[];
+  variants?: ProductVariantGroup[];
+  variantItems?: ProductVariantItem[];
   averageRating?: number;
   reviewCount?: number;
   createdAt?: string;
@@ -214,6 +230,9 @@ export const productConfig = {
       Brand: referenceName(product.brand) || "—",
       "Cost Price": product.costPrice ? formatMoney(product.costPrice, 2) : "—",
       Stock: product.stock,
+      Variants: product.variantItems?.length
+        ? `${product.variantItems.length} combinations`
+        : "—",
       "Low Stock Alert": product.lowStockThreshold ?? "—",
       Weight: product.weight ? `${product.weight} kg` : "—",
       Dimensions: dimensionsText(product) || "—",
@@ -221,10 +240,18 @@ export const productConfig = {
     },
     description: product.description || "",
     tags: product.tags || [],
-    specifications: (product.attributes || []).map((attr) => ({
-      key: attr.name,
-      value: attr.value,
-    })),
+    specifications: [
+      ...(product.attributes || []).map((attr) => ({
+        key: attr.name,
+        value: attr.value,
+      })),
+      // Each combination's own stock (Phase 10) — the detail panel is
+      // where staff see WHICH size/colour is running out.
+      ...(product.variantItems || []).map((item) => ({
+        key: item.label,
+        value: `${formatMoney(item.price ?? 0, 2)} · ${item.stock ?? 0} in stock${item.sku ? ` · ${item.sku}` : ""}`,
+      })),
+    ],
   }),
 
   // Map Data for FormModal (Add/Edit Mode). The form carries TWO
@@ -255,6 +282,7 @@ export const productConfig = {
         description: "",
         tags: [],
         specifications: [],
+        variantsData: { enabled: false, groups: [{ name: "", optionsText: "" }], items: [] },
       };
     }
 
@@ -284,6 +312,26 @@ export const productConfig = {
         key: attr.name,
         value: attr.value,
       })),
+      // The Variants section's draft shape (Phase 10): groups become
+      // name + comma-joined options; combinations carry their stored
+      // price/stock/SKU so an edit re-opens exactly as saved.
+      variantsData: {
+        enabled: Boolean(product.variantItems?.length),
+        groups: (product.variants?.length
+          ? product.variants
+          : [{ name: "", options: [] }]
+        ).map((group) => ({
+          name: group.name || "",
+          optionsText: (group.options || []).join(", "),
+        })),
+        items: (product.variantItems || []).map((item) => ({
+          label: item.label,
+          selections: item.selections || [],
+          sku: item.sku || "",
+          price: item.price ?? "",
+          stock: item.stock ?? "",
+        })),
+      },
     };
   },
 
@@ -333,10 +381,17 @@ export const productConfig = {
         { label: "At / under threshold", value: "at_threshold" },
       ],
       matchValue: (product: Product) => {
+        const threshold = Number(product.lowStockThreshold ?? 10);
         const stock = Number(product.stock ?? 0);
-        return stock > 0 && stock <= Number(product.lowStockThreshold ?? 10)
-          ? "at_threshold"
-          : "above_threshold";
+        if (stock > 0 && stock <= threshold) return "at_threshold";
+        // Per-variant low stock (Phase 10): a combination sitting in
+        // the same band flags the product even when the total is
+        // healthy — this list is where the owner acts on it.
+        const variantLow = (product.variantItems || []).some((item) => {
+          const variantStock = Number(item.stock ?? 0);
+          return variantStock > 0 && variantStock <= threshold;
+        });
+        return variantLow ? "at_threshold" : "above_threshold";
       },
     },
     {
@@ -504,6 +559,16 @@ export const productConfig = {
       colSpan: 2,
       placeholder: "e.g. 20 x 15 x 8",
       section: "Pricing & Inventory",
+    },
+
+    // Section: Variants (Phase 10) — opt-in; the editor is the
+    // dedicated ProductVariantsField (FormModal type "variants").
+    {
+      name: "variantsData",
+      label: "Variants",
+      type: "variants",
+      colSpan: 4,
+      section: "Variants",
     },
 
     // Section 3: Tags & Specifications

@@ -41,6 +41,8 @@ import { useLanguage } from "@/services/i18n";
 export interface OrderLineDraft {
   product: string;
   quantity: number;
+  /** The chosen combination's label for a variant product (Phase 10). */
+  variant?: string;
 }
 
 interface OrderItemsFieldProps {
@@ -54,6 +56,7 @@ interface ProductInfo {
   _id: string;
   price?: number;
   stock?: number;
+  variantItems?: { label: string; price?: number; stock?: number }[];
 }
 
 export default function OrderItemsField({
@@ -88,28 +91,53 @@ export default function OrderItemsField({
           return {
             product: line?.product ? String(line.product) : "",
             quantity: Number.isFinite(qty) && qty >= 0 ? qty : 1,
+            variant: line?.variant ? String(line.variant) : "",
           };
         })
       : [{ product: "", quantity: 1 }];
 
-  const priceOf = (productId: string) =>
-    products.find((p) => p._id === productId)?.price ?? 0;
+  // The combinations a product offers (Phase 10) — empty for simple
+  // products, in which case every helper below behaves exactly as it
+  // did before variants existed.
+  const variantsOf = (productId: string) =>
+    products.find((p) => p._id === productId)?.variantItems ?? [];
 
-  // The product's stock, or undefined while the product list (and
-  // with it the stock) has not loaded or names no such product.
-  const stockOf = (productId: string): number | undefined => {
-    if (!productId) return undefined;
-    const found = products.find((p) => p._id === productId);
+  const variantItemOf = (line: OrderLineDraft) =>
+    line.variant
+      ? variantsOf(line.product).find((item) => item.label === line.variant)
+      : undefined;
+
+  /** A variant product line with no combination chosen yet. */
+  const needsVariant = (line: OrderLineDraft) =>
+    Boolean(line.product) && variantsOf(line.product).length > 0 && !variantItemOf(line);
+
+  const priceOf = (line: OrderLineDraft) => {
+    const item = variantItemOf(line);
+    if (item) return Number(item.price) || 0;
+    if (variantsOf(line.product).length) return 0;
+    return products.find((p) => p._id === line.product)?.price ?? 0;
+  };
+
+  // The line's stock: its combination's own stock for a variant line,
+  // else the product's. Undefined while the product list (and with it
+  // the stock) has not loaded or names no such product.
+  const stockOf = (line: OrderLineDraft): number | undefined => {
+    if (!line.product) return undefined;
+    const item = variantItemOf(line);
+    if (item) return Math.max(0, Number(item.stock) || 0);
+    if (variantsOf(line.product).length) return 0;
+    const found = products.find((p) => p._id === line.product);
     if (!found || found.stock === undefined || found.stock === null) return undefined;
     return Math.max(0, Number(found.stock) || 0);
   };
 
-  // How much of the product the OTHER lines already claim.
-  const claimedElsewhere = (index: number, productId: string) =>
+  // How much of the same product + combination the OTHER lines
+  // already claim.
+  const claimedElsewhere = (index: number, line: OrderLineDraft) =>
     lines.reduce(
-      (sum, line, i) =>
-        i !== index && line.product === productId
-          ? sum + Math.max(0, Number(line.quantity) || 0)
+      (sum, other, i) =>
+        i !== index && other.product === line.product && (other.variant || "") === (line.variant || "")
+          ? sum + Math.max(0, Number(other.quantity) || 0)
           : sum,
       0,
     );
@@ -118,9 +146,9 @@ export default function OrderItemsField({
   // other lines of the same product already claim. Undefined while
   // the stock is unknown (no cap yet — the server still guards).
   const capFor = (index: number, line: OrderLineDraft): number | undefined => {
-    const stock = stockOf(line.product);
+    const stock = stockOf(line);
     if (stock === undefined) return undefined;
-    return Math.max(0, stock - claimedElsewhere(index, line.product));
+    return Math.max(0, stock - claimedElsewhere(index, line));
   };
 
   // The quantity a line effectively carries. Read-only lines keep
@@ -159,7 +187,7 @@ export default function OrderItemsField({
   }, [disabled, products, value]);
 
   const lineTotal = (line: OrderLineDraft, index: number) =>
-    priceOf(line.product) * effectiveQuantity(index, line);
+    priceOf(line) * effectiveQuantity(index, line);
   const subtotal = lines.reduce((sum, line, index) => sum + lineTotal(line, index), 0);
 
   const updateLine = (index: number, patch: Partial<OrderLineDraft>) => {
@@ -197,9 +225,12 @@ export default function OrderItemsField({
                   value={line.product}
                   options={options.map((option) => ({ ...option, label: t(option.label) }))}
                   onChange={(val) => {
-                    const next = { ...line, product: val };
+                    // A product change clears the combination — the
+                    // old label names nothing on the new product.
+                    const next = { ...line, product: val, variant: "" };
                     updateLine(index, {
                       product: val,
+                      variant: "",
                       quantity: effectiveQuantity(index, next),
                     });
                   }}
@@ -210,6 +241,30 @@ export default function OrderItemsField({
                   disabled={disabled}
                   emptyText={t("No options available yet.")}
                 />
+                {variantsOf(line.product).length > 0 && (
+                  <div className="mt-1.5">
+                    <Select
+                      value={line.variant || ""}
+                      options={variantsOf(line.product).map((item) => ({
+                        value: item.label,
+                        label: item.label,
+                      }))}
+                      onChange={(val) => {
+                        const next = { ...line, variant: val };
+                        updateLine(index, {
+                          variant: val,
+                          quantity: effectiveQuantity(index, next),
+                        });
+                      }}
+                      placeholder={t("Select a variant")}
+                      fullWidth
+                      variant="outline"
+                      size="md"
+                      disabled={disabled}
+                      emptyText={t("No options available yet.")}
+                    />
+                  </div>
+                )}
               </div>
               <div className="w-24 shrink-0">
                 <div className="relative">
@@ -242,7 +297,11 @@ export default function OrderItemsField({
                   />
                 </div>
                 {!disabled && line.product && cap !== undefined &&
-                  (outOfStock ? (
+                  (needsVariant(line) ? (
+                    <p className="mt-1 text-[10px] font-semibold text-amber-500">
+                      {t("Select a variant")}
+                    </p>
+                  ) : outOfStock ? (
                     <p className="mt-1 text-[10px] font-semibold text-red-500">
                       {t("Out of stock")}
                     </p>

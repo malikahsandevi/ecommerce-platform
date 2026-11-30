@@ -162,6 +162,36 @@ function transformProductPayload(data: any) {
     delete payload.specifications;
   }
 
+  // Variants (Phase 10): the form's draft (toggle + groups with
+  // comma-joined options + combination rows) becomes the API pair.
+  // Toggle off (or no draft at all on a non-product payload) clears
+  // both arrays — the server canonicalises and derives price/stock.
+  if (payload.variantsData !== undefined) {
+    const draft = payload.variantsData;
+    delete payload.variantsData;
+    if (draft && draft.enabled) {
+      payload.variants = (Array.isArray(draft.groups) ? draft.groups : [])
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .map((group: any) => ({
+          name: String(group?.name || '').trim(),
+          options: [...new Set(String(group?.optionsText || '').split(',').map((o: string) => o.trim()).filter(Boolean))],
+        }))
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .filter((group: any) => group.name && group.options.length);
+      payload.variantItems = (Array.isArray(draft.items) ? draft.items : [])
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .map((item: any) => ({
+          selections: Array.isArray(item?.selections) ? item.selections : [],
+          sku: String(item?.sku || '').trim(),
+          price: item?.price === '' || item?.price === undefined ? 0 : Number(item.price),
+          stock: item?.stock === '' || item?.stock === undefined ? 0 : Number(item.stock),
+        }));
+    } else {
+      payload.variants = [];
+      payload.variantItems = [];
+    }
+  }
+
   // Fields the panel used to show that the schema does not have.
   delete payload.salePrice;
   delete payload.discount;
@@ -290,7 +320,7 @@ async function buildOrderPayload(data: any) { // eslint-disable-line @typescript
   // same product may repeat across lines — the server aggregates the
   // quantities before its stock check). A lone product/quantity pair
   // (the form's old shape) still builds a one-line order.
-  const drafts: Array<{ product?: string; quantity?: number }> =
+  const drafts: Array<{ product?: string; quantity?: number; variant?: string }> =
     Array.isArray(data.items) && data.items.length
       ? data.items
       : [{ product: data.product, quantity: data.quantity }];
@@ -300,14 +330,22 @@ async function buildOrderPayload(data: any) { // eslint-disable-line @typescript
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const product = (products || []).find((p: any) => p._id === line.product);
     const quantity = Math.max(1, Number(line.quantity) || 1);
-    const price = product?.price ?? 0;
+    // A variant line prices from its combination (Phase 10) — the
+    // server re-derives the same numbers in createOrder regardless.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const variantItem = line.variant
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ? (product?.variantItems || []).find((item: any) => item.label === line.variant)
+      : undefined;
+    const price = variantItem ? Number(variantItem.price) || 0 : product?.price ?? 0;
     subtotal += price * quantity;
     return {
       product: line.product,
       name: product?.name || 'Product',
-      sku: product?.sku || '',
+      sku: variantItem?.sku || product?.sku || '',
       price,
       quantity,
+      ...(variantItem ? { variant: variantItem.label } : {}),
       image: product?.images?.[0]?.url || '',
     };
   });

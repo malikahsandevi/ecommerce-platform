@@ -26,6 +26,7 @@ import CustomerShoppingProfile from "@/components/models/CustomerShoppingProfile
 import { CategorySubcategoryList } from "@/components/models/CategorySubcategories";
 import CouponApplyField from "@/components/models/CouponApplyField";
 import OrderItemsField from "@/components/models/OrderItemsField";
+import ProductVariantsField from "@/components/models/ProductVariantsField";
 import ShippingQuoteField from "@/components/models/ShippingQuoteField";
 import DatePicker from "@/components/ui/DatePicker";
 import { formatRangeDay } from "@/components/ui/DateRangePicker";
@@ -53,6 +54,7 @@ export type FormFieldType =
   | "subcategories"
   | "order-items"
   | "coupon"
+  | "variants"
   | "shipping-quote";
 
 export interface FormField {
@@ -836,6 +838,28 @@ export const FormModal: React.FC<FormModalProps> = ({
                 </span>
               ))}
             </div>
+          </div>
+        );
+
+      case "variants":
+        // The product form's Variants section (Phase 10): opt-in
+        // toggle + option groups + generated combinations table.
+        // The draft shape is converted to the API pair in
+        // services/resourceRegistry (transformProductPayload).
+        return (
+          <div key={field.name} className={colClass}>
+            <label className="font-bold text-[var(--text)] block mb-1 text-xs">
+              {t(field.label)}
+            </label>
+            <ProductVariantsField
+              value={rawValue}
+              onChange={(next) => handleFieldChange(field.name, next)}
+            />
+            {field.helperText && (
+              <span className="text-[10px] text-[var(--text-muted)] mt-0.5 block">
+                {t(field.helperText)}
+              </span>
+            )}
           </div>
         );
 

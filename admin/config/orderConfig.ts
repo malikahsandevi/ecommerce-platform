@@ -242,7 +242,10 @@ export const orderConfig = {
           const marker = item.productDeleted
             ? ` [${translate(readDeviceLanguage(), "Deleted")}]`
             : "";
-          return `${name} × ${item.quantity || 1}${marker}`;
+          // The line's variant snapshot (Phase 10) rides beside the
+          // name so fulfilment sees exactly which combination sold.
+          const variant = item.variant ? ` (${item.variant})` : "";
+          return `${name}${variant} × ${item.quantity || 1}${marker}`;
         })
         .join(", ") || "—",
       Subtotal: formatMoney(order.subtotal ?? 0, 2),
@@ -303,6 +306,7 @@ export const orderConfig = {
       items: (order.items || []).map((item) => ({
         product: typeof item?.product === "string" ? item.product : "",
         quantity: item?.quantity || 1,
+        variant: item?.variant || "",
       })),
       status: order.status || "pending",
       paymentMethod: order.paymentMethod || "cod",
