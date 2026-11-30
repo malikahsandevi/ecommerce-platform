@@ -9,6 +9,7 @@ const Media = require('../models/Media');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const Coupon = require('../models/Coupon');
+const Review = require('../models/Review');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 
@@ -29,9 +30,10 @@ const SCOPES = [
     { name: 'orders', module: 'Orders', type: 'order' },
     { name: 'customers', module: 'Customers', type: 'customer' },
     { name: 'coupons', module: 'Coupons', type: 'coupon' },
+    { name: 'reviews', module: 'Reviews', type: 'review' },
 ];
 
-// GET /api/search?q=<text>&scope=<all|products|categories|brands|media|orders|customers|coupons>
+// GET /api/search?q=<text>&scope=<all|products|categories|brands|media|orders|customers|coupons|reviews>
 // Flat, tag-ready results for the TopBar global search. Matching is a
 // case-insensitive substring on each resource's identifying fields,
 // plus a prefix match on the public code (codes are stored UPPERCASE).
@@ -69,6 +71,7 @@ router.get('/', async (req, res) => {
                         return;
                     }
                     const Model = models[scope.name];
+                    if (!Model) return;
                     const missing = await Model.find({
                         $or: [{ code: { $exists: false } }, { code: null }, { code: '' }],
                         ...NOT_DELETED,
@@ -261,6 +264,79 @@ router.get('/', async (req, res) => {
                             image: '',
                             search: doc.code,
                         }));
+                    }
+                    case 'reviews': {
+                        // Matched by review title/content, the reviewed
+                        // product's name, or the reviewer's name/email —
+                        // the three ways staff actually look a review up.
+                        // The result name is the product; the context
+                        // line carries reviewer + rating + title, and the
+                        // click-through pre-applies the title to the
+                        // Reviews list search (its searchFields include
+                        // title) and selects the record, like orders.
+                        const [byText, products, reviewers] = await Promise.all([
+                            Review.find({
+                                $and: [{ $or: [{ title: rx }, { content: rx }] }, NOT_DELETED],
+                            }).select('_id').lean(),
+                            Product.find({ $and: [{ name: rx }, NOT_DELETED] }).select('_id').lean(),
+                            User.find({
+                                $and: [
+                                    { role: 'Customer' },
+                                    { $or: [{ email: rx }, { firstName: rx }, { lastName: rx }] },
+                                    NOT_DELETED,
+                                ],
+                            }).select('_id').lean(),
+                        ]);
+                        const idSet = new Set(byText.map((doc) => String(doc._id)));
+                        const docs = await Review.find({
+                            $and: [
+                                {
+                                    $or: [
+                                        { _id: { $in: [...idSet] } },
+                                        { product: { $in: products.map((doc) => doc._id) } },
+                                        { user: { $in: reviewers.map((doc) => doc._id) } },
+                                    ],
+                                },
+                                NOT_DELETED,
+                            ],
+                        })
+                            .populate('product', 'name image images')
+                            .populate('user', 'firstName lastName email')
+                            .select('title rating product user')
+                            .sort({ createdAt: -1 })
+                            .limit(limit)
+                            .lean();
+                        await Review.withCodes(docs);
+                        return docs.map((doc) => {
+                            const reviewer = doc.user
+                                ? [doc.user.firstName, doc.user.lastName]
+                                      .filter(Boolean)
+                                      .join(' ')
+                                      .trim() || doc.user.email || null
+                                : null;
+                            const productName =
+                                doc.product && typeof doc.product === 'object'
+                                    ? doc.product.name || null
+                                    : null;
+                            return {
+                                type: 'review',
+                                id: String(doc._id),
+                                name: productName || doc.title,
+                                code: doc.code || null,
+                                sku: null,
+                                image:
+                                    (doc.product && typeof doc.product === 'object'
+                                        ? doc.product.image ||
+                                          doc.product.images?.find((entry) => entry.isMain)?.url ||
+                                          doc.product.images?.[0]?.url
+                                        : '') || '',
+                                detail:
+                                    [reviewer, doc.rating != null ? `${doc.rating}/5` : '', doc.title]
+                                        .filter(Boolean)
+                                        .join(' · ') || null,
+                                search: doc.title,
+                            };
+                        });
                     }
                     default:
                         return [];

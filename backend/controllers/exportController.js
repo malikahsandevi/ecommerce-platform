@@ -336,6 +336,60 @@ const exportModule = async (req, res) => {
             req.query.sortDir ? String(req.query.sortDir) : '',
         );
 
+        const day = dayInTimezone(new Date(), timeZone);
+
+        // CSV format (quick-wins phase): the SAME filtered + ordered
+        // rows and the SAME column allow-list as the sheet — only the
+        // serialisation differs. Dates render in the store timezone in
+        // the sheet's display format; every value is RFC-4180 quoted
+        // when it carries a comma, quote or newline.
+        if (String(req.query.format || '').toLowerCase() === 'csv') {
+            const dateFmt = new Intl.DateTimeFormat('en-GB', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+            });
+            const csvCell = (value) => {
+                const text = value === undefined || value === null ? '' : String(value);
+                return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+            };
+            const lines = [spec.columns.map((col) => csvCell(col.header)).join(',')];
+            ordered.forEach((row) => {
+                lines.push(
+                    spec.columns
+                        .map((col) => {
+                            const value = col.get(row);
+                            if (value === undefined || value === null) return '';
+                            if (col.type === 'date') {
+                                const d = new Date(value);
+                                if (Number.isNaN(d.getTime())) return '';
+                                const parts = Object.fromEntries(
+                                    dateFmt.formatToParts(d).map((part) => [part.type, part.value]),
+                                );
+                                return csvCell(
+                                    `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`,
+                                );
+                            }
+                            if (col.type === 'number') {
+                                const n = Number(value);
+                                return Number.isNaN(n) ? '' : String(n);
+                            }
+                            return csvCell(value);
+                        })
+                        .join(','),
+                );
+            });
+            const filename = `${segment}-export-${day}.csv`;
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('X-Export-Count', String(filtered.length));
+            return res.send(`\uFEFF${lines.join('\r\n')}\r\n`);
+        }
+
         const workbook = new ExcelJS.Workbook();
         workbook.creator = 'E-Commerce Admin';
         workbook.created = new Date();
@@ -378,7 +432,6 @@ const exportModule = async (req, res) => {
             });
         });
 
-        const day = dayInTimezone(new Date(), timeZone);
         const filename = `${segment}-export-${day}.xlsx`;
         const buffer = await workbook.xlsx.writeBuffer();
         res.setHeader(

@@ -102,6 +102,14 @@ const BUCKETS = {
         if (stock <= 5) return 'low_stock';
         return 'in_stock';
     },
+    // admin/config/productConfig.ts stockThreshold filter: the
+    // dashboard low-stock rule (0 < stock ≤ lowStockThreshold).
+    stockThreshold(row) {
+        const stock = Number(row.stock ?? 0);
+        return stock > 0 && stock <= Number(row.lowStockThreshold ?? 10)
+            ? 'at_threshold'
+            : 'above_threshold';
+    },
     priceRange(row) {
         const price = Number(row.price ?? 0);
         if (price < 25) return 'under_25';
@@ -140,7 +148,7 @@ const BUCKETS = {
 // per module (filter id → bucket name). Everything else compares
 // String(row[filterId]) === value, exactly like FilterBar.
 const FILTER_BUCKETS = {
-    products: { stockLevel: 'stockLevel', priceRange: 'priceRange', category: 'category' },
+    products: { stockLevel: 'stockLevel', stockThreshold: 'stockThreshold', priceRange: 'priceRange', category: 'category' },
     media: { mediaType: 'mediaType' },
     categories: { parentScope: 'parentScope' },
 };

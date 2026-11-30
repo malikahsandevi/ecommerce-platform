@@ -36,7 +36,7 @@ import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
 import FormModal, { FormField, ItemFormData } from "@/components/models/FormModal";
 import MediaHandlerModal from "@/components/models/MediaHandler";
-import { confirmActionDialog, confirmDialog, noticeDialog } from "@/components/ui/ConfirmDialog";
+import { choiceDialog, confirmActionDialog, confirmDialog, noticeDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
 
 import { getRouteConfigByPath } from "@/config";
@@ -354,6 +354,31 @@ function categoryDescendantIds(rootId: string, rows: Row[]): Set<string> {
     });
   }
   return found;
+}
+
+/**
+ * Product pricing sanity (quick-wins phase): the SOFT warning rule.
+ * Returns the i18n keys of every pricing problem in the form values —
+ * a compare-at price that is not above the sale price (customers would
+ * see no saving) and a cost price above the sale price (selling at a
+ * loss). Empty array = pricing is sane. The API is deliberately left
+ * as-is; the form warns live and the save flow demands an explicit
+ * confirm, so a nonsense price can never be saved silently.
+ */
+function productPriceIssues(data: Record<string, unknown> | null | undefined): string[] {
+  if (!data) return [];
+  const sale = Number(data.price);
+  if (!Number.isFinite(sale)) return [];
+  const issues: string[] = [];
+  const compare = data.comparePrice === "" || data.comparePrice == null ? NaN : Number(data.comparePrice);
+  if (Number.isFinite(compare) && compare <= sale) {
+    issues.push("The compare-at price is not higher than the sale price, so customers will see no saving.");
+  }
+  const cost = data.costPrice === "" || data.costPrice == null ? NaN : Number(data.costPrice);
+  if (Number.isFinite(cost) && cost > sale) {
+    issues.push("The cost price is higher than the sale price, so this product would sell at a loss.");
+  }
+  return issues;
 }
 
 /** URL segment → permission module (role matrix). */
@@ -1053,12 +1078,29 @@ const PageLayout: React.FC = () => {
   // Admin and Admin may export — the button stays visible for every
   // role (show, don't remove); other roles get the notice here and a
   // 403 from the API if they ever reach it.
+  // Export format choice (quick-wins phase): the house three-way
+  // choice dialog — Excel (.xlsx) vs CSV (.csv) — asked on every
+  // export; Cancel aborts. Both formats run through the SAME server
+  // pipeline, filters and role gates; only ?format=csv differs.
+  const pickExportFormat = useCallback(async (): Promise<"xlsx" | "csv" | null> => {
+    const choice = await choiceDialog({
+      title: t("Export format"),
+      message: t("Choose the file format for this export."),
+      confirmLabel: t("Excel (.xlsx)"),
+      altLabel: t("CSV (.csv)"),
+      cancelLabel: t("Cancel"),
+    });
+    return choice === "confirm" ? "xlsx" : choice === "alt" ? "csv" : null;
+  }, [t]);
+
   const handleExport = useCallback(async () => {
     const role = user?.role;
     if (role !== "Super Admin" && role !== "Admin") {
       toast.error(t("Only Super Admin and Admin can export data."));
       return;
     }
+    const format = await pickExportFormat();
+    if (!format) return;
     const segment =
       pathname.split("/").filter(Boolean).pop()?.toLowerCase() ||
       Route.toLowerCase();
@@ -1078,6 +1120,7 @@ const PageLayout: React.FC = () => {
           // (Part 4); absent = the server's default, newest first.
           sortKey: sortState?.key || undefined,
           sortDir: sortState?.dir || undefined,
+          format: format === "csv" ? "csv" : undefined,
         },
         responseType: "blob",
       });
@@ -1088,7 +1131,7 @@ const PageLayout: React.FC = () => {
       const fallbackDay = new Date();
       const fallback = `${segment}-export-${fallbackDay.getFullYear()}-${String(
         fallbackDay.getMonth() + 1,
-      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.xlsx`;
+      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.${format}`;
       const url = URL.createObjectURL(response.data as Blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1112,7 +1155,7 @@ const PageLayout: React.FC = () => {
       }
       toast.error(message);
     }
-  }, [user, pathname, Route, exportCriteria, t, isCategoriesPage, categoryTab, sortState]);
+  }, [user, pathname, Route, exportCriteria, t, isCategoriesPage, categoryTab, sortState, pickExportFormat]);
 
   // --- bulk (selection) actions -------------------------------------
   // Toast rule: main point only — a count and the outcome, never the
@@ -1245,11 +1288,13 @@ const PageLayout: React.FC = () => {
       toast.error(t("Only Super Admin and Admin can export data."));
       return;
     }
+    const format = await pickExportFormat();
+    if (!format) return;
     const exportSegment =
       pathname.split("/").filter(Boolean).pop()?.toLowerCase() || Route.toLowerCase();
     try {
       const response = await apiClient.get(`/export/${exportSegment}`, {
-        params: { ids: [...selectedIds].join(",") },
+        params: { ids: [...selectedIds].join(","), format: format === "csv" ? "csv" : undefined },
         responseType: "blob",
       });
       const disposition = String(response.headers?.["content-disposition"] || "");
@@ -1257,7 +1302,7 @@ const PageLayout: React.FC = () => {
       const fallbackDay = new Date();
       const fallback = `${exportSegment}-selected-export-${fallbackDay.getFullYear()}-${String(
         fallbackDay.getMonth() + 1,
-      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.xlsx`;
+      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.${format}`;
       const url = URL.createObjectURL(response.data as Blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1278,7 +1323,7 @@ const PageLayout: React.FC = () => {
       }
       toast.error(message);
     }
-  }, [user, pathname, Route, selectedIds, t]);
+  }, [user, pathname, Route, selectedIds, t, pickExportFormat]);
 
   const handleBulkAction = useCallback(
     async (btnId: string) => {
@@ -1403,6 +1448,24 @@ const PageLayout: React.FC = () => {
         if (answer) effectiveData = { ...formData, trackingNumber: answer };
       }
 
+      // Price-validation warning (quick-wins phase): a product whose
+      // compare-at price is not above its sale price, or whose cost
+      // price is above its sale price, never saves silently — the
+      // admin must explicitly confirm the nonsense pricing first.
+      // (The form also shows the same warning live via FormModal's
+      // warning banner.)
+      if (isProductsPage) {
+        const issues = productPriceIssues(formData);
+        if (issues.length) {
+          const confirmed = await confirmDialog({
+            title: t("Check the pricing"),
+            message: issues.map((key) => t(key)).join("\n"),
+            confirmLabel: t("Save anyway"),
+          });
+          if (!confirmed) return;
+        }
+      }
+
       setIsSaving(true);
 
       try {
@@ -1467,7 +1530,7 @@ const PageLayout: React.FC = () => {
         setIsSaving(false);
       }
     },
-    [service, formMode, formData, selectedRawRow, Route, reload, isOrdersPage, isCategoriesPage, categoryTab, router],
+    [service, formMode, formData, selectedRawRow, Route, reload, isOrdersPage, isCategoriesPage, isProductsPage, categoryTab, router, t],
   );
 
   const handleDeleteItem = useCallback(
@@ -2297,6 +2360,11 @@ const PageLayout: React.FC = () => {
           formData={formData}
           setFormData={formDataSetter}
           handleSave={handleSaveItem}
+          warning={
+            isProductsPage
+              ? productPriceIssues(formData).map((key) => t(key)).join("\n") || null
+              : null
+          }
           fields={formFields}
           categoryOptions={options.categoryOptions || configOptions.categoryOptions || []}
           brandOptions={options.brandOptions || configOptions.brandOptions || []}

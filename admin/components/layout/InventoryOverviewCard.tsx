@@ -1,4 +1,7 @@
+"use client";
+
 import React from "react";
+import { useRouter } from "next/navigation";
 import { PackageSearch } from "lucide-react";
 import { useLanguage } from "@/services/i18n";
 import { shade, tint, useAdminColor } from "@/services/appearance";
@@ -27,6 +30,28 @@ interface InventoryOverviewCardProps {
  * out of stock. Bar heights are each count's share of the catalog.
  */
 export const InventoryOverviewCard: React.FC<InventoryOverviewCardProps> = ({ data }) => {
+  const router = useRouter();
+  // Low Stock click-through (quick-wins phase): the count column is a
+  // button landing on the Products list with its per-product threshold
+  // filter pre-selected — the same "openRecord" filter hand-off the
+  // Top Categories card uses, so the list and this count always agree
+  // (both use 0 < stock ≤ lowStockThreshold).
+  const openLowStock = () => {
+    try {
+      sessionStorage.setItem(
+        "openRecord",
+        JSON.stringify({
+          path: "/products",
+          filter: { id: "stockThreshold", value: "at_threshold" },
+          ts: Date.now(),
+        }),
+      );
+    } catch {
+      /* storage blocked — navigation still happens */
+    }
+    window.dispatchEvent(new Event("admin:open-record"));
+    router.push("/products");
+  };
   const adminColor = useAdminColor();
   const BAR_COLORS = [
     tint(adminColor, 0.76),
@@ -89,9 +114,21 @@ export const InventoryOverviewCard: React.FC<InventoryOverviewCardProps> = ({ da
               <p className="text-[11px] font-medium text-(--text-muted) leading-tight min-h-7 flex items-center">
                 {t(stage.label)}
               </p>
-              <p className="text-xl sm:text-2xl font-bold text-(--text) mt-0.5">
-                {stage.value.toLocaleString()}
-              </p>
+              {stage.label === "Low Stock" && stage.value > 0 ? (
+                <button
+                  type="button"
+                  onClick={openLowStock}
+                  title={t("View low stock products")}
+                  aria-label={t("View low stock products")}
+                  className="text-left text-xl sm:text-2xl font-bold text-(--text) mt-0.5 cursor-pointer underline decoration-dotted decoration-(--primary) underline-offset-4 hover:text-(--primary)"
+                >
+                  {stage.value.toLocaleString()}
+                </button>
+              ) : (
+                <p className="text-xl sm:text-2xl font-bold text-(--text) mt-0.5">
+                  {stage.value.toLocaleString()}
+                </p>
+              )}
               <p className="text-[10px] font-semibold text-(--primary-dark)">
                 {index === 0 ? t("catalog") : t("{percent}% of catalog").replace("{percent}", String(share(stage.value)))}
               </p>

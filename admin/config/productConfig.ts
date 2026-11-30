@@ -310,6 +310,25 @@ export const productConfig = {
       },
     },
     {
+      // The low-stock LIST (quick-wins phase): a dedicated filter so
+      // the fixed 1–5 bucket above keeps its meaning. Its rule is the
+      // dashboard count's rule — 0 < stock ≤ the product's own
+      // lowStockThreshold — and the dashboard's Low Stock column
+      // click-through lands here via the filter hand-off.
+      id: "stockThreshold",
+      placeholder: "Low Stock (at threshold)",
+      options: [
+        { label: "Low Stock (at threshold)", value: "all" },
+        { label: "At / under threshold", value: "at_threshold" },
+      ],
+      matchValue: (product: Product) => {
+        const stock = Number(product.stock ?? 0);
+        return stock > 0 && stock <= Number(product.lowStockThreshold ?? 10)
+          ? "at_threshold"
+          : "above_threshold";
+      },
+    },
+    {
       id: "priceRange",
       placeholder: "All Prices",
       options: [

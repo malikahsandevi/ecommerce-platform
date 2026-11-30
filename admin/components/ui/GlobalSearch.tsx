@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Users,
   TicketPercent,
+  Star,
   CircleAlert,
 } from "lucide-react";
 import { apiClient } from "@/services/api";
@@ -20,7 +21,7 @@ import { useLanguage } from "@/services/i18n";
 import { formatMoney } from "@/services/currency";
 
 export interface GlobalSearchResult {
-  type: "product" | "category" | "brand" | "media" | "order" | "customer" | "coupon";
+  type: "product" | "category" | "brand" | "media" | "order" | "customer" | "coupon" | "review";
   id: string;
   name: string;
   code?: string | null;
@@ -45,7 +46,8 @@ type ScopeName =
   | "media"
   | "orders"
   | "customers"
-  | "coupons";
+  | "coupons"
+  | "reviews";
 
 const SCOPE_WORDS: Record<string, ScopeName> = {
   product: "products",
@@ -61,6 +63,8 @@ const SCOPE_WORDS: Record<string, ScopeName> = {
   customers: "customers",
   coupon: "coupons",
   coupons: "coupons",
+  review: "reviews",
+  reviews: "reviews",
 };
 
 const TYPE_META: Record<
@@ -102,6 +106,11 @@ const TYPE_META: Record<
     Icon: TicketPercent,
     tagClasses: "bg-amber-500/10 text-amber-600",
   },
+  review: {
+    label: "Review",
+    Icon: Star,
+    tagClasses: "bg-pink-500/10 text-pink-600",
+  },
 };
 
 const SCOPE_LABEL: Record<Exclude<ScopeName, "all">, string> = {
@@ -112,6 +121,7 @@ const SCOPE_LABEL: Record<Exclude<ScopeName, "all">, string> = {
   orders: "Orders",
   customers: "Customers",
   coupons: "Coupons",
+  reviews: "Reviews",
 };
 
 /**
@@ -121,10 +131,10 @@ const SCOPE_LABEL: Record<Exclude<ScopeName, "all">, string> = {
  * Animations setting off, only the first line shows, statically.
  */
 const SEARCH_HINTS = [
-  "Search products, orders, customers, coupons, categories, brands, media...",
+  "Search products, orders, customers, coupons, categories, brands, media, reviews...",
   "Type a name or code — e.g. Wireless Headphones",
   "Search one place only: headphones//products",
-  "Scopes: //products · //orders · //customers · //coupons · //categories · //brands · //media",
+  "Scopes: //products · //orders · //customers · //coupons · //categories · //brands · //media · //reviews",
 ];
 const HINT_INTERVAL_MS = 2800;
 
@@ -156,9 +166,9 @@ function parseQuery(raw: string): {
 }
 
 /**
- * The TopBar global search: one wide box over all seven sources
- * (products, categories, brands, media, orders, customers, coupons)
- * with results in a Select-style dropdown panel under the box.
+ * The TopBar global search: one wide box over all eight sources
+ * (products, categories, brands, media, orders, customers, coupons,
+ * reviews) with results in a Select-style dropdown panel under the box.
  * Supports the `text//scope` syntax.
  */
 export const GlobalSearch: React.FC = () => {
@@ -276,14 +286,17 @@ export const GlobalSearch: React.FC = () => {
                 ? "/customers"
                 : result.type === "coupon"
                   ? "/coupons"
-                  : "/media";
+                  : result.type === "review"
+                    ? "/reviews"
+                    : "/media";
     try {
       if (result.type === "media") {
         sessionStorage.setItem("openMediaId", result.id);
       } else if (
         result.type === "order" ||
         result.type === "customer" ||
-        result.type === "coupon"
+        result.type === "coupon" ||
+        result.type === "review"
       ) {
         // Notification-style hand-off: the target list page pre-applies
         // the result's search term to its search box (visibly) and

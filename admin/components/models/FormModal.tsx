@@ -12,6 +12,7 @@ import {
   Trash2,
   Lock,
   Calendar,
+  AlertTriangle,
 } from "lucide-react";
 import Select, { SelectOption } from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
@@ -154,6 +155,10 @@ export interface FormModalProps {
   brandOptions?: SelectOption[];
   statusOptions?: SelectOption[];
   error?: string | null;
+  /** Soft, non-blocking warning shown live above the form body (the
+   * product pricing check) — the page's save handler still asks for
+   * an explicit confirm before saving while it is present. */
+  warning?: string | null;
 }
 
 // Utility to read nested object keys (e.g. "personalInfo.firstName")
@@ -198,6 +203,7 @@ export const FormModal: React.FC<FormModalProps> = ({
   brandOptions = [],
   statusOptions = [],
   error,
+  warning,
 }) => {
   const router = useRouter();
   const { t } = useLanguage();
@@ -1155,6 +1161,16 @@ export const FormModal: React.FC<FormModalProps> = ({
           <div className="mx-4 sm:mx-6 mt-4 p-3 text-xs text-red-500 bg-red-500/10 border border-red-500/20 rounded-lg flex items-start gap-2 shrink-0">
              <span className="font-semibold text-red-500 text-sm">{t("Error:")}</span>
              <span>{error}</span>
+          </div>
+        )}
+
+        {warning && (
+          <div
+            data-form-warning
+            className="mx-4 sm:mx-6 mt-4 p-3 text-xs text-amber-600 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-start gap-2 shrink-0"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="whitespace-pre-line">{warning}</span>
           </div>
         )}
 
