@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { getProducts, getProductById, createProduct, updateProduct, deleteProduct } = require('../controllers/productController');
+const { downloadTemplate, importProducts } = require('../controllers/productImportController');
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
 const { Product } = require('../models');
 const { protect } = require('../middleware/auth');
@@ -18,6 +19,12 @@ router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
 router.post('/batch', protect, batchPermission('products'), makeBatchHandler('products'));
+
+// Product import (Phase 9) — template + file import, both behind the
+// Products CREATE permission (importing creates products). Defined
+// before /:id so "import" is never read as a product id.
+router.get('/import/template', protect, requirePermission('Products', 'create'), downloadTemplate);
+router.post('/import', protect, requirePermission('Products', 'create'), importProducts);
 
 
 // Delete-impact: the links the delete confirmation warns about.

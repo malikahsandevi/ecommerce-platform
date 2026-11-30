@@ -35,6 +35,7 @@ import { OrderShipmentSection } from "@/components/models/OrderShipmentSection";
 import { OrderPrintSection } from "@/components/models/OrderPrintDocument";
 import { OrderRefundSection } from "@/components/models/OrderRefundSection";
 import { ReviewReplySection } from "@/components/models/ReviewReplySection";
+import { ProductImportModal } from "@/components/models/ProductImportModal";
 import type { ProductReview } from "@/config/reviewConfig";
 import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
@@ -594,6 +595,7 @@ const PageLayout: React.FC = () => {
     });
   }, []);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [formMode, setFormMode] = useState<"add" | "edit">("add");
   const [formData, setFormData] = useState<ItemFormData>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -1375,6 +1377,8 @@ const PageLayout: React.FC = () => {
         setFormMode("add");
         setFormData(buildInitialFormValues());
         setIsModalOpen(true);
+      } else if (btnId === "import") {
+        setImportOpen(true);
       } else if (btnId === "refresh") {
         reload();
       } else if (btnId === "export") {
@@ -2395,6 +2399,15 @@ const PageLayout: React.FC = () => {
           categoryOptions={options.categoryOptions || configOptions.categoryOptions || []}
           brandOptions={options.brandOptions || configOptions.brandOptions || []}
           statusOptions={options.statusOptions || configOptions.statusOptions || []}
+        />
+      )}
+
+      {isProductsPage && (
+        <ProductImportModal
+          open={importOpen}
+          canCreate={canCreate}
+          onClose={() => setImportOpen(false)}
+          onImported={reload}
         />
       )}
 

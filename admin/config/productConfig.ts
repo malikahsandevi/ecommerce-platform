@@ -1,5 +1,5 @@
 import { SelectOption, FormField } from "@/components/models/FormModal";
-import { Download, Plus, RefreshCcwDot } from "lucide-react";
+import { Download, Plus, RefreshCcwDot, Upload } from "lucide-react";
 import { formatMoney } from "@/services/currency";
 
 export interface ProductImage {
@@ -116,6 +116,17 @@ export const productConfig = {
       id: "export",
       label: "Export Products",
       icon: Download,
+      variant: "secondary" as const,
+      show: true,
+      disabled: false,
+    },
+    {
+      // Import (Phase 9): always shown on Products — the modal itself
+      // carries the locked state for roles without Products create
+      // (show-don't-remove); the endpoint enforces it server-side.
+      id: "import",
+      label: "Import Products",
+      icon: Upload,
       variant: "secondary" as const,
       show: true,
       disabled: false,
