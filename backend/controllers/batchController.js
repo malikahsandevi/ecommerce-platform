@@ -22,7 +22,7 @@
 const mongoose = require('mongoose');
 const { translateErrorMessage } = require('../utils/apiError');
 const { roleHasPermission } = require('../utils/permissions');
-const { logActivity } = require('../utils/activity');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 
@@ -284,6 +284,7 @@ const makeBatchHandler = (resourceKey) => async (req, res) => {
             'BULK_ACTION',
             `Bulk ${action} on ${spec.module}: ${succeeded.length} of ${ids.length} succeeded`,
             {},
+            actorExtra(req, spec.module ? spec.module.charAt(0).toUpperCase() + spec.module.slice(1) : undefined, spec.module, ids[0]),
         );
     }
     return res.json({ succeeded, failed });

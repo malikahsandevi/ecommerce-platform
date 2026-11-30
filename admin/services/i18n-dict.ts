@@ -1841,4 +1841,22 @@ export const T_X26: Dict = {
   "Amount": { ur: "رقم", ar: "المبلغ", hi: "राशि", bn: "পরিমাণ", es: "Importe", fr: "Montant", de: "Betrag", tr: "Tutar", zh: "金额" },
   "Customer Note": { ur: "گاہک کا نوٹ", ar: "ملاحظة العميل", hi: "ग्राहक नोट", bn: "গ্রাহকের নোট", es: "Nota del cliente", fr: "Note du client", de: "Kundenhinweis", tr: "Müşteri Notu", zh: "客户备注" },
 };
-export const T: Dict = { ...T_CORE, ...T_SET1, ...T_SET2, ...T_SET3, ...T_DASH, ...T_CRUD, ...T_MEDIA, ...T_FORM, ...T_X1, ...T_X2, ...T_CFG1, ...T_CFG2, ...T_X3, ...T_PALETTE, ...T_UROLE, ...T_X4, ...T_X5, ...T_X6, ...T_X7, ...T_X8, ...T_X9, ...T_X10, ...T_X11, ...T_X12, ...T_X13, ...T_X14, ...T_X15, ...T_X16, ...T_X17, ...T_X18, ...T_X19, ...T_X20, ...T_X21, ...T_X22, ...T_X23, ...T_X24, ...T_X25, ...T_X26 };
+export const T_X27: Dict = {
+  "Who did what, and when": { ur: "کس نے کیا کیا، اور کب", ar: "من فعل ماذا، ومتى", hi: "किसने क्या किया, और कब", bn: "কে কী করেছে, এবং কখন", es: "Quién hizo qué, y cuándo", fr: "Qui a fait quoi, et quand", de: "Wer hat was wann getan", tr: "Kim neyi ne zaman yaptı", zh: "谁在何时做了什么" },
+  "Activity History": { ur: "سرگرمی کی تاریخ", ar: "سجل النشاط", hi: "गतिविधि इतिहास", bn: "কার্যকলাপের ইতিহাস", es: "Historial de actividad", fr: "Historique d'activité", de: "Aktivitätsverlauf", tr: "Etkinlik Geçmişi", zh: "活动历史" },
+  "No activity found": { ur: "کوئی سرگرمی نہیں ملی", ar: "لم يتم العثور على نشاط", hi: "कोई गतिविधि नहीं मिली", bn: "কোনো কার্যকলাপ পাওয়া যায়নি", es: "No se encontró actividad", fr: "Aucune activité trouvée", de: "Keine Aktivität gefunden", tr: "Etkinlik bulunamadı", zh: "未找到活动" },
+  "Try a different search or filter.": { ur: "کوئی اور تلاش یا فلٹر آزمائیں۔", ar: "جرّب بحثًا أو عامل تصفية مختلفًا.", hi: "कोई अन्य खोज या फ़िल्टर आज़माएं।", bn: "অন্য অনুসন্ধান বা ফিল্টার চেষ্টা করুন।", es: "Prueba con otra búsqueda o filtro.", fr: "Essayez une autre recherche ou un autre filtre.", de: "Versuchen Sie eine andere Suche oder einen anderen Filter.", tr: "Farklı bir arama veya filtre deneyin.", zh: "请尝试其他搜索或筛选条件。" },
+  "Who": { ur: "کون", ar: "من", hi: "कौन", bn: "কে", es: "Quién", fr: "Qui", de: "Wer", tr: "Kim", zh: "谁" },
+  "What": { ur: "کیا", ar: "ماذا", hi: "क्या", bn: "কী", es: "Qué", fr: "Quoi", de: "Was", tr: "Ne", zh: "什么" },
+  "Action": { ur: "عمل", ar: "الإجراء", hi: "कार्रवाई", bn: "ক্রিয়া", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", zh: "操作" },
+  "Reference": { ur: "حوالہ", ar: "المرجع", hi: "संदर्भ", bn: "রেফারেন্স", es: "Referencia", fr: "Référence", de: "Referenz", tr: "Referans", zh: "参考" },
+  "When": { ur: "کب", ar: "متى", hi: "कब", bn: "কখন", es: "Cuándo", fr: "Quand", de: "Wann", tr: "Ne zaman", zh: "何时" },
+  "System": { ur: "سسٹم", ar: "النظام", hi: "सिस्टम", bn: "সিস্টেম", es: "Sistema", fr: "Système", de: "System", tr: "Sistem", zh: "系统" },
+  "All Actions": { ur: "تمام اعمال", ar: "كل الإجراءات", hi: "सभी कार्रवाइयां", bn: "সব ক্রিয়া", es: "Todas las acciones", fr: "Toutes les actions", de: "Alle Aktionen", tr: "Tüm Eylemler", zh: "所有操作" },
+  "All Staff": { ur: "تمام عملہ", ar: "كل الموظفين", hi: "सभी कर्मचारी", bn: "সব কর্মী", es: "Todo el personal", fr: "Tout le personnel", de: "Alle Mitarbeiter", tr: "Tüm Personel", zh: "所有员工" },
+  "Search activity...": { ur: "سرگرمی تلاش کریں…", ar: "بحث في النشاط…", hi: "गतिविधि खोजें…", bn: "কার্যকলাপ খুঁজুন…", es: "Buscar actividad…", fr: "Rechercher une activité…", de: "Aktivität suchen…", tr: "Etkinlik ara…", zh: "搜索活动…" },
+  "Couldn't load activity history": { ur: "سرگرمی کی تاریخ لوڈ نہیں ہو سکی", ar: "تعذر تحميل سجل النشاط", hi: "गतिविधि इतिहास लोड नहीं हो सका", bn: "কার্যকলাপের ইতিহাস লোড করা যায়নি", es: "No se pudo cargar el historial de actividad", fr: "Impossible de charger l'historique d'activité", de: "Aktivitätsverlauf konnte nicht geladen werden", tr: "Etkinlik geçmişi yüklenemedi", zh: "无法加载活动历史" },
+  "View all": { ur: "تمام دیکھیں", ar: "عرض الكل", hi: "सभी देखें", bn: "সব দেখুন", es: "Ver todo", fr: "Tout voir", de: "Alle ansehen", tr: "Tümünü gör", zh: "查看全部" },
+  "Bulk Action": { ur: "اجتماعی عمل", ar: "إجراء جماعي", hi: "सामूहिक कार्रवाई", bn: "বাল্ক ক্রিয়া", es: "Acción en masa", fr: "Action groupée", de: "Massenaktion", tr: "Toplu Eylem", zh: "批量操作" },
+};
+export const T: Dict = { ...T_CORE, ...T_SET1, ...T_SET2, ...T_SET3, ...T_DASH, ...T_CRUD, ...T_MEDIA, ...T_FORM, ...T_X1, ...T_X2, ...T_CFG1, ...T_CFG2, ...T_X3, ...T_PALETTE, ...T_UROLE, ...T_X4, ...T_X5, ...T_X6, ...T_X7, ...T_X8, ...T_X9, ...T_X10, ...T_X11, ...T_X12, ...T_X13, ...T_X14, ...T_X15, ...T_X16, ...T_X17, ...T_X18, ...T_X19, ...T_X20, ...T_X21, ...T_X22, ...T_X23, ...T_X24, ...T_X25, ...T_X26, ...T_X27 };

@@ -5,6 +5,10 @@ const {
 } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
+const { logActivity, actorExtra } = require('../utils/activity');
+
+const MODULE_BY_MODEL = { Product: 'Products', Category: 'Categories', Brand: 'Brands', Coupon: 'Coupons', Media: 'Media', Review: 'Reviews', User: 'Users', Setting: 'Settings' };
+const labelOf = (doc) => doc?.name || doc?.title || doc?.code || doc?.email || doc?.slug || String(doc?._id || '');
 
 // Delete-impact modules served by this shared controller: deleting a
 // category or brand no longer REFUSES while live records point at it
@@ -70,6 +74,7 @@ const genericController = (Model) => {
             try {
                 const item = new Model(stripServerOwnedFields(req.body));
                 const saved = await item.save();
+                await logActivity('CREATE', `${Model.modelName} created: ${labelOf(saved)}`, {}, actorExtra(req, MODULE_BY_MODEL[Model.modelName] || Model.modelName, Model.modelName.toLowerCase(), saved._id));
                 res.status(201).json(saved);
             } catch (error) { sendError(res, error, { status: 400, noun: 'record' }); }
         },
@@ -84,6 +89,7 @@ const genericController = (Model) => {
                       )
                     : await Model.findByIdAndUpdate(req.params.id, body, { new: true, runValidators: true });
                 if (!updated) return res.status(404).json({ message: 'Not found' });
+                await logActivity('UPDATE', `${Model.modelName} updated: ${labelOf(updated)}`, {}, actorExtra(req, MODULE_BY_MODEL[Model.modelName] || Model.modelName, Model.modelName.toLowerCase(), updated._id));
                 res.json(updated);
             } catch (error) { sendError(res, error, { status: 400, noun: 'record' }); }
         },
@@ -92,6 +98,7 @@ const genericController = (Model) => {
                 if (!soft) {
                     const deleted = await Model.findByIdAndDelete(req.params.id);
                     if (!deleted) return res.status(404).json({ message: 'Not found' });
+                    await logActivity('DELETE', `${Model.modelName} deleted: ${labelOf(deleted)}`, {}, actorExtra(req, MODULE_BY_MODEL[Model.modelName] || Model.modelName, Model.modelName.toLowerCase(), deleted._id));
                     return res.json({ message: 'Deleted successfully' });
                 }
                 const doc = await findLiveById(req.params.id);
@@ -103,6 +110,7 @@ const genericController = (Model) => {
                 }
                 applySoftDelete(Model, doc, req.user?._id);
                 await doc.save();
+                await logActivity('DELETE', `${Model.modelName} deleted: ${labelOf(doc)}`, {}, actorExtra(req, MODULE_BY_MODEL[Model.modelName] || Model.modelName, Model.modelName.toLowerCase(), doc._id));
                 res.json({ message: 'Deleted successfully' });
             } catch (error) { sendError(res, error, 500); }
         }

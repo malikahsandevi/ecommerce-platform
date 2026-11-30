@@ -19,6 +19,7 @@ const MODULES = [
     'Reviews',
     'Settings',
     'Users',
+    'Activity',
 ];
 
 const ACTIONS = ['view', 'create', 'edit', 'delete'];
@@ -43,7 +44,7 @@ const EXPORT_ROLES = ['Super Admin', 'Admin'];
 const MODULE_ACTIONS = Object.fromEntries(
     MODULES.map((module) => [
         module,
-        module === 'Dashboard'
+        module === 'Dashboard' || module === 'Activity'
             ? ['view']
             : EXPORTABLE_MODULES.includes(module)
               ? [...ACTIONS, 'export']
@@ -96,6 +97,7 @@ const buildDefaults = () => {
         grant(manager, module, ACTIONS);
     }
     grant(manager, 'Settings', ['view']);
+    grant(manager, 'Activity', ['view']);
     matrix.Manager = manager;
 
     // Editor: content/catalogue only. Orders and Customers are read-only,

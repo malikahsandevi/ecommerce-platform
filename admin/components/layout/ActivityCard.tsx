@@ -121,7 +121,10 @@ export const ActivityCard: React.FC<{ logs?: ActivityLogItem[] }> = ({ logs }) =
 
   return (
     <div className="bg-(--background) p-5 rounded-2xl shadow-sm border border-(--border) h-full w-full flex flex-col">
-      <h3 className="text-base font-bold text-(--text) mb-4">{t("Recent Activity")}</h3>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h3 className="text-base font-bold text-(--text)">{t("Recent Activity")}</h3>
+        <a href="/activity" className="text-[11px] font-semibold text-(--primary) hover:underline shrink-0">{t("View all")}</a>
+      </div>
 
       {logs.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-1.5 py-8 text-center">

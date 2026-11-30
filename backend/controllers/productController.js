@@ -2,7 +2,7 @@ const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Brand = require('../models/Brand');
 const mongoose = require('mongoose');
-const { logActivity } = require('../utils/activity');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
@@ -219,6 +219,7 @@ const createProduct = async (req, res) => {
         const product = new Product(await normalizeProductInput(req.body));
 
         const createdProduct = await product.save();
+        await logActivity('CREATE', `Product created: ${createdProduct.name}`, { productId: createdProduct._id }, actorExtra(req, 'Products', 'product', createdProduct._id));
         res.status(201).json(shapeProduct(createdProduct));
     } catch (error) {
         sendError(res, error, { status: 400, noun: 'product' });
@@ -248,8 +249,11 @@ const updateProduct = async (req, res) => {
             await logActivity(
                 'PRICE_UPDATE',
                 `Price updated for ${product.name}: $${before.price} → $${product.price}`,
-                { productId: product._id }
+                { productId: product._id },
+                actorExtra(req, 'Products', 'product', product._id)
             );
+        } else {
+            await logActivity('UPDATE', `Product updated: ${product.name}`, { productId: product._id }, actorExtra(req, 'Products', 'product', product._id));
         }
 
         res.json(shapeProduct(product));
@@ -275,6 +279,7 @@ const deleteProduct = async (req, res) => {
         if (snapshot) product.set('deletedLinks', snapshot);
         applySoftDelete(Product, product, req.user?._id);
         await product.save();
+        await logActivity('DELETE', `Product deleted: ${product.name}`, { productId: product._id }, actorExtra(req, 'Products', 'product', product._id));
         res.json({ message: 'Product removed successfully' });
     } catch (error) {
         sendError(res, error, 500);

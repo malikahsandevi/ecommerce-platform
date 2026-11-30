@@ -6,6 +6,7 @@
 // (e.g. the DetailPanel empty state) looks it up here too — never copy
 // this mapping into a component.
 import {
+  Activity,
   FolderTree,
   Image as ImageIcon,
   LayoutDashboard,
@@ -37,6 +38,7 @@ export const TOP_NAV_ITEMS: NavItemConfig[] = [
   { name: "Coupons", icon: Ticket, link: "/coupons", module: "Coupons" },
   { name: "Media", icon: ImageIcon, link: "/media", module: "Media" },
   { name: "Reviews", icon: Star, link: "/reviews", module: "Reviews" },
+  { name: "Activity", icon: Activity, link: "/activity", module: "Activity" },
 ];
 
 export const BOTTOM_NAV_ITEMS: NavItemConfig[] = [

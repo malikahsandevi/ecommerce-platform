@@ -100,7 +100,14 @@ const decodeLoginTempToken = async (tempToken, purpose) => {
 
 // The payload a completed sign-in returns (shared by plain login and the
 // second step of a 2FA login, so both paths answer identically).
-const sessionPayload = async (user) => ({
+const sessionPayload = async (user) => {
+    await logActivity(
+        'LOGIN',
+        `${user.email} signed in to the admin panel`,
+        { customerId: user._id },
+        { actorId: user._id, module: 'Users', resource: 'user', resourceId: String(user._id) },
+    );
+    return ({
     _id: user._id,
     name: `${user.firstName} ${user.lastName}`,
     email: user.email,
@@ -114,7 +121,8 @@ const sessionPayload = async (user) => ({
     // this is for display only.
     permissions: await getEffectivePermissions(user.role),
     token: await generateToken(user._id),
-});
+    });
+};
 
 // Panel-access rules shared by login and the 2FA second step. Returns an
 // error response object, or null when the account may sign in.
