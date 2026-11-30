@@ -136,6 +136,14 @@ const orderSchema = new mongoose.Schema({
     enum: ['', 'admin', 'stripe-dashboard'],
     default: ''
   },
+  // Returns (Phase 11): the cumulative amount refunded through
+  // COMPLETED returns. paymentStatus becomes 'refunded' only when
+  // this reaches the order total — a partial return leaves the
+  // order 'paid' with this counter telling the honest story.
+  returnsRefundedTotal: {
+    type: Number,
+    default: 0
+  },
   
   // Order Status
   status: { 

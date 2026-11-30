@@ -1,0 +1,359 @@
+"use client";
+
+// Returns / RMA (Phase 11) — dedicated module page, like Activity:
+// the lifecycle (approve / reject / mark received / complete) does
+// not fit the generic CRUD table. Restock happens server-side on
+// Mark Received; Complete carries the refund step and the panel
+// says exactly what happened to the money (internal record, real
+// Stripe refund, or a recorded manual refund for partial Stripe
+// returns — the backend refuses to complete a partial Stripe
+// return without that note).
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Lock, Undo2 } from "lucide-react";
+import TopBar from "@/components/ui/TopBar";
+import PermissionNotice from "@/components/ui/PermissionNotice";
+import { PersonAvatar } from "@/components/ui/PersonAvatar";
+import FilterBar, { FilterConfigItem } from "@/components/models/FilterBar";
+import { Pagination } from "@/components/models/Pagination";
+import { apiClient, extractApiError } from "@/services/api";
+import { useAdminAuth } from "@/services/authContext";
+import { useLanguage } from "@/services/i18n";
+import { useStoreTimeZone } from "@/services/storeTime";
+import { formatMoney, useStoreCurrency } from "@/services/currency";
+import { toast } from "@/components/ui/Toast";
+
+interface ReturnItem {
+  name: string;
+  variant?: string;
+  sku?: string;
+  price: number;
+  quantity: number;
+}
+interface ReturnRow {
+  _id: string;
+  id: string;
+  code?: string;
+  orderNumber: string;
+  order?: string;
+  status: string;
+  reason: string;
+  note?: string;
+  adminNote?: string;
+  items: ReturnItem[];
+  refundAmount: number;
+  refundMethod?: string;
+  refundNote?: string;
+  restockedAt?: string;
+  completedAt?: string;
+  createdAt?: string;
+  customer?: { id?: string; name: string; email?: string; avatar?: string } | null;
+  customerName?: string;
+}
+
+const PAGE_SIZE = 10;
+const STATUSES = ["requested", "approved", "received", "completed", "rejected", "cancelled"];
+const titleCase = (v: string) => (v || "").replace(/^\w/, (c) => c.toUpperCase());
+
+export default function ReturnsPage() {
+  const { isAuthenticated, user, hasPermission } = useAdminAuth();
+  const { t } = useLanguage();
+  const storeTz = useStoreTimeZone();
+  useStoreCurrency();
+  const canView = typeof hasPermission !== "function" || hasPermission("Returns", "view");
+  const canEdit = typeof hasPermission !== "function" || hasPermission("Returns", "edit");
+  const [forbidden, setForbidden] = useState(false);
+  const [rows, setRows] = useState<ReturnRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filtered, setFiltered] = useState<ReturnRow[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [refundNote, setRefundNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await apiClient.get("/returns");
+      const list: ReturnRow[] = (data?.returns || []).map((r: ReturnRow) => ({
+        ...r,
+        id: r._id,
+        customerName: r.customer?.name || "",
+      }));
+      setRows(list);
+    } catch (error) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if ((error as any)?.response?.status === 403) setForbidden(true);
+      else toast.error(t("Couldn't load returns"));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (isAuthenticated && canView) void fetchData();
+    else if (isAuthenticated) setLoading(false);
+  }, [isAuthenticated, canView, fetchData]);
+
+  const filtersData: FilterConfigItem[] = useMemo(
+    () => [
+      {
+        id: "status",
+        placeholder: t("All Statuses"),
+        options: [
+          { label: t("All Statuses"), value: "all" },
+          ...STATUSES.map((s) => ({ label: t(titleCase(s)), value: s })),
+        ],
+        matchValue: (item: ReturnRow) => item.status,
+      },
+    ],
+    [t],
+  );
+
+  const onDataChange = useCallback((next: ReturnRow[]) => {
+    setFiltered(next);
+    setPage(1);
+  }, []);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const selected = rows.find((r) => r._id === selectedId) || null;
+
+  const formatWhen = (iso?: string): string => {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleString(undefined, {
+      ...(storeTz ? { timeZone: storeTz } : {}),
+      month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+    });
+  };
+
+  const runTransition = async (action: string, extra: Record<string, unknown> = {}) => {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      const { data } = await apiClient.put(`/returns/${selected._id}/transition`, {
+        action,
+        note,
+        refundNote,
+        ...extra,
+      });
+      setRows((prev) => prev.map((r) => (r._id === selected._id ? { ...data, id: data._id, customerName: data.customer?.name || "" } : r)));
+      setNote("");
+      setRefundNote("");
+      toast.success(
+        action === "approve" ? t("Return approved.")
+          : action === "reject" ? t("Return rejected.")
+          : action === "received" ? t("Return marked received — items restocked.")
+          : t("Return completed."),
+      );
+    } catch (error) {
+      toast.error(extractApiError(error) || t("Couldn't update this return"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const topBarUser = {
+    name: user?.name || "Admin",
+    role: user?.role || "Admin",
+    email: user?.email,
+    avatar: user?.avatar || "",
+  };
+
+  if (isAuthenticated && (!canView || forbidden)) {
+    return (
+      <div className="flex-1 min-w-0 p-3 bg-[var(--background)] text-[var(--text)] flex flex-col gap-3">
+        <TopBar title={t("Returns")} subtitle={t("Customer return requests and refunds")} user={topBarUser} />
+        <PermissionNotice section="Returns" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 min-w-0 p-3 bg-[var(--background)] text-[var(--text)] flex flex-col gap-3">
+      <TopBar title={t("Returns")} subtitle={t("Customer return requests and refunds")} user={topBarUser} globalSearch />
+
+      <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] p-4 flex flex-col gap-4">
+        <h2 className="text-sm font-bold">{t("Return Requests")}</h2>
+
+        <FilterBar<ReturnRow>
+          sourceData={rows}
+          searchableFieldsKeys={["orderNumber", "customerName", "reason", "status"]}
+          searchPlaceholder={t("Search returns...")}
+          filtersData={filtersData}
+          dateField="createdAt"
+          onDataChange={onDataChange}
+        />
+
+        {loading ? (
+          <div className="py-16 text-center text-xs text-[var(--text-muted)]">{t("Loading...")}</div>
+        ) : pageRows.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-1.5 py-16 text-center">
+            <span className="w-11 h-11 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center">
+              <Undo2 className="w-5 h-5" />
+            </span>
+            <p className="text-xs font-semibold">{t("No returns found")}</p>
+            <p className="text-[11px] text-[var(--text-muted)]">{t("Try a different search or filter.")}</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[820px]">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
+                  <th className="py-2 pr-3 font-semibold">{t("Return")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Order")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Customer")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Items")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Reason")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Refund")}</th>
+                  <th className="py-2 pr-3 font-semibold">{t("Status")}</th>
+                  <th className="py-2 font-semibold">{t("Requested")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageRows.map((row) => (
+                  <tr
+                    key={row._id}
+                    onClick={() => { setSelectedId(row._id === selectedId ? null : row._id); setNote(""); setRefundNote(""); }}
+                    className={`border-b border-[var(--border)]/60 last:border-0 align-top cursor-pointer hover:bg-[var(--background)] ${row._id === selectedId ? "bg-[var(--background)]" : ""}`}
+                  >
+                    <td className="py-3 pr-3 font-semibold">{row.code || "—"}</td>
+                    <td className="py-3 pr-3">{row.orderNumber}</td>
+                    <td className="py-3 pr-3">
+                      {row.customer ? (
+                        <span className="flex items-center gap-2 min-w-0">
+                          <PersonAvatar src={row.customer.avatar} name={row.customer.name} sizeClass="w-8 h-8" />
+                          <span className="font-semibold truncate">{row.customer.name}</span>
+                        </span>
+                      ) : "—"}
+                    </td>
+                    <td className="py-3 pr-3">{row.items.reduce((s, i) => s + i.quantity, 0)}</td>
+                    <td className="py-3 pr-3">{t(row.reason)}</td>
+                    <td className="py-3 pr-3">{formatMoney(row.refundAmount)}</td>
+                    <td className="py-3 pr-3">
+                      <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 font-semibold">{t(titleCase(row.status))}</span>
+                    </td>
+                    <td className="py-3 whitespace-nowrap">{formatWhen(row.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {!loading && filtered.length > 0 && (
+          <Pagination
+            currentPage={Math.min(page, totalPages)}
+            totalPages={totalPages}
+            itemsPerPage={pageSize}
+            totalItems={filtered.length}
+            onPageChange={setPage}
+            onItemsPerPageChange={(n) => { setPageSize(n); setPage(1); }}
+          />
+        )}
+      </div>
+
+      {selected && (
+        <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] p-4 flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h3 className="text-sm font-bold">
+              {t("Return")} {selected.code || ""} — {selected.orderNumber}
+            </h3>
+            <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 text-xs font-semibold">{t(titleCase(selected.status))}</span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 text-xs">
+            <div>
+              <p className="font-semibold mb-2">{t("Items returned")}</p>
+              <ul className="flex flex-col gap-1.5">
+                {selected.items.map((item, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    <span>{item.name}{item.variant ? ` — ${item.variant}` : ""} × {item.quantity}</span>
+                    <span className="font-semibold">{formatMoney(item.price * item.quantity)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 flex justify-between border-t border-[var(--border)] pt-2">
+                <span>{t("Refund amount")}</span>
+                <span className="font-bold">{formatMoney(selected.refundAmount)}</span>
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <p><span className="font-semibold">{t("Reason")}:</span> {t(selected.reason)}</p>
+              {selected.note && <p><span className="font-semibold">{t("Customer note")}:</span> {selected.note}</p>}
+              {selected.adminNote && <p><span className="font-semibold">{t("Staff note")}:</span> {selected.adminNote}</p>}
+              {selected.customer?.email && <p><span className="font-semibold">{t("Customer")}:</span> {selected.customer.name} ({selected.customer.email})</p>}
+              {selected.restockedAt && <p><span className="font-semibold">{t("Restocked")}:</span> {formatWhen(selected.restockedAt)}</p>}
+              {selected.status === "completed" && (
+                <p>
+                  <span className="font-semibold">{t("Refund")}:</span>{" "}
+                  {selected.refundMethod === "stripe" ? t("Refunded through Stripe.")
+                    : selected.refundMethod === "stripe-manual" ? t("Refunded manually in Stripe (recorded note).")
+                    : selected.refundMethod === "internal" ? t("Refund recorded internally.")
+                    : t("No refund was due — the order was not paid.")}
+                  {selected.refundNote ? ` ${selected.refundNote}` : ""}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {["requested", "approved", "received"].includes(selected.status) && (
+            <div className="flex flex-col gap-3 border-t border-[var(--border)] pt-4">
+              {!canEdit && (
+                <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                  <Lock className="w-3.5 h-3.5" /> {t("You don't have permission to process returns.")}
+                </p>
+              )}
+              <div className="grid gap-3 md:grid-cols-2">
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  disabled={!canEdit}
+                  placeholder={t("Staff note (optional)")}
+                  rows={2}
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs disabled:opacity-50"
+                />
+                {selected.status === "received" && (
+                  <textarea
+                    value={refundNote}
+                    onChange={(e) => setRefundNote(e.target.value)}
+                    disabled={!canEdit}
+                    placeholder={t("Manual refund note (required for a partial Stripe return)")}
+                    rows={2}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs disabled:opacity-50"
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {selected.status === "requested" && (
+                  <>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("approve")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Approve")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Reject")}</button>
+                  </>
+                )}
+                {selected.status === "approved" && (
+                  <>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("received")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Mark Received")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Reject")}</button>
+                  </>
+                )}
+                {selected.status === "received" && (
+                  <>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Complete Return")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete", { refundViaStripe: true })} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Complete + Refund via Stripe")}</button>
+                  </>
+                )}
+              </div>
+              {selected.status === "received" && (
+                <p className="text-[11px] text-[var(--text-muted)]">{t("Stripe refunds are full-order only: use Refund via Stripe only when the whole order is being returned; for a partial return, refund in Stripe yourself and record it in the manual refund note.")}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

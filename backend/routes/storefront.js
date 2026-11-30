@@ -111,6 +111,12 @@ router.put('/me/cart', protect, requireCustomer, updateCart);
 router.put('/me/wishlist', protect, requireCustomer, updateWishlist);
 router.get('/me/orders', protect, requireCustomer, getMyOrders);
 router.get('/me/orders/:id', protect, requireCustomer, getMyOrder);
+// Returns / RMA (Phase 11): own orders only, enforced in the controller.
+const { createReturn, getOrderReturns, getMyReturns, cancelReturn } = require('../controllers/returnController');
+router.post('/me/orders/:id/returns', protect, requireCustomer, createReturn);
+router.get('/me/orders/:id/returns', protect, requireCustomer, getOrderReturns);
+router.get('/me/returns', protect, requireCustomer, getMyReturns);
+router.post('/me/returns/:id/cancel', protect, requireCustomer, cancelReturn);
 router.get('/me/reviews', protect, requireCustomer, getMyReviews);
 router.get('/me/offers', protect, requireCustomer, getMyOffers);
 

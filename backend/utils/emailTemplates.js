@@ -234,8 +234,47 @@ const sendCustomerPasswordResetEmail = async ({ to, resetUrl }) => {
     });
 };
 
+const RETURN_STATUS_LINES = {
+    requested: 'We have received your return request. Our team will review it and update you here and by email.',
+    approved: 'Your return has been approved. Please send the item(s) back to us.',
+    received: 'We have received your returned item(s) and are processing your refund.',
+    completed: 'Your return is complete and your refund has been processed.',
+    rejected: 'Your return request was not approved. The note from our team is included below.',
+    cancelled: 'Your return request has been cancelled.',
+};
+
+/** "Return status changed" (Phase 11) — same layout/fail-soft
+ *  contract as the order emails. `refundLine` is built by the caller
+ *  and states exactly what happened to the money (or that none was
+ *  due) — this template never invents a refund claim. */
+const sendReturnStatusEmail = async ({ to, customerName, ret, orderNumber, refundLine }) => {
+    const { storeName, currency } = await getStoreBranding();
+    const lines = [
+        `Hi ${firstNameOf(customerName)}, the status of your return for order ${orderNumber} has changed.`,
+        `Return status: ${ret.status}`,
+        RETURN_STATUS_LINES[ret.status] || '',
+        ...(ret.items || []).map((item) => `${item.name}${item.variant ? ` (${item.variant})` : ''} × ${item.quantity} — ${money(currency, Number(item.price || 0) * Number(item.quantity || 0))}`),
+        `Reason: ${ret.reason}`,
+    ];
+    if (ret.adminNote) lines.push(`Note from our team: ${ret.adminNote}`);
+    if (refundLine) lines.push(refundLine);
+    const { text, html } = buildMessage({
+        storeName,
+        heading: `Return for order ${orderNumber} — ${ret.status}`,
+        lines,
+        cta: null,
+    });
+    return sendEmailSafe({
+        to,
+        subject: `Your return for order ${orderNumber} is ${ret.status} — ${storeName}`,
+        text,
+        html,
+    });
+};
+
 module.exports = {
     sendEmailSafe,
+    sendReturnStatusEmail,
     sendOrderConfirmationEmail,
     sendOrderStatusEmail,
     sendReviewRequestEmail,

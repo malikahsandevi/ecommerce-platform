@@ -17,6 +17,7 @@ const MODULES = [
     'Coupons',
     'Media',
     'Reviews',
+    'Returns',
     'Settings',
     'Users',
     'Activity',
@@ -93,7 +94,7 @@ const buildDefaults = () => {
     // commerce modules, can look at Settings, no user management.
     const manager = noAccess();
     grant(manager, 'Dashboard', ['view']);
-    for (const module of ['Products', 'Orders', 'Customers', 'Categories', 'Brands', 'Coupons', 'Media', 'Reviews']) {
+    for (const module of ['Products', 'Orders', 'Customers', 'Categories', 'Brands', 'Coupons', 'Media', 'Reviews', 'Returns']) {
         grant(manager, module, ACTIONS);
     }
     grant(manager, 'Settings', ['view']);
@@ -110,6 +111,7 @@ const buildDefaults = () => {
     grant(editor, 'Reviews', ['view', 'edit']);
     grant(editor, 'Orders', ['view']);
     grant(editor, 'Customers', ['view']);
+    grant(editor, 'Returns', ['view']);
     matrix.Editor = editor;
 
     // Support: order handling and customer care — sees the dashboard,
@@ -119,6 +121,7 @@ const buildDefaults = () => {
     grant(support, 'Orders', ['view', 'edit']);
     grant(support, 'Customers', ['view']);
     grant(support, 'Reviews', ['view', 'edit']);
+    grant(support, 'Returns', ['view', 'edit']);
     matrix.Support = support;
 
     // Customers never reach the panel (login already refuses them).

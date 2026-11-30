@@ -82,6 +82,7 @@ app.use('/api/categories', require('./routes/categories'));
 app.use('/api/brands', require('./routes/brands'));
 app.use('/api/coupons', require('./routes/coupons'));
 app.use('/api/reviews', require('./routes/reviews'));
+app.use('/api/returns', require('./routes/returns'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/backup', require('./routes/backupCron'));
 app.use('/api/trash', require('./routes/trash'));

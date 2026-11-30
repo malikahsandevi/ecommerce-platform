@@ -16,6 +16,7 @@ import {
   Star,
   Tag,
   Ticket,
+  Undo2,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -38,6 +39,7 @@ export const TOP_NAV_ITEMS: NavItemConfig[] = [
   { name: "Coupons", icon: Ticket, link: "/coupons", module: "Coupons" },
   { name: "Media", icon: ImageIcon, link: "/media", module: "Media" },
   { name: "Reviews", icon: Star, link: "/reviews", module: "Reviews" },
+  { name: "Returns", icon: Undo2, link: "/returns", module: "Returns" },
   { name: "Activity", icon: Activity, link: "/activity", module: "Activity" },
 ];
 

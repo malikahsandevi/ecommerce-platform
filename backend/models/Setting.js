@@ -171,6 +171,9 @@ const settingSchema = new mongoose.Schema(
       // money figure with this currency's symbol; stored amounts are
       // plain numbers and are never converted.
       currency: { type: String, default: "USD" },
+      // Returns window (Phase 11): days after delivery during which
+      // a customer may request a return. Default 14.
+      returnWindowDays: { type: Number, default: 14 },
       // Admin-set revenue goal for the current calendar month, shown as
       // the gauge on the dashboard. 0 means "not set".
       monthlyTarget: { type: Number, default: 0 },
