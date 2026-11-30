@@ -21,6 +21,7 @@ const MODULES = [
     'Settings',
     'Users',
     'Activity',
+    'Reports',
 ];
 
 const ACTIONS = ['view', 'create', 'edit', 'delete'];
@@ -34,6 +35,7 @@ const EXPORTABLE_MODULES = [
     'Coupons',
     'Media',
     'Reviews',
+    'Reports',
 ];
 
 // The only roles that may hold an effective Export right at all
@@ -47,7 +49,13 @@ const MODULE_ACTIONS = Object.fromEntries(
         module,
         module === 'Dashboard' || module === 'Activity'
             ? ['view']
-            : EXPORTABLE_MODULES.includes(module)
+            : // Reports is read-only like Dashboard/Activity (nothing
+              // to create/edit/delete) but DOES export — its sheets
+              // are the accountant's deliverable — so its action set
+              // is view + export, gated like every other export.
+              module === 'Reports'
+              ? ['view', 'export']
+              : EXPORTABLE_MODULES.includes(module)
               ? [...ACTIONS, 'export']
               : [...ACTIONS],
     ]),
@@ -99,6 +107,7 @@ const buildDefaults = () => {
     }
     grant(manager, 'Settings', ['view']);
     grant(manager, 'Activity', ['view']);
+    grant(manager, 'Reports', ['view']);
     matrix.Manager = manager;
 
     // Editor: content/catalogue only. Orders and Customers are read-only,
