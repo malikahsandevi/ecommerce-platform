@@ -1,7 +1,7 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
-const { logActivity } = require('../utils/activity');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { resolveCoupon, recordCouponUse, releaseCouponUse, claimCouponUse } = require('../utils/coupon');
 const { sendOrderConfirmationEmail, sendOrderStatusEmail, sendReviewRequestEmail } = require('../utils/emailTemplates');
 const { NOT_DELETED } = require('../utils/softDelete');
@@ -17,6 +17,14 @@ const {
 } = require('../utils/shipping');
 const { getTrackingStatus } = require('../utils/courierSync');
 const { sendError } = require('../utils/apiError');
+const Setting = require('../models/Setting');
+const {
+    resolveStripeCheckout,
+    isStripePaymentMethod,
+    createRefund,
+    fromMinorUnits,
+} = require('../utils/stripePay');
+
 
 /**
  * Thrown inside a TRANSACTIONAL placement when the order-number
@@ -1281,11 +1289,143 @@ const syncAllOrderTracking = async (req, res) => {
     }
 };
 
+// @desc    Refund an order's captured payment through Stripe for
+//          real (Phase 6 — until now "Refunded" was bookkeeping
+//          only and no money ever moved). FULL refund of the order
+//          total is the scope: the order model carries a single
+//          captured payment for the full total, so a partial
+//          refund would leave paymentStatus with no honest value.
+//          TRUTH RULE: paymentStatus becomes 'refunded' ONLY when
+//          Stripe's refund status is 'succeeded'; a 'pending'
+//          refund is recorded as pending and the order stays Paid
+//          until a refund webhook settles it. The fulfilment
+//          status is never touched — money and fulfilment are
+//          separate axes, exactly as the internal refund path
+//          keeps them (it flips paymentStatus only as a follower
+//          of a status change the operator made explicitly).
+//          A legacy order already marked refunded internally
+//          (paymentStatus 'refunded', no refundId) is refundable
+//          here too: the real refund reconciles the record.
+// @route   POST /api/orders/:id/stripe-refund
+// @access  Admin (Orders edit — the same permission as every other
+//          order payment mutation, e.g. tracking sync / PUT update)
+const refundOrderViaStripe = async (req, res) => {
+    try {
+        const order = await Order.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found' });
+        }
+
+        // Already refunded at Stripe (by us or reconciled from the
+        // dashboard): the answer is the order as it stands — never
+        // a second refund.
+        if (order.refundStatus === 'succeeded' || order.refundStatus === 'pending') {
+            return res.json(await presentOrder(order));
+        }
+        if (order.refundId && order.refundStatus === 'succeeded') {
+            return res.json(await presentOrder(order));
+        }
+        if (!isStripePaymentMethod(order.paymentMethod) || !String(order.paymentId || '').trim()) {
+            return res.status(400).json({
+                message: 'This order was not paid through Stripe, so there is no Stripe payment to refund.',
+            });
+        }
+        if (!['paid', 'refunded'].includes(order.paymentStatus)) {
+            return res.status(400).json({
+                message: 'This order has not been paid, so there is nothing to refund.',
+            });
+        }
+        if (order.status === 'cancelled') {
+            return res.status(400).json({ message: 'This order was cancelled.' });
+        }
+
+        const stripe = await resolveStripeCheckout();
+        if (!stripe) {
+            return res.status(503).json({
+                message:
+                    'Stripe is not configured — add the Stripe entry with its secret key in Settings → Payments to refund through Stripe.',
+            });
+        }
+
+        // Double-submit guard: the claim lands atomically only
+        // while no refund is recorded or in flight, so a racing
+        // second click gets the order as it stands and Stripe is
+        // called once (Stripe's own Idempotency-Key, the order id,
+        // is the second line of defence in utils/stripePay).
+        const claimed = await Order.findOneAndUpdate(
+            {
+                _id: order._id,
+                ...NOT_DELETED,
+                $or: [
+                    { refundStatus: { $exists: false } },
+                    { refundStatus: '' },
+                    { refundStatus: 'failed' },
+                ],
+            },
+            { $set: { refundStatus: 'pending', refundRequestedAt: new Date(), refundSource: 'admin' } },
+            { new: true }
+        );
+        if (!claimed) {
+            const current = await Order.findOne({ _id: req.params.id, ...NOT_DELETED });
+            if (!current) return res.status(404).json({ message: 'Order not found' });
+            return res.json(await presentOrder(current));
+        }
+
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
+        const currency = settings?.general?.currency || 'USD';
+
+        let refund;
+        try {
+            refund = await createRefund({ config: stripe, order: claimed, currency });
+        } catch (error) {
+            // Stripe refused or could not be reached: the refund did
+            // NOT happen — release the claim so the operator can
+            // retry, leave every other field exactly as it was, and
+            // surface Stripe's reason through the house translation.
+            await Order.updateOne(
+                { _id: claimed._id },
+                { $set: { refundStatus: '', refundSource: '' }, $unset: { refundRequestedAt: 1 } }
+            );
+            return sendError(res, error, 400);
+        }
+
+        claimed.refundId = refund.id;
+        claimed.refundAmount = fromMinorUnits(refund.amount, refund.currency);
+        claimed.refundCurrency = String(refund.currency || currency).toUpperCase();
+        if (refund.status === 'succeeded') {
+            claimed.refundStatus = 'succeeded';
+            claimed.refundedAt = new Date();
+            claimed.paymentStatus = 'refunded';
+        } else if (refund.status === 'failed' || refund.status === 'canceled') {
+            claimed.refundStatus = 'failed';
+        } else {
+            claimed.refundStatus = 'pending';
+        }
+        await claimed.save();
+
+        await logActivity(
+            'STATUS_CHANGE',
+            claimed.refundStatus === 'succeeded'
+                ? `Order ${claimed.orderNumber}: Refunded through Stripe — ${claimed.refundId}`
+                : claimed.refundStatus === 'failed'
+                  ? `Order ${claimed.orderNumber}: Stripe refund failed — ${claimed.refundId}`
+                  : `Order ${claimed.orderNumber}: Stripe refund pending — ${claimed.refundId}`,
+            { orderId: claimed._id, customerId: claimed.user || undefined },
+            actorExtra(req, 'Orders', 'Order', claimed._id)
+        );
+
+        return res.json(await presentOrder(claimed));
+    } catch (error) {
+        return sendError(res, error, 400);
+    }
+};
+
 module.exports = {
     getOrders,
     getOrderById,
     createOrder,
     updateOrder,
+    refundOrderViaStripe,
     deleteOrder,
     getShippingOptions,
     shippingQuote,

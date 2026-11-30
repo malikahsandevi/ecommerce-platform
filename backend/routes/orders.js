@@ -10,7 +10,8 @@ const {
     getShippingOptions,
     shippingQuote,
     syncOrderTracking,
-    syncAllOrderTracking
+    syncAllOrderTracking,
+    refundOrderViaStripe
 } = require('../controllers/orderController');
 const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
@@ -35,6 +36,7 @@ router.get('/shipping-options', requirePermission('Orders', 'view'), getShipping
 router.post('/shipping-quote', requirePermission('Orders', 'create'), shippingQuote);
 router.post('/sync-tracking', requirePermission('Orders', 'edit'), syncAllOrderTracking);
 router.post('/:id/sync-tracking', requirePermission('Orders', 'edit'), syncOrderTracking);
+router.post('/:id/stripe-refund', requirePermission('Orders', 'edit'), refundOrderViaStripe);
 
 router.route('/:id')
     .get(requirePermission('Orders', 'view'), getOrderById)

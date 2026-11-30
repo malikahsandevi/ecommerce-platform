@@ -110,6 +110,32 @@ const orderSchema = new mongoose.Schema({
   },
   paymentId: { type: String },
   paymentDate: { type: Date },
+
+  // Stripe refund record — written ONLY from Stripe's own word (the
+  // refund API response, or a verified refund webhook), never by the
+  // internal status edit: marking an order "refunded" by hand moves
+  // no money and leaves these fields empty, which is exactly how a
+  // legacy internally-refunded order is recognised (paymentStatus
+  // 'refunded' with no refundId) and can still be refunded for real.
+  // refundStatus mirrors Stripe's refund status: 'pending' means
+  // Stripe accepted but has not settled it (paymentStatus stays
+  // 'paid' until Stripe says 'succeeded'); 'failed' keeps the last
+  // refusal visible while leaving the order payable/refundable.
+  refundId: { type: String },
+  refundAmount: { type: Number },
+  refundCurrency: { type: String },
+  refundStatus: {
+    type: String,
+    enum: ['', 'pending', 'succeeded', 'failed'],
+    default: ''
+  },
+  refundRequestedAt: { type: Date },
+  refundedAt: { type: Date },
+  refundSource: {
+    type: String,
+    enum: ['', 'admin', 'stripe-dashboard'],
+    default: ''
+  },
   
   // Order Status
   status: { 

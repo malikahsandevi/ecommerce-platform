@@ -33,6 +33,7 @@ import {
 } from "@/components/models/CategorySubcategories";
 import { OrderShipmentSection } from "@/components/models/OrderShipmentSection";
 import { OrderPrintSection } from "@/components/models/OrderPrintDocument";
+import { OrderRefundSection } from "@/components/models/OrderRefundSection";
 import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
 import FormModal, { FormField, ItemFormData } from "@/components/models/FormModal";
@@ -2315,6 +2316,14 @@ const PageLayout: React.FC = () => {
                   }}
                 />
                 <OrderPrintSection order={selectedRawRow as unknown as Order} />
+                <OrderRefundSection
+                  order={selectedRawRow as unknown as Order}
+                  canEdit={canEdit}
+                  onOrderUpdated={(updated) => {
+                    setSelectedRawRow(updated as unknown as Row);
+                    reload();
+                  }}
+                />
               </>
             ) : undefined
           }

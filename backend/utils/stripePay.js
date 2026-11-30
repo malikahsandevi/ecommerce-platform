@@ -198,11 +198,125 @@ const createPaymentIntent = async ({ config, order, currency }) => {
     return { id: payload.id, clientSecret: payload.client_secret };
 };
 
+/** An order total in MAJOR units from a Stripe minor-unit amount. */
+const fromMinorUnits = (amount, currency) =>
+    ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toUpperCase())
+        ? Number(amount) || 0
+        : (Number(amount) || 0) / 100;
+
+/** One raw form-encoded call against the entry's baseUrl. */
+const stripeCall = async ({ config, path, method = 'POST', params, headers = {}, orderNumber }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}${path}`, {
+            method,
+            headers: {
+                Authorization: ['Bearer', config.secretKey].join(' '),
+                'Content-Type': 'application/x-www-form-urlencoded',
+                ...headers,
+            },
+            body: params ? params.toString() : undefined,
+            signal: controller.signal,
+        });
+    } catch (error) {
+        console.error(`Stripe request ${method} ${path} failed for order ${orderNumber}:`, error?.message || error);
+        const failure = new Error('Stripe could not be reached — the refund was not made. Please try again.');
+        failure.status = 502;
+        throw failure;
+    } finally {
+        clearTimeout(timer);
+    }
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+        // Unlike the shopper-facing creators above, a refund refusal
+        // is an ADMIN action: Stripe's own reason is the main point
+        // the operator needs, so it rides the error (the controller
+        // relays it through the house apiError translation, which
+        // strips anything system-shaped).
+        const reason = payload?.error?.message || `Stripe refused the request (HTTP ${response.status}).`;
+        console.error(`Stripe refused ${method} ${path} for order ${orderNumber}:`, reason);
+        const refusal = new Error(reason);
+        refusal.status = 400;
+        throw refusal;
+    }
+    return payload;
+};
+
+/**
+ * Creates a FULL refund of a placed order's captured Stripe payment.
+ * The order's paymentId is the link: a PaymentIntent id (embedded
+ * flow) is refunded directly; a Checkout Session id (hosted flow)
+ * is first resolved to its PaymentIntent; a charge id is refunded
+ * directly. The Idempotency-Key is the order id, stable across
+ * retries, so a double-click or a retried request can never create
+ * a second refund at Stripe for the same order. Returns the Stripe
+ * refund object { id, amount, currency, status } — status is
+ * Stripe's own ('succeeded' | 'pending' | 'failed' | 'canceled');
+ * the caller records exactly that and nothing more optimistic.
+ * Throws a status-carrying Error on refusal / network failure.
+ */
+const createRefund = async ({ config, order, currency }) => {
+    const orderNumber = String(order.orderNumber);
+    const paymentRef = String(order.paymentId || '').trim();
+    let paymentIntentId = null;
+    let chargeId = null;
+    if (paymentRef.startsWith('pi_')) paymentIntentId = paymentRef;
+    else if (paymentRef.startsWith('ch_')) chargeId = paymentRef;
+    else if (paymentRef.startsWith('cs_')) {
+        const session = await stripeCall({
+            config,
+            path: `/checkout/sessions/${encodeURIComponent(paymentRef)}`,
+            method: 'GET',
+            orderNumber,
+        });
+        if (typeof session?.payment_intent === 'string' && session.payment_intent) {
+            paymentIntentId = session.payment_intent;
+        } else {
+            const failure = new Error('Stripe has no payment intent for this order — the refund was not made.');
+            failure.status = 400;
+            throw failure;
+        }
+    } else {
+        const failure = new Error('This order has no Stripe payment reference to refund.');
+        failure.status = 400;
+        throw failure;
+    }
+
+    const params = new URLSearchParams();
+    if (paymentIntentId) params.set('payment_intent', paymentIntentId);
+    if (chargeId) params.set('charge', chargeId);
+    params.set('metadata[orderId]', String(order._id));
+    params.set('metadata[orderNumber]', orderNumber);
+
+    const payload = await stripeCall({
+        config,
+        path: '/refunds',
+        params,
+        headers: { 'Idempotency-Key': `refund-${String(order._id)}` },
+        orderNumber,
+    });
+    if (!payload?.id) {
+        const failure = new Error('Stripe returned no refund — the refund was not recorded.');
+        failure.status = 502;
+        throw failure;
+    }
+    return {
+        id: payload.id,
+        amount: payload.amount,
+        currency: payload.currency || String(currency || 'USD').toLowerCase(),
+        status: payload.status || 'pending',
+    };
+};
+
 module.exports = {
     resolveStripeCheckout,
     isStripeCheckoutAvailable,
     isStripePaymentMethod,
     toMinorUnits,
+    fromMinorUnits,
     createCheckoutSession,
     createPaymentIntent,
+    createRefund,
 };

@@ -36,6 +36,79 @@ const SUCCESS_EVENT_TYPES = new Set([
     'checkout.session.async_payment_succeeded',
 ]);
 
+// Refund events (Phase 6): a refund made directly in the Stripe
+// dashboard — or the settlement of one started from the admin —
+// reconciles the order's refund record. charge.refunded carries
+// the charge (with its refunds list); refund.* events carry the
+// refund object itself. Both resolve their order through the same
+// matcher (the refund/charge's payment_intent).
+const REFUND_EVENT_TYPES = new Set(['charge.refunded', 'refund.created', 'refund.updated']);
+
+const { fromMinorUnits } = require('../utils/stripePay');
+
+/**
+ * Applies one Stripe refund object to its order, idempotently.
+ * Truth rules mirror the success path: trashed or cancelled orders
+ * are never touched (logged for a human); an already-recorded
+ * succeeded refund for the same refund id changes nothing; the
+ * order's paymentStatus becomes 'refunded' ONLY when Stripe's
+ * refund status is 'succeeded' AND the refund covers the order
+ * total (a partial dashboard refund is recorded but the order
+ * stays Paid — the admin's own refund action is full-only).
+ * The fulfilment status is never changed by money movement.
+ */
+const reconcileRefund = async (event, refund, object) => {
+    const { order } = await findOrderForEvent(object);
+    if (!order) {
+        console.log(
+            `Stripe webhook: ${event.type} (${event.id || 'no event id'}) matched no order — acknowledged without changes.`,
+        );
+        return;
+    }
+    if (order.deletedAt || order.status === 'cancelled') {
+        console.log(
+            `Stripe webhook: ${event.type} (${event.id || 'no event id'}) names order ${order.orderNumber}, which is ${order.deletedAt ? 'in Deleted Items' : order.status} — refund NOT recorded; a human needs to look at this.`,
+        );
+        return;
+    }
+    if (!refund?.id) return;
+    if (order.refundId === refund.id && order.refundStatus === 'succeeded') return;
+
+    const status =
+        refund.status === 'succeeded'
+            ? 'succeeded'
+            : refund.status === 'failed' || refund.status === 'canceled'
+              ? 'failed'
+              : 'pending';
+    order.refundId = refund.id;
+    if (refund.amount !== undefined) {
+        order.refundAmount = fromMinorUnits(refund.amount, refund.currency);
+    }
+    order.refundCurrency = String(refund.currency || order.refundCurrency || '').toUpperCase() || undefined;
+    order.refundStatus = status;
+    if (!order.refundSource) order.refundSource = 'stripe-dashboard';
+    if (!order.refundRequestedAt) {
+        order.refundRequestedAt = refund.created ? new Date(refund.created * 1000) : new Date();
+    }
+    if (status === 'succeeded') {
+        order.refundedAt = refund.created ? new Date(refund.created * 1000) : new Date();
+        const coversTotal =
+            order.refundAmount !== undefined &&
+            Number(order.total) > 0 &&
+            order.refundAmount >= Number(order.total) - 0.005;
+        if (coversTotal && order.paymentStatus !== 'refunded') {
+            order.paymentStatus = 'refunded';
+        }
+    }
+    await order.save();
+
+    await logActivity(
+        'STATUS_CHANGE',
+        `Order ${order.orderNumber}: Stripe refund ${status} — reconciled from Stripe (${refund.id})`,
+        { orderId: order._id, customerId: order.user || undefined },
+    );
+};
+
 /**
  * A Checkout Session event only proves the money arrived when the
  * session itself says so: for card payments `checkout.session.completed`
@@ -123,12 +196,23 @@ const stripeWebhook = async (req, res) => {
             return res.status(400).json({ message: 'Invalid Stripe event payload.' });
         }
 
-        if (!SUCCESS_EVENT_TYPES.has(event?.type)) {
+        const object = event.data?.object;
+        if (!object || typeof object !== 'object') {
             return res.status(200).json({ received: true });
         }
 
-        const object = event.data?.object;
-        if (!object || typeof object !== 'object') {
+        if (REFUND_EVENT_TYPES.has(event?.type)) {
+            // charge.refunded: the refunds ride on the charge;
+            // refund.*: the object IS the refund.
+            const refund =
+                event.type === 'charge.refunded'
+                    ? (Array.isArray(object.refunds?.data) ? object.refunds.data[object.refunds.data.length - 1] : null)
+                    : object;
+            if (refund) await reconcileRefund(event, refund, object);
+            return res.status(200).json({ received: true });
+        }
+
+        if (!SUCCESS_EVENT_TYPES.has(event?.type)) {
             return res.status(200).json({ received: true });
         }
 

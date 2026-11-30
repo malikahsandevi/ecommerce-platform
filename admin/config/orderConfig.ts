@@ -51,6 +51,17 @@ export interface Order {
   billingAddress?: OrderAddress;
   paymentMethod?: string;
   paymentStatus?: string;
+  paymentId?: string;
+  /** The Stripe refund record the API writes from Stripe's own
+   *  responses/webhooks (Phase 6) — empty on orders never refunded
+   *  through Stripe, including legacy internally-marked refunds. */
+  refundId?: string;
+  refundAmount?: number;
+  refundCurrency?: string;
+  refundStatus?: string;
+  refundRequestedAt?: string;
+  refundedAt?: string;
+  refundSource?: string;
   status?: string;
   shippingCarrier?: string;
   /** The courier profile (Settings → Shipping) this order rides with. */
