@@ -1536,11 +1536,84 @@ const refundOrderViaStripe = async (req, res) => {
     }
 };
 
+/**
+ * The automatic-expiry cancel (Phase 13) — the SAME transition unit
+ * updateOrder runs for a manual cancel, driven by the system instead
+ * of a staff request: the status is claimed atomically (only while
+ * the stored status AND paymentStatus are still the ones re-read
+ * here), then the coupon sync and the stock return run inside the
+ * same transaction, so every side effect — stock back per line
+ * (variants included, via adjustStock), coupon redemption released
+ * (via syncCouponUse and its counted marker) — is identical to a
+ * manual cancel, exactly once.
+ *
+ * The caller (the sweep) pre-filters candidates, but eligibility is
+ * RE-VERIFIED here against a fresh read, and the claim re-checks
+ * paymentStatus in its filter: a webhook that lands between the
+ * sweep's scan and this call flips the order to paid and the claim
+ * simply misses — the order is skipped, never cancelled under a
+ * payment. Outcomes: 'cancelled' | 'paid' (payment state moved) |
+ * 'state' (fulfilment state moved out of the cancellable set) |
+ * 'gone' (deleted/missing) | 'lost' (a racing transition won).
+ */
+const cancelOrderForExpiry = async (orderId, windowHours) => {
+    const fresh = await Order.findOne({ _id: orderId, ...NOT_DELETED });
+    if (!fresh) return { outcome: 'gone' };
+    if (fresh.paymentStatus !== 'pending' || fresh.paymentDate) {
+        return { outcome: 'paid', order: fresh };
+    }
+    if (!['pending', 'processing'].includes(fresh.status)) {
+        return { outcome: 'state', order: fresh };
+    }
+    const previousStatus = fresh.status;
+    const note = `Auto-cancelled: payment not received within ${windowHours} hours`;
+    const adminNote = fresh.adminNote ? `${fresh.adminNote}\n${note}` : note;
+
+    const outcome = await withTransaction(async (session) => {
+        const claimed = await Order.findOneAndUpdate(
+            { _id: fresh._id, ...NOT_DELETED, status: previousStatus, paymentStatus: 'pending' },
+            { $set: { status: 'cancelled', adminNote } },
+            { new: true, ...(session ? { session } : {}) }
+        );
+        if (!claimed) return { lost: true };
+        if (await syncCouponUse(claimed, session)) {
+            await claimed.save(session ? { session } : undefined);
+        }
+        await adjustStock(claimed.items, +1, session);
+        return { order: claimed };
+    });
+    if (outcome.lost) return { outcome: 'lost', order: fresh };
+
+    const cancelled = outcome.order;
+    await logActivity(
+        'STATUS_CHANGE',
+        `Order ${cancelled.orderNumber} auto-cancelled — payment not received within ${windowHours} hours (system)`,
+        { orderId: cancelled._id, customerId: cancelled.user || undefined },
+        { module: 'Orders', resource: 'order', resourceId: cancelled._id }
+    );
+    // The same fail-soft status email a manual cancel sends.
+    const userDoc = cancelled.user
+        ? await User.findById(cancelled.user).select('firstName lastName email').lean()
+        : null;
+    if (userDoc?.email) {
+        const config = await getShippingConfig();
+        await sendOrderStatusEmail({
+            to: userDoc.email,
+            customerName: customerLabel(userDoc),
+            order: cancelled,
+            previousStatus,
+            trackingUrl: trackingUrlFor(findCourier(config, cancelled), cancelled.trackingNumber),
+        });
+    }
+    return { outcome: 'cancelled', order: cancelled };
+};
+
 module.exports = {
     getOrders,
     getOrderById,
     createOrder,
     updateOrder,
+    cancelOrderForExpiry,
     refundOrderViaStripe,
     deleteOrder,
     getShippingOptions,

@@ -501,7 +501,43 @@ export const settingsService = {
       responseType: "blob",
     });
   },
+
+  /** Unpaid-order expiry (Phase 13) — the Settings → Payment Methods
+   *  control state: enabled/window plus the last actual sweep. Behind
+   *  the Settings entry lock like every full Settings read. */
+  async getOrderExpiry(): Promise<OrderExpiryState> {
+    const { data } = await apiClient.get<OrderExpiryState>("/settings/order-expiry");
+    return data;
+  },
+
+  /** Unpaid-order expiry — save the control (Settings save: per-save
+   *  password check, Super Admin only). Returns the fresh state. */
+  async updateOrderExpiry(
+    enabled: boolean,
+    hours: number,
+    securityPassword: string,
+  ): Promise<OrderExpiryState> {
+    const { data } = await apiClient.put<OrderExpiryState>("/settings/order-expiry", {
+      enabled,
+      hours,
+      securityPassword,
+    });
+    return data;
+  },
 };
+
+/** Unpaid-order expiry state served by GET /settings/order-expiry. */
+export interface OrderExpiryState {
+  enabled: boolean;
+  hours: number;
+  lastRun: {
+    at: string;
+    status: string;
+    message: string;
+    cancelled: number;
+    skipped: number;
+  } | null;
+}
 
 /** Automatic-backup schedule state served by GET /settings/backup/schedule. */
 export interface BackupScheduleState {

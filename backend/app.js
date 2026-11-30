@@ -86,6 +86,7 @@ app.use('/api/reviews', require('./routes/reviews'));
 app.use('/api/returns', require('./routes/returns'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/backup', require('./routes/backupCron'));
+app.use('/api/cron', require('./routes/orderExpiryCron'));
 app.use('/api/trash', require('./routes/trash'));
 app.use('/api/storefront', require('./routes/storefront'));
 app.use('/api/media', require('./routes/media'));

@@ -331,6 +331,32 @@ const settingSchema = new mongoose.Schema(
         message: { type: String, default: "" },
       },
     },
+
+    // 9. Stripe unpaid-order auto-expiry (Phase 13) — a storefront
+    // order placed with Stripe whose payment never arrives sits
+    // "pending" forever, holding its reserved stock and its counted
+    // coupon redemption. When enabled, the daily cron sweep
+    // (GET|POST /api/cron/order-expiry, same cron secret as the
+    // backup schedule) cancels every such order older than `hours`
+    // through the REAL cancel path, so stock and coupon release
+    // exactly as a manual cancel releases them. Ships DISABLED:
+    // nothing is ever auto-cancelled until the owner enables it
+    // here (Settings → Payment Methods) — live has real pending
+    // orders whose fate is the owner's call, not the sweep's.
+    orderExpiry: {
+      enabled: { type: Boolean, default: false },
+      // Hours an unpaid Stripe order may sit before it expires.
+      hours: { type: Number, default: 24 },
+      // The last ACTUAL sweep (a disabled skip is not a run):
+      // status "success" | "failed", with the run's counts.
+      lastRun: {
+        at: { type: Date, default: null },
+        status: { type: String, default: "" },
+        message: { type: String, default: "" },
+        cancelled: { type: Number, default: 0 },
+        skipped: { type: Number, default: 0 },
+      },
+    },
   },
   {
     timestamps: true,

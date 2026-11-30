@@ -81,6 +81,18 @@ const timingSafeEqual = (a, b) => {
     return crypto.timingSafeEqual(bufA, bufB);
 };
 
+/** Whether the request carries the cron secret — the Settings-store
+ *  secret (Setting.backup.cronSecret) or the CRON_SECRET env var,
+ *  timing-safe, failing CLOSED when neither is configured. Shared by
+ *  every scheduled endpoint (the backup cron and the Phase 13
+ *  order-expiry sweep ride the same scheduler credential). */
+const cronAuthorized = (req, config) => {
+    const header = String(req.headers.authorization || '');
+    const presented = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+    const accepted = [config?.cronSecret, process.env.CRON_SECRET || ''].filter(Boolean);
+    return Boolean(presented) && accepted.some((secret) => timingSafeEqual(presented, secret));
+};
+
 /** Records an actual attempt on the settings doc (best-effort: a
  *  recording failure must never mask the run's own result). */
 const recordAutoRun = async (doc, status, message) => {
@@ -131,11 +143,7 @@ const cronBackup = async (req, res) => {
         const doc = await getSettingsDoc();
         const config = backupConfigOf(doc);
 
-        const header = String(req.headers.authorization || '');
-        const presented = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
-        const accepted = [config.cronSecret, process.env.CRON_SECRET || ''].filter(Boolean);
-        const authorized = presented && accepted.some((secret) => timingSafeEqual(presented, secret));
-        if (!authorized) {
+        if (!cronAuthorized(req, config)) {
             return res.status(401).json({ status: 'unauthorized', message: 'A valid cron secret is required.' });
         }
 
@@ -294,4 +302,8 @@ module.exports = {
     // Exported for the verification suite.
     runAutomaticBackup,
     AUTO_SNAPSHOT_KEEP,
+    // Shared with the order-expiry sweep's cron endpoint (Phase 13).
+    cronAuthorized,
+    backupConfigOf,
+    getSettingsDoc,
 };

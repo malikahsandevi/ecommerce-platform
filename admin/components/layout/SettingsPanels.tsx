@@ -63,6 +63,7 @@ import {
 import { LANGUAGE_OPTIONS, applyLanguage, useLanguage } from "@/services/i18n";
 import ThemePalettePicker from "./ThemePalettePicker";
 import BackupPanel from "./BackupPanel";
+import OrderExpiryPanel from "./OrderExpiryPanel";
 import ShippingCentrePanel from "./ShippingCentrePanel";
 
 type ObjectData = Record<string, unknown>;
@@ -176,13 +177,25 @@ export function SettingsPanel({
         );
       }
       return (
-        <ServiceBuilderPanel
-          data={settings.integrations}
-          categoryIds={["PAYMENT"]}
-          title="Payment Methods"
-          description="Payment gateways for the store. Pick a gateway and its own credential fields appear — every gateway is saved and tested on its own card, and runs only when it is configured AND its Active toggle is on."
-          onSync={onIntegrationsSync}
-        />
+        <div className="space-y-6">
+          <ServiceBuilderPanel
+            data={settings.integrations}
+            categoryIds={["PAYMENT"]}
+            title="Payment Methods"
+            description="Payment gateways for the store. Pick a gateway and its own credential fields appear — every gateway is saved and tested on its own card, and runs only when it is configured AND its Active toggle is on."
+            onSync={onIntegrationsSync}
+          />
+          {/* Unpaid-order expiry (Phase 13): the auto-cancel control
+              for abandoned Stripe orders — same Super-Admin-only tab,
+              its own card + save under the Settings Lock. */}
+          <OrderExpiryPanel
+            timeZone={
+              typeof settings.general?.timeZone === "string"
+                ? settings.general.timeZone
+                : undefined
+            }
+          />
+        </div>
       );
     case "Shipping":
       return (

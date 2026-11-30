@@ -5,6 +5,7 @@ const genericController = require('../controllers/genericController')(Setting);
 const { getSettings, getShellBootstrap, updateSettings, verifySettingsPassword, updateSettingsAppearance, executeIntegration, getServicesCatalogue, getSettingById, updateSettingById, saveIntegrationEntry, deleteIntegrationEntry } = require('../controllers/settingController');
 const { createBackup, restoreBackup, downloadSafetyBackup } = require('../controllers/backupController');
 const { getBackupSchedule, updateBackupSchedule, generateCronSecret, downloadAutoBackup } = require('../controllers/autoBackupController');
+const { getOrderExpiry, updateOrderExpiry } = require('../controllers/orderExpiryController');
 const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
@@ -62,6 +63,13 @@ router.get('/backup/schedule', requirePermission('Settings', 'view'), requireSup
 router.put('/backup/schedule', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateBackupSchedule);
 router.post('/backup/cron-secret', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, generateCronSecret);
 router.get('/backup/auto/:id', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, downloadAutoBackup);
+// Stripe unpaid-order auto-expiry (Phase 13): the Settings → Payment
+// Methods control. Same gates as the backup schedule — the read sits
+// behind the entry lock, the write is a per-save-password Settings
+// save, Super Admin only (it lives on the Super-Admin-only Payment
+// Methods tab and it arms an unattended canceller).
+router.get('/order-expiry', requirePermission('Settings', 'view'), requireSuperAdmin, requireSettingsUnlock, getOrderExpiry);
+router.put('/order-expiry', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateOrderExpiry);
 
 // Universal Driver execution route (to trigger dynamic integrations).
 // NOT a save and NOT password-gated: it executes the saved entry — or
