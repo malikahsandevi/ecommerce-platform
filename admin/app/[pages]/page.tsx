@@ -41,7 +41,7 @@ import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
 import FormModal, { FormField, ItemFormData } from "@/components/models/FormModal";
 import MediaHandlerModal from "@/components/models/MediaHandler";
-import { choiceDialog, confirmActionDialog, confirmDialog, noticeDialog } from "@/components/ui/ConfirmDialog";
+import { confirmActionDialog, confirmDialog, noticeDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
 
 import { getRouteConfigByPath } from "@/config";
@@ -1086,29 +1086,12 @@ const PageLayout: React.FC = () => {
   // Admin and Admin may export — the button stays visible for every
   // role (show, don't remove); other roles get the notice here and a
   // 403 from the API if they ever reach it.
-  // Export format choice (quick-wins phase): the house three-way
-  // choice dialog — Excel (.xlsx) vs CSV (.csv) — asked on every
-  // export; Cancel aborts. Both formats run through the SAME server
-  // pipeline, filters and role gates; only ?format=csv differs.
-  const pickExportFormat = useCallback(async (): Promise<"xlsx" | "csv" | null> => {
-    const choice = await choiceDialog({
-      title: t("Export format"),
-      message: t("Choose the file format for this export."),
-      confirmLabel: t("Excel (.xlsx)"),
-      altLabel: t("CSV (.csv)"),
-      cancelLabel: t("Cancel"),
-    });
-    return choice === "confirm" ? "xlsx" : choice === "alt" ? "csv" : null;
-  }, [t]);
-
   const handleExport = useCallback(async () => {
     const role = user?.role;
     if (role !== "Super Admin" && role !== "Admin") {
       toast.error(t("Only Super Admin and Admin can export data."));
       return;
     }
-    const format = await pickExportFormat();
-    if (!format) return;
     const segment =
       pathname.split("/").filter(Boolean).pop()?.toLowerCase() ||
       Route.toLowerCase();
@@ -1128,7 +1111,6 @@ const PageLayout: React.FC = () => {
           // (Part 4); absent = the server's default, newest first.
           sortKey: sortState?.key || undefined,
           sortDir: sortState?.dir || undefined,
-          format: format === "csv" ? "csv" : undefined,
         },
         responseType: "blob",
       });
@@ -1139,7 +1121,7 @@ const PageLayout: React.FC = () => {
       const fallbackDay = new Date();
       const fallback = `${segment}-export-${fallbackDay.getFullYear()}-${String(
         fallbackDay.getMonth() + 1,
-      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.${format}`;
+      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.xlsx`;
       const url = URL.createObjectURL(response.data as Blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1163,7 +1145,7 @@ const PageLayout: React.FC = () => {
       }
       toast.error(message);
     }
-  }, [user, pathname, Route, exportCriteria, t, isCategoriesPage, categoryTab, sortState, pickExportFormat]);
+  }, [user, pathname, Route, exportCriteria, t, isCategoriesPage, categoryTab, sortState]);
 
   // --- bulk (selection) actions -------------------------------------
   // Toast rule: main point only — a count and the outcome, never the
@@ -1296,13 +1278,11 @@ const PageLayout: React.FC = () => {
       toast.error(t("Only Super Admin and Admin can export data."));
       return;
     }
-    const format = await pickExportFormat();
-    if (!format) return;
     const exportSegment =
       pathname.split("/").filter(Boolean).pop()?.toLowerCase() || Route.toLowerCase();
     try {
       const response = await apiClient.get(`/export/${exportSegment}`, {
-        params: { ids: [...selectedIds].join(","), format: format === "csv" ? "csv" : undefined },
+        params: { ids: [...selectedIds].join(",") },
         responseType: "blob",
       });
       const disposition = String(response.headers?.["content-disposition"] || "");
@@ -1310,7 +1290,7 @@ const PageLayout: React.FC = () => {
       const fallbackDay = new Date();
       const fallback = `${exportSegment}-selected-export-${fallbackDay.getFullYear()}-${String(
         fallbackDay.getMonth() + 1,
-      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.${format}`;
+      ).padStart(2, "0")}-${String(fallbackDay.getDate()).padStart(2, "0")}.xlsx`;
       const url = URL.createObjectURL(response.data as Blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1331,7 +1311,7 @@ const PageLayout: React.FC = () => {
       }
       toast.error(message);
     }
-  }, [user, pathname, Route, selectedIds, t, pickExportFormat]);
+  }, [user, pathname, Route, selectedIds, t]);
 
   const handleBulkAction = useCallback(
     async (btnId: string) => {
