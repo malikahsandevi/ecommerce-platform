@@ -1,7 +1,7 @@
 const Review = require('../models/Review');
 const Product = require('../models/Product');
 const User = require('../models/User');
-const { logActivity } = require('../utils/activity');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 
@@ -40,7 +40,8 @@ const populateReview = (query) => query
     // renders the product's photo, and a name-only populate left every
     // row on the initial-letter tile (the avatar-round bug class).
     .populate('product', 'name image images')
-    .populate('user', 'firstName lastName username email avatar');
+    .populate('user', 'firstName lastName username email avatar')
+    .populate('reply.repliedBy', 'firstName lastName username');
 
 // @desc    List reviews (with product + author populated for the panel)
 // @route   GET /api/reviews
@@ -160,11 +161,95 @@ const deleteReview = async (req, res) => {
     }
 };
 
+// ── Store reply (Phase 8) ─────────────────────────────────────────
+// One reply per review. PUT creates it or replaces its text (an edit
+// keeps the original repliedAt and moves reply.updatedAt); DELETE
+// clears it. Replying is allowed whatever the review's moderation
+// status — the storefront only ever serves APPROVED reviews, so a
+// reply on a pending review stays invisible until the review itself
+// is approved, then appears with it. Permission: Reviews edit,
+// enforced on the route.
+
+const REPLY_MAX_LENGTH = 1000;
+
+// @desc    Create or edit the store reply on a review
+// @route   PUT /api/reviews/:id/reply
+// @access  Admin (Reviews edit)
+const upsertReviewReply = async (req, res) => {
+    try {
+        const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        if (!text) {
+            return res.status(400).json({ message: 'Please write a reply before saving.' });
+        }
+        if (text.length > REPLY_MAX_LENGTH) {
+            return res.status(400).json({ message: `Please keep the reply under ${REPLY_MAX_LENGTH} characters.` });
+        }
+
+        const review = await Review.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        const isEdit = Boolean(review.reply?.text || review.reply?.content);
+        const now = new Date();
+        const authorName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ').trim()
+            || req.user?.username || '';
+
+        review.reply = {
+            text,
+            repliedBy: req.user?._id,
+            repliedByName: authorName,
+            repliedAt: isEdit && review.reply?.repliedAt ? review.reply.repliedAt : now,
+            updatedAt: now,
+        };
+        // A legacy pre-Phase-8 `content` value must not linger beside
+        // the new text (the serializers prefer `text`, but the stored
+        // record should carry exactly one reply body).
+        if (review.reply && 'content' in review.reply) review.reply.content = undefined;
+        await review.save();
+
+        await logActivity(
+            isEdit ? 'UPDATE' : 'CREATE',
+            isEdit ? 'Store reply edited on a review' : 'Store reply added to a review',
+            { productId: review.product, customerId: review.user },
+            actorExtra(req, 'Reviews', 'review', review._id),
+        );
+
+        res.json(await populateReview(Review.findById(review._id)));
+    } catch (error) {
+        sendError(res, error, 400);
+    }
+};
+
+// @desc    Delete the store reply on a review
+// @route   DELETE /api/reviews/:id/reply
+// @access  Admin (Reviews edit)
+const deleteReviewReply = async (req, res) => {
+    try {
+        const review = await Review.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        review.reply = undefined;
+        await review.save();
+
+        await logActivity(
+            'DELETE',
+            'Store reply removed from a review',
+            { productId: review.product, customerId: review.user },
+            actorExtra(req, 'Reviews', 'review', review._id),
+        );
+
+        res.json(await populateReview(Review.findById(review._id)));
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
 module.exports = {
     getReviews,
     getReviewById,
     createReview,
     updateReview,
     deleteReview,
+    upsertReviewReply,
+    deleteReviewReply,
     syncProductRating,
 };

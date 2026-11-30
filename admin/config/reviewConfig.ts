@@ -22,6 +22,16 @@ export interface ProductReview {
   comment?: string;
   status: "approved" | "pending" | "rejected" | string;
   createdAt?: string;
+  /** Store reply (Phase 8) — one per review; `content` is the legacy
+   *  pre-Phase-8 field name, read as a fallback only. */
+  reply?: {
+    text?: string;
+    content?: string;
+    repliedBy?: string | { _id?: string; firstName?: string; lastName?: string; username?: string };
+    repliedByName?: string;
+    repliedAt?: string;
+    updatedAt?: string;
+  } | null;
 }
 
 type ReviewReference = ProductReview["product"] | ProductReview["user"];

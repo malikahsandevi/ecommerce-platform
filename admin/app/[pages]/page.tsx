@@ -34,6 +34,8 @@ import {
 import { OrderShipmentSection } from "@/components/models/OrderShipmentSection";
 import { OrderPrintSection } from "@/components/models/OrderPrintDocument";
 import { OrderRefundSection } from "@/components/models/OrderRefundSection";
+import { ReviewReplySection } from "@/components/models/ReviewReplySection";
+import type { ProductReview } from "@/config/reviewConfig";
 import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
 import type { Order } from "@/config/orderConfig";
 import FormModal, { FormField, ItemFormData } from "@/components/models/FormModal";
@@ -493,6 +495,8 @@ const PageLayout: React.FC = () => {
     pathname.includes("/products") || Route.toLowerCase() === "products";
   const isCategoriesPage =
     pathname.includes("/categories") || Route.toLowerCase() === "categories";
+  const isReviewsPage =
+    pathname.includes("/reviews") || Route.toLowerCase() === "reviews";
 
   // --- data state ---------------------------------------------------------
   const [items, setItems] = useState<Row[]>([]);
@@ -2305,6 +2309,15 @@ const PageLayout: React.FC = () => {
             ) : isCustomersPage && selectedRawRow ? (
               <CustomerProfileSections
                 customerId={String(selectedRawRow._id || selectedRawRow.id)}
+              />
+            ) : isReviewsPage && selectedRawRow ? (
+              <ReviewReplySection
+                review={selectedRawRow as unknown as ProductReview}
+                canEdit={canEdit}
+                onReviewUpdated={(updated) => {
+                  setSelectedRawRow(updated as unknown as Row);
+                  reload();
+                }}
               />
             ) : isOrdersPage && selectedRawRow ? (
               <>

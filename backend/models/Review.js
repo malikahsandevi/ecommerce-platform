@@ -60,11 +60,21 @@ const reviewSchema = new mongoose.Schema({
     default: 'pending' 
   },
   
-  // Reply (Admin/Vendor)
+  // Store Reply (Phase 8) — ONE public response from the store per
+  // review, written by staff from the admin review detail. `text` is
+  // the reply body (the pre-Phase-8 field name was `content`; nothing
+  // ever wrote it through an endpoint, and the serializers still fall
+  // back to it for any legacy document). `repliedByName` is a snapshot
+  // of the answering staff member's name, so the record stays honest
+  // if the account is later renamed or removed. `repliedAt` is when
+  // the reply was first posted; `updatedAt` moves on every edit.
+  // Deleting the reply clears all five fields.
   reply: {
-    content: { type: String },
+    text: { type: String, trim: true, maxlength: 1000 },
     repliedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    repliedAt: { type: Date }
+    repliedByName: { type: String, trim: true, maxlength: 100 },
+    repliedAt: { type: Date },
+    updatedAt: { type: Date }
   },
   
   // Timestamps

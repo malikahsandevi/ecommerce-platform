@@ -7,6 +7,8 @@ const {
     createReview,
     updateReview,
     deleteReview,
+    upsertReviewReply,
+    deleteReviewReply,
 } = require('../controllers/reviewController');
 const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
@@ -32,5 +34,11 @@ router.route('/:id')
     .get(protect, requirePermission('Reviews', 'view'), getReviewById)
     .put(protect, requirePermission('Reviews', 'edit'), updateReview)
     .delete(protect, requirePermission('Reviews', 'delete'), deleteReview);
+
+// Store reply (Phase 8): replying is review editing, so both verbs
+// sit behind the Reviews EDIT permission — same as PUT /:id above.
+router.route('/:id/reply')
+    .put(protect, requirePermission('Reviews', 'edit'), upsertReviewReply)
+    .delete(protect, requirePermission('Reviews', 'edit'), deleteReviewReply);
 
 module.exports = router;

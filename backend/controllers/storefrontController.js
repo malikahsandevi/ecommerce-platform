@@ -326,6 +326,18 @@ const getProductReviews = async (req, res) => {
             title: review.title,
             content: review.content,
             createdAt: review.createdAt,
+            // Store reply (Phase 8): only approved reviews reach this
+            // serializer, so a reply stored on a pending review stays
+            // invisible here until the review itself is approved.
+            // `content` is the pre-Phase-8 field name, kept as a
+            // fallback for any legacy document.
+            reply: (review.reply?.text || review.reply?.content)
+                ? {
+                    text: review.reply.text || review.reply.content,
+                    repliedAt: review.reply.repliedAt || null,
+                    updatedAt: review.reply.updatedAt || null,
+                }
+                : null,
             author: review.user
                 ? {
                     name: [review.user.firstName, review.user.lastName].filter(Boolean).join(' ').trim() || 'Customer',
