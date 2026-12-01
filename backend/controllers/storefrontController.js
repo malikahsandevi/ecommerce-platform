@@ -11,6 +11,8 @@ const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent } = require('../utils/stripePay');
+const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
+const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
 const cloudinary = require('../config/cloudinary');
 const cloudinaryClient = require('../utils/cloudinaryClient');
@@ -170,6 +172,15 @@ const getStoreConfig = async (req, res) => {
         // the stored list doesn't already carry one under that name.
         if (stripeCheckout && !paymentMethods.some((method) => String(method.name).trim().toLowerCase() === 'stripe')) {
             paymentMethods.push({ name: 'Stripe', description: '' });
+        }
+        // Same auto-offer rule for PayPal: a configured PayPal gateway
+        // offers its method itself (the legacy list is not editable),
+        // appended only when the stored list doesn't already carry
+        // one under that name. Other catalogue gateways have no
+        // checkout consumer and are never auto-offered.
+        const paypalCheckout = await resolvePaypalCheckout();
+        if (paypalCheckout && !paymentMethods.some((method) => String(method.name).trim().toLowerCase() === 'paypal')) {
+            paymentMethods.push({ name: 'PayPal', description: '' });
         }
         res.json({
             appearance: resolveStorefrontAppearance(settings?.appearance),
@@ -681,9 +692,14 @@ const storefrontOrigin = (req) => {
 const orderCanPayOnline = async (order) => {
     if (!order) return false;
     if (order.paymentStatus === 'paid' || order.status === 'cancelled' || order.status === 'refunded') return false;
-    if (!isStripePaymentMethod(order.paymentMethod)) return false;
     if (!(Number(order.total) > 0)) return false;
-    return Boolean(await resolveStripeCheckout());
+    if (isStripePaymentMethod(order.paymentMethod)) {
+        return Boolean(await resolveStripeCheckout());
+    }
+    if (isPaypalPaymentMethod(order.paymentMethod)) {
+        return Boolean(await resolvePaypalCheckout());
+    }
+    return false;
 };
 
 const createStripeSession = async (req, res) => {
@@ -794,6 +810,127 @@ const createStripePaymentIntent = async (req, res) => {
         order.paymentId = intent.id;
         await order.save();
         return res.json({ clientSecret: intent.clientSecret, paymentIntentId: intent.id });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+// ── PayPal (hosted approval + verified capture) ─────────────────
+// The guards mirror the Stripe session endpoint beside them;
+// amount, currency and identity come ONLY from the stored order.
+// @route   POST /api/storefront/orders/:id/paypal-session
+// @access  Public
+const createPaypalSession = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
+        const order = await Order.findOne({ _id: id, ...NOT_DELETED });
+        if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (order.paymentStatus === 'paid') {
+            return res.status(400).json({ message: 'This order is already paid.' });
+        }
+        if (order.status === 'cancelled') {
+            return res.status(400).json({ message: 'This order was cancelled.' });
+        }
+        if (order.status === 'refunded') {
+            return res.status(400).json({ message: 'This order was refunded.' });
+        }
+        if (!isPaypalPaymentMethod(order.paymentMethod)) {
+            return res.status(400).json({ message: 'This order was not placed with PayPal.' });
+        }
+        const paypal = await resolvePaypalCheckout();
+        if (!paypal) {
+            return res.status(503).json({ message: 'PayPal payment is not available right now.' });
+        }
+        if (!(Number(order.total) > 0)) {
+            return res.status(400).json({ message: 'This order has no amount to pay.' });
+        }
+        const origin = storefrontOrigin(req);
+        if (!origin) {
+            return res.status(400).json({ message: 'The store address for returning from payment could not be determined.' });
+        }
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
+        const currency = settings?.general?.currency || 'USD';
+
+        let session;
+        try {
+            session = await createPaypalOrder({ config: paypal, order, currency, origin });
+        } catch {
+            // The real PayPal reason was logged in the util; the
+            // shopper gets one clean sentence and the order simply
+            // stays placed + unpaid.
+            return res.status(502).json({ message: 'PayPal payment could not be started — your order is placed but unpaid.' });
+        }
+        // The PayPal order id becomes the order's paymentId — the
+        // handle the return page hands back for verified capture.
+        order.paymentId = session.id;
+        await order.save();
+        return res.json({ url: session.url });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+// @desc    Settle a PayPal payment on the shopper's return. The
+//          browser only NAMES the PayPal order; the backend
+//          re-reads it from PayPal, verifies it belongs to this
+//          order for this amount, captures it, and marks the order
+//          paid ONLY when PayPal answers COMPLETED. Idempotent: an
+//          already-paid order is acknowledged with no change.
+// @route   POST /api/storefront/orders/:id/paypal-capture
+// @access  Public
+const capturePaypalPayment = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
+        const order = await Order.findOne({ _id: id, ...NOT_DELETED });
+        if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (order.paymentStatus === 'paid') {
+            return res.json({ paid: true, alreadyPaid: true });
+        }
+        if (order.status === 'cancelled') {
+            return res.status(400).json({ message: 'This order was cancelled.' });
+        }
+        if (order.status === 'refunded') {
+            return res.status(400).json({ message: 'This order was refunded.' });
+        }
+        if (!isPaypalPaymentMethod(order.paymentMethod)) {
+            return res.status(400).json({ message: 'This order was not placed with PayPal.' });
+        }
+        const paypalOrderId = String(req.body?.paypalOrderId || order.paymentId || '').trim();
+        if (!paypalOrderId) {
+            return res.status(400).json({ message: 'The PayPal payment reference is missing.' });
+        }
+        const paypal = await resolvePaypalCheckout();
+        if (!paypal) {
+            return res.status(503).json({ message: 'PayPal payment is not available right now.' });
+        }
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
+        const currency = settings?.general?.currency || 'USD';
+
+        let result;
+        try {
+            result = await capturePaypalOrder({ config: paypal, order, paypalOrderId, currency });
+        } catch (error) {
+            // Verification failures (wrong order, wrong amount, not
+            // approved) are shopper-facing truths, not 500s: the
+            // util logged the detail; the order stays unpaid.
+            return res.status(400).json({ message: error?.message || 'PayPal payment could not be confirmed.' });
+        }
+        order.paymentStatus = 'paid';
+        order.paymentDate = new Date();
+        order.paymentId = result.captureId;
+        await order.save();
+        await logActivity(
+            'STATUS_CHANGE',
+            `Order ${order.orderNumber}: Payment marked Paid automatically — PayPal payment confirmed`,
+            { orderId: order._id, customerId: order.user || undefined },
+        );
+        return res.json({ paid: true });
     } catch (error) {
         return sendError(res, error, 500);
     }
@@ -1563,6 +1700,8 @@ module.exports = {
     placeOrder,
     createStripeSession,
     createStripePaymentIntent,
+    createPaypalSession,
+    capturePaypalPayment,
     trackOrder,
     trackSignInGate,
     reviewSignInGate,

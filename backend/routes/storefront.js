@@ -14,6 +14,8 @@ const {
     placeOrder,
     createStripeSession,
     createStripePaymentIntent,
+    createPaypalSession,
+    capturePaypalPayment,
     trackOrder,
     trackSignInGate,
     reviewSignInGate,
@@ -86,6 +88,11 @@ router.post('/orders/:id/stripe-session', createStripeSession);
 // Embedded card payment at checkout (the session route above now
 // serves the pay-later Pay actions on the account/track pages).
 router.post('/orders/:id/stripe-intent', createStripePaymentIntent);
+// PayPal: hosted approval session + verified capture on return
+// (the backend re-reads the PayPal order and captures it; the
+// browser's word alone never marks an order paid).
+router.post('/orders/:id/paypal-session', createPaypalSession);
+router.post('/orders/:id/paypal-capture', capturePaypalPayment);
 // Order tracking is account-only: the gate gives a guest the human
 // refusal, then the standard customer guard stack applies and the
 // controller checks the order actually belongs to the caller.
