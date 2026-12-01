@@ -177,6 +177,14 @@ const createPaymentIntent = async ({ config, order, currency }) => {
             headers: {
                 Authorization: `Bearer ${config.secretKey}`,
                 'Content-Type': 'application/x-www-form-urlencoded',
+                // ONE intent per order + amount: a repeated create
+                // for the same order (double submit, element
+                // remount, a second pay attempt) replays THIS
+                // intent instead of minting a fresh one, so the id
+                // the caller stores can never drift away from the
+                // intent the shopper's element is confirming. A
+                // genuinely different amount keys a new intent.
+                'Idempotency-Key': `pi-create-${orderId}-${toMinorUnits(order.total, currency)}-${String(currency || 'USD').toLowerCase()}`,
             },
             body: params.toString(),
             signal: controller.signal,
@@ -283,6 +291,69 @@ const retrieveCheckoutSession = async ({ config, sessionId, orderNumber }) => {
         paymentStatus: payload.payment_status || '',
         paymentIntentId: typeof payload.payment_intent === 'string' ? payload.payment_intent : '',
     };
+};
+
+/**
+ * Finds EVERY PaymentIntent Stripe holds for one order, keyed on
+ * the metadata the creators write (metadata.orderId) — never on
+ * the order's stored paymentId. This is the recovery half of
+ * direct verification: an order's stored paymentId is only "the
+ * last intent created for it", and a shopper can end up paying a
+ * DIFFERENT intent for the same order (an earlier mount of the
+ * Payment Element, a create that landed after theirs) — seen live
+ * 2026-12-01: ORD-261201-8783's stored intent sat incomplete
+ * while a second intent carrying this order's metadata had
+ * succeeded, and verify-by-stored-id refused a payment Stripe
+ * had actually taken. The Search API answers by metadata; where
+ * search is unavailable the recent-intent list is filtered by
+ * the same metadata client-side. Returns intent facts in the
+ * retrievePaymentIntent shape; the CALLER applies the settle
+ * rules (succeeded + metadata + exact amount) to each. Throws a
+ * plain Error only when Stripe cannot be read either way.
+ */
+const findPaymentIntentsForOrder = async ({ config, order }) => {
+    const orderId = String(order._id);
+    const orderNumber = String(order.orderNumber);
+    const shape = (payload) => ({
+        id: payload.id,
+        status: payload.status || '',
+        amount: payload.amount,
+        currency: payload.currency || '',
+        metadata: payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {},
+    });
+    const getJson = async (path) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch(`${config.baseUrl}${path}`, {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${config.secretKey}` },
+                signal: controller.signal,
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload) return null;
+            return payload;
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const query = new URLSearchParams();
+    query.set('query', `metadata['orderId']:'${orderId}'`);
+    query.set('limit', '10');
+    const searched = await getJson(`/search/payment_intents?${query.toString()}`);
+    if (searched && Array.isArray(searched.data)) {
+        return searched.data.filter((intent) => intent?.id).map(shape);
+    }
+    const listed = await getJson('/payment_intents?limit=100');
+    if (listed && Array.isArray(listed.data)) {
+        return listed.data
+            .filter((intent) => intent?.id && String(intent.metadata?.orderId || '') === orderId)
+            .map(shape);
+    }
+    console.error(`Stripe payment intent search failed for order ${orderNumber}: search and list both unreadable`);
+    throw new Error('Stripe payment could not be verified.');
 };
 
 /** An order total in MAJOR units from a Stripe minor-unit amount. */
@@ -406,6 +477,7 @@ module.exports = {
     createCheckoutSession,
     createPaymentIntent,
     retrievePaymentIntent,
+    findPaymentIntentsForOrder,
     retrieveCheckoutSession,
     createRefund,
 };

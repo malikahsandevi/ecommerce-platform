@@ -10,7 +10,7 @@ const { resolveCoupon, couponExpired } = require('../utils/coupon');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
-const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
+const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, findPaymentIntentsForOrder, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
 const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
 const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
@@ -830,9 +830,16 @@ const createStripePaymentIntent = async (req, res) => {
 //          'pending' forever (live proof 2026-12-01:
 //          ORD-261201-8783 — Stripe showed the payment succeeded
 //          while the store still showed pending, because paid-
-//          marking rested on the webhook alone). Idempotent: an
-//          already-paid order is acknowledged with no change, and
-//          whichever of webhook/verify lands second is a no-op.
+//          marking rested on the webhook alone). Verification
+//          judges the stored intent first, then EVERY intent
+//          Stripe holds under this order's metadata — the stored
+//          id is only the last intent created, and a shopper can
+//          pay a different one for the same order (second live
+//          proof 2026-12-01: ORD-261201-8783's stored intent was
+//          incomplete while its paid intent sat beside it).
+//          Idempotent: an already-paid order is acknowledged
+//          with no change, and whichever of webhook/verify lands
+//          second is a no-op.
 // @route   POST /api/storefront/orders/:id/stripe-verify
 // @access  Public
 const verifyStripePayment = async (req, res) => {
@@ -866,11 +873,42 @@ const verifyStripePayment = async (req, res) => {
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
         const currency = settings?.general?.currency || 'USD';
 
-        // Embedded orders store the PaymentIntent id; hosted
-        // (pay-later) orders store the Checkout Session id — the
-        // session is resolved to its intent first, and it must
-        // itself say 'paid' before the intent is even read.
-        let paymentIntentId = paymentRef;
+        // ONE settle rule for every candidate intent, however it
+        // is found: Stripe must report it 'succeeded', the
+        // metadata it was created with must name THIS order, and
+        // its amount + currency must equal the order total
+        // exactly. Anything less proves nothing about this order.
+        const judge = (intent) => {
+            if (!intent) return 'incomplete';
+            if (String(intent.metadata?.orderId || '') !== String(order._id)) return 'foreign';
+            if (intent.status !== 'succeeded') return 'incomplete';
+            if (Number(intent.amount) !== toMinorUnits(order.total, currency)
+                || String(intent.currency || '').toLowerCase() !== String(currency).toLowerCase()) return 'amount';
+            return 'settled';
+        };
+        const settle = async (intent) => {
+            // The settled intent becomes the stored paymentId, so
+            // refunds and the webhook matcher work against the
+            // intent that actually took the money — which is not
+            // always the one stored before verification ran.
+            order.paymentId = intent.id;
+            order.paymentStatus = 'paid';
+            order.paymentDate = new Date();
+            await order.save();
+            await logActivity(
+                'STATUS_CHANGE',
+                `Order ${order.orderNumber}: Payment marked Paid automatically — Stripe payment confirmed`,
+                { orderId: order._id, customerId: order.user || undefined },
+            );
+            return res.json({ paid: true });
+        };
+
+        // Candidate 1: the stored reference. Embedded orders store
+        // the PaymentIntent id; hosted (pay-later) orders store
+        // the Checkout Session id, resolved to its intent first —
+        // the intent itself is then judged, never the session's
+        // word alone.
+        let storedIntentId = paymentRef;
         if (paymentRef.startsWith('cs_')) {
             let session;
             try {
@@ -878,46 +916,57 @@ const verifyStripePayment = async (req, res) => {
             } catch {
                 return res.status(502).json({ message: 'Your payment could not be confirmed yet — your order is placed; its status will update as soon as the payment is confirmed.' });
             }
-            if (session.paymentStatus !== 'paid' || !session.paymentIntentId) {
-                return res.status(400).json({ message: 'Stripe has not completed this payment yet.' });
+            storedIntentId = session.paymentIntentId || '';
+        }
+        const verdicts = [];
+        const checked = new Set();
+        if (storedIntentId) {
+            let storedIntent;
+            try {
+                storedIntent = await retrievePaymentIntent({ config: stripe, paymentIntentId: storedIntentId, orderNumber: order.orderNumber });
+            } catch {
+                // Stripe could not be reached / refused the read:
+                // the util logged the real reason; the order stays
+                // unpaid and the webhook remains a second chance.
+                return res.status(502).json({ message: 'Your payment could not be confirmed yet — your order is placed; its status will update as soon as the payment is confirmed.' });
             }
-            paymentIntentId = session.paymentIntentId;
+            checked.add(storedIntent.id);
+            const verdict = judge(storedIntent);
+            if (verdict === 'settled') return settle(storedIntent);
+            verdicts.push(verdict);
         }
 
-        let intent;
+        // Candidate 2..n: EVERY intent Stripe holds under this
+        // order's metadata. The stored id is only "the last
+        // intent created" — a shopper can pay a different one
+        // (an earlier Payment Element mount, a create that landed
+        // after theirs), and that paid intent is this order's
+        // payment in every way that matters: its metadata names
+        // this order and its amount is this order's total. Live
+        // proof 2026-12-01: ORD-261201-8783's stored intent sat
+        // incomplete while a second intent for the same order
+        // had succeeded — stored-id-only verification refused a
+        // payment Stripe had actually taken.
+        let found;
         try {
-            intent = await retrievePaymentIntent({ config: stripe, paymentIntentId, orderNumber: order.orderNumber });
+            found = await findPaymentIntentsForOrder({ config: stripe, order });
         } catch {
-            // Stripe could not be reached / refused the read: the
-            // util logged the real reason; the order stays unpaid
-            // and the webhook remains a second chance to settle it.
             return res.status(502).json({ message: 'Your payment could not be confirmed yet — your order is placed; its status will update as soon as the payment is confirmed.' });
         }
-        // The intent must be THIS order's intent: the id already
-        // matched the stored paymentId by construction, and the
-        // metadata the intent was created with must name this
-        // order too — a succeeded intent for another order or
-        // another amount proves nothing about this one.
-        const metadataOrderId = String(intent.metadata?.orderId || '');
-        if (metadataOrderId && metadataOrderId !== String(order._id)) {
+        for (const candidate of found) {
+            if (checked.has(candidate.id)) continue;
+            checked.add(candidate.id);
+            const verdict = judge(candidate);
+            if (verdict === 'settled') return settle(candidate);
+            verdicts.push(verdict);
+        }
+        if (verdicts.includes('foreign')) {
             return res.status(400).json({ message: 'This payment does not belong to this order.' });
         }
-        if (intent.status !== 'succeeded') {
-            return res.status(400).json({ message: 'Stripe has not completed this payment yet.' });
-        }
-        if (Number(intent.amount) !== toMinorUnits(order.total, currency)
-            || String(intent.currency || '').toLowerCase() !== String(currency).toLowerCase()) {
+        if (verdicts.includes('amount')) {
             return res.status(400).json({ message: 'The paid amount does not match this order.' });
         }
-        order.paymentStatus = 'paid';
-        order.paymentDate = new Date();
-        await order.save();
-        await logActivity(
-            'STATUS_CHANGE',
-            `Order ${order.orderNumber}: Payment marked Paid automatically — Stripe payment confirmed`,
-            { orderId: order._id, customerId: order.user || undefined },
-        );
-        return res.json({ paid: true });
+        return res.status(400).json({ message: 'Stripe has not completed this payment yet.' });
     } catch (error) {
         return sendError(res, error, 500);
     }
