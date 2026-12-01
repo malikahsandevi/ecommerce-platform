@@ -10,7 +10,7 @@ const { resolveCoupon, couponExpired } = require('../utils/coupon');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
-const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent } = require('../utils/stripePay');
+const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, toMinorUnits } = require('../utils/stripePay');
 const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
 const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
@@ -762,8 +762,10 @@ const createStripeSession = async (req, res) => {
 //          (Ahsan, 2026-11-26: "details wha hi leni chahiyee").
 //          The guards mirror the hosted-session endpoint beside
 //          it; amount, currency and identity come ONLY from the
-//          stored order. Payment itself stays webhook-truth: this
-//          endpoint opens the intent, the webhook settles it.
+//          stored order. This endpoint only OPENS the intent;
+//          settling is Stripe-truth either way it arrives — the
+//          webhook, or the direct verification beside it
+//          (verifyStripePayment) when the shopper lands back.
 // @route   POST /api/storefront/orders/:id/stripe-intent
 // @access  Public
 const createStripePaymentIntent = async (req, res) => {
@@ -810,6 +812,94 @@ const createStripePaymentIntent = async (req, res) => {
         order.paymentId = intent.id;
         await order.save();
         return res.json({ clientSecret: intent.clientSecret, paymentIntentId: intent.id });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+// @desc    Settle a Stripe payment by DIRECT verification. The
+//          browser only says "Stripe took the card"; the backend
+//          re-reads the order's PaymentIntent from Stripe with the
+//          shop's own secret key and marks the order paid ONLY
+//          when Stripe itself reports the intent 'succeeded' for
+//          exactly this order and exactly this amount. This path
+//          exists beside the webhook, not instead of it: the
+//          webhook stays the asynchronous truth, but a shop whose
+//          webhook endpoint is missing/unsubscribed/mis-secreted
+//          in the Stripe dashboard must not leave a paid order
+//          'pending' forever (live proof 2026-12-01:
+//          ORD-261201-8783 — Stripe showed the payment succeeded
+//          while the store still showed pending, because paid-
+//          marking rested on the webhook alone). Idempotent: an
+//          already-paid order is acknowledged with no change, and
+//          whichever of webhook/verify lands second is a no-op.
+// @route   POST /api/storefront/orders/:id/stripe-verify
+// @access  Public
+const verifyStripePayment = async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!/^[a-f0-9]{24}$/i.test(String(id || ''))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
+        const order = await Order.findOne({ _id: id, ...NOT_DELETED });
+        if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (order.paymentStatus === 'paid') {
+            return res.json({ paid: true, alreadyPaid: true });
+        }
+        if (order.status === 'cancelled') {
+            return res.status(400).json({ message: 'This order was cancelled.' });
+        }
+        if (order.status === 'refunded') {
+            return res.status(400).json({ message: 'This order was refunded.' });
+        }
+        if (!isStripePaymentMethod(order.paymentMethod)) {
+            return res.status(400).json({ message: 'This order was not placed with online card payment.' });
+        }
+        const paymentIntentId = String(order.paymentId || '').trim();
+        if (!paymentIntentId.startsWith('pi_')) {
+            return res.status(400).json({ message: 'This order has no card payment to verify yet.' });
+        }
+        const stripe = await resolveStripeCheckout();
+        if (!stripe) {
+            return res.status(503).json({ message: 'Online card payment is not available right now.' });
+        }
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
+        const currency = settings?.general?.currency || 'USD';
+
+        let intent;
+        try {
+            intent = await retrievePaymentIntent({ config: stripe, paymentIntentId, orderNumber: order.orderNumber });
+        } catch {
+            // Stripe could not be reached / refused the read: the
+            // util logged the real reason; the order stays unpaid
+            // and the webhook remains a second chance to settle it.
+            return res.status(502).json({ message: 'Your payment could not be confirmed yet — your order is placed; its status will update as soon as the payment is confirmed.' });
+        }
+        // The intent must be THIS order's intent: the id already
+        // matched the stored paymentId by construction, and the
+        // metadata the intent was created with must name this
+        // order too — a succeeded intent for another order or
+        // another amount proves nothing about this one.
+        const metadataOrderId = String(intent.metadata?.orderId || '');
+        if (metadataOrderId && metadataOrderId !== String(order._id)) {
+            return res.status(400).json({ message: 'This payment does not belong to this order.' });
+        }
+        if (intent.status !== 'succeeded') {
+            return res.status(400).json({ message: 'Stripe has not completed this payment yet.' });
+        }
+        if (Number(intent.amount) !== toMinorUnits(order.total, currency)
+            || String(intent.currency || '').toLowerCase() !== String(currency).toLowerCase()) {
+            return res.status(400).json({ message: 'The paid amount does not match this order.' });
+        }
+        order.paymentStatus = 'paid';
+        order.paymentDate = new Date();
+        await order.save();
+        await logActivity(
+            'STATUS_CHANGE',
+            `Order ${order.orderNumber}: Payment marked Paid automatically — Stripe payment confirmed`,
+            { orderId: order._id, customerId: order.user || undefined },
+        );
+        return res.json({ paid: true });
     } catch (error) {
         return sendError(res, error, 500);
     }
@@ -1700,6 +1790,7 @@ module.exports = {
     placeOrder,
     createStripeSession,
     createStripePaymentIntent,
+    verifyStripePayment,
     createPaypalSession,
     capturePaypalPayment,
     trackOrder,

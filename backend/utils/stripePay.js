@@ -198,6 +198,54 @@ const createPaymentIntent = async ({ config, order, currency }) => {
     return { id: payload.id, clientSecret: payload.client_secret };
 };
 
+/**
+ * Re-reads one PaymentIntent from Stripe (the direct-verification
+ * half of the embedded flow). Returns the intent's own facts —
+ * { id, status, amount, currency, metadata } — and nothing else;
+ * the CALLER decides what they prove. This exists because the
+ * embedded checkout's paid-marking cannot rest on the webhook
+ * alone: if the shop's webhook endpoint is missing, unsubscribed
+ * or mis-secreted in the Stripe dashboard, a payment Stripe has
+ * already taken would sit 'pending' in the store forever (seen
+ * live 2026-12-01: ORD-261201-8783 paid at Stripe, pending in the
+ * store). The verify endpoint re-reads the intent with the shop's
+ * own secret key — Stripe's API is the truth, never the browser.
+ * Throws a plain Error on any failure, same discipline as the
+ * creators above; the real Stripe reason is logged, never sent on.
+ */
+const retrievePaymentIntent = async ({ config, paymentIntentId, orderNumber }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}/payment_intents/${encodeURIComponent(paymentIntentId)}`, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${config.secretKey}` },
+            signal: controller.signal,
+        });
+    } catch (error) {
+        console.error(`Stripe payment intent retrieve failed for order ${orderNumber}:`, error?.message || error);
+        throw new Error('Stripe payment could not be verified.');
+    } finally {
+        clearTimeout(timer);
+    }
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.id) {
+        console.error(
+            `Stripe refused a payment intent retrieve for order ${orderNumber}:`,
+            payload?.error?.message || `HTTP ${response.status}`,
+        );
+        throw new Error('Stripe payment could not be verified.');
+    }
+    return {
+        id: payload.id,
+        status: payload.status || '',
+        amount: payload.amount,
+        currency: payload.currency || '',
+        metadata: payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : {},
+    };
+};
+
 /** An order total in MAJOR units from a Stripe minor-unit amount. */
 const fromMinorUnits = (amount, currency) =>
     ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toUpperCase())
@@ -318,5 +366,6 @@ module.exports = {
     fromMinorUnits,
     createCheckoutSession,
     createPaymentIntent,
+    retrievePaymentIntent,
     createRefund,
 };

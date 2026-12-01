@@ -14,6 +14,7 @@ const {
     placeOrder,
     createStripeSession,
     createStripePaymentIntent,
+    verifyStripePayment,
     createPaypalSession,
     capturePaypalPayment,
     trackOrder,
@@ -88,6 +89,10 @@ router.post('/orders/:id/stripe-session', createStripeSession);
 // Embedded card payment at checkout (the session route above now
 // serves the pay-later Pay actions on the account/track pages).
 router.post('/orders/:id/stripe-intent', createStripePaymentIntent);
+// Direct verification on the shopper's return/landing: the backend
+// re-reads the PaymentIntent from Stripe and settles the order
+// itself, so a paid order never waits on webhook delivery alone.
+router.post('/orders/:id/stripe-verify', verifyStripePayment);
 // PayPal: hosted approval session + verified capture on return
 // (the backend re-reads the PayPal order and captures it; the
 // browser's word alone never marks an order paid).
