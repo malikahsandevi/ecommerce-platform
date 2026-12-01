@@ -246,6 +246,45 @@ const retrievePaymentIntent = async ({ config, paymentIntentId, orderNumber }) =
     };
 };
 
+/**
+ * Re-reads one Checkout Session from Stripe (the pay-later half
+ * of direct verification: a hosted-flow order stores the SESSION
+ * id as its paymentId, so verification first resolves the session
+ * to its PaymentIntent, then applies the same intent checks).
+ * Returns { id, paymentStatus, paymentIntentId }. Throws a plain
+ * Error on any failure, same discipline as retrievePaymentIntent.
+ */
+const retrieveCheckoutSession = async ({ config, sessionId, orderNumber }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${config.secretKey}` },
+            signal: controller.signal,
+        });
+    } catch (error) {
+        console.error(`Stripe checkout session retrieve failed for order ${orderNumber}:`, error?.message || error);
+        throw new Error('Stripe payment could not be verified.');
+    } finally {
+        clearTimeout(timer);
+    }
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.id) {
+        console.error(
+            `Stripe refused a checkout session retrieve for order ${orderNumber}:`,
+            payload?.error?.message || `HTTP ${response.status}`,
+        );
+        throw new Error('Stripe payment could not be verified.');
+    }
+    return {
+        id: payload.id,
+        paymentStatus: payload.payment_status || '',
+        paymentIntentId: typeof payload.payment_intent === 'string' ? payload.payment_intent : '',
+    };
+};
+
 /** An order total in MAJOR units from a Stripe minor-unit amount. */
 const fromMinorUnits = (amount, currency) =>
     ZERO_DECIMAL_CURRENCIES.has(String(currency || '').toUpperCase())
@@ -367,5 +406,6 @@ module.exports = {
     createCheckoutSession,
     createPaymentIntent,
     retrievePaymentIntent,
+    retrieveCheckoutSession,
     createRefund,
 };

@@ -10,7 +10,7 @@ const { resolveCoupon, couponExpired } = require('../utils/coupon');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
-const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, toMinorUnits } = require('../utils/stripePay');
+const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
 const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
 const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
@@ -855,8 +855,8 @@ const verifyStripePayment = async (req, res) => {
         if (!isStripePaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with online card payment.' });
         }
-        const paymentIntentId = String(order.paymentId || '').trim();
-        if (!paymentIntentId.startsWith('pi_')) {
+        const paymentRef = String(order.paymentId || '').trim();
+        if (!paymentRef.startsWith('pi_') && !paymentRef.startsWith('cs_')) {
             return res.status(400).json({ message: 'This order has no card payment to verify yet.' });
         }
         const stripe = await resolveStripeCheckout();
@@ -865,6 +865,24 @@ const verifyStripePayment = async (req, res) => {
         }
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
         const currency = settings?.general?.currency || 'USD';
+
+        // Embedded orders store the PaymentIntent id; hosted
+        // (pay-later) orders store the Checkout Session id — the
+        // session is resolved to its intent first, and it must
+        // itself say 'paid' before the intent is even read.
+        let paymentIntentId = paymentRef;
+        if (paymentRef.startsWith('cs_')) {
+            let session;
+            try {
+                session = await retrieveCheckoutSession({ config: stripe, sessionId: paymentRef, orderNumber: order.orderNumber });
+            } catch {
+                return res.status(502).json({ message: 'Your payment could not be confirmed yet — your order is placed; its status will update as soon as the payment is confirmed.' });
+            }
+            if (session.paymentStatus !== 'paid' || !session.paymentIntentId) {
+                return res.status(400).json({ message: 'Stripe has not completed this payment yet.' });
+            }
+            paymentIntentId = session.paymentIntentId;
+        }
 
         let intent;
         try {
