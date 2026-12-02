@@ -74,6 +74,8 @@ export interface Order {
     courierId?: string;
     courierName?: string;
     trackingNumber?: string;
+    /** 'auto' = issued by the courier's API at booking, 'manual' = typed by staff. */
+    trackingSource?: string;
     shippedAt?: string | null;
     deliveredAt?: string | null;
     trackingUrl?: string;

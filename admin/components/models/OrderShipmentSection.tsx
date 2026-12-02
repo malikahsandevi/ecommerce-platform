@@ -160,6 +160,12 @@ export const OrderShipmentSection: React.FC<{
             onChange={(event) => setTrackingNumber(event.target.value)}
             className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs text-[var(--text)] outline-none transition-colors focus:border-[var(--primary)]"
           />
+          {current.shipment?.trackingNumber && current.shipment?.trackingSource === "auto" && (
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">{t("Booked automatically")}</p>
+          )}
+          {current.shipment?.trackingNumber && current.shipment?.trackingSource === "manual" && (
+            <p className="mt-1 text-[11px] text-[var(--text-muted)]">{t("Entered manually")}</p>
+          )}
         </div>
         {trackingUrl && (
           <a

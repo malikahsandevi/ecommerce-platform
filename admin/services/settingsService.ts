@@ -28,6 +28,13 @@ export interface CourierProfile {
   apiKey?: string;
   apiUsername?: string;
   apiPassword?: string;
+  /** Book shipments through the API on order confirm (default on). */
+  autoBooking?: boolean;
+  /** Pickup details sent with every booking. */
+  pickupName?: string;
+  pickupPhone?: string;
+  pickupAddress?: string;
+  pickupCity?: string;
   isActive?: boolean;
   isBuiltIn?: boolean;
 }

@@ -680,6 +680,11 @@ const normalizeShippingSection = (value, currentValue) => {
                 apiKey: keepMaskedValue(item?.apiKey, existing.apiKey),
                 apiUsername: keepMaskedValue(item?.apiUsername, existing.apiUsername),
                 apiPassword: keepMaskedValue(item?.apiPassword, existing.apiPassword),
+                autoBooking: item?.autoBooking !== false,
+                pickupName: String(item?.pickupName || '').trim(),
+                pickupPhone: String(item?.pickupPhone || '').trim(),
+                pickupAddress: String(item?.pickupAddress || '').trim(),
+                pickupCity: String(item?.pickupCity || '').trim(),
                 isActive: item?.isActive !== false,
                 isBuiltIn: Boolean(item?.isBuiltIn ?? existing.isBuiltIn),
             };

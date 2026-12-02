@@ -27,9 +27,10 @@ import type {
  *   2. Delivery Options & Areas — how orders reach customers, and the
  *      areas with their own charge
  *   3. Couriers & Automation  — the courier profiles (tracking link
- *      templates + optional live-tracking API credentials, masked
- *      like every credential in Settings), the one default courier,
- *      and the automation toggles.
+ *      templates + optional API credentials for live tracking and
+ *      auto-booking, masked like every credential in Settings, plus
+ *      each courier's pickup details and auto-booking toggle), the
+ *      one default courier, and the automation toggles.
  * The order flow prices and assigns through the SAME data on the
  * server (the shared shipping calculator), so what is set here is
  * exactly what orders do.
@@ -69,6 +70,11 @@ interface CourierRow {
   apiKey: string;
   apiUsername: string;
   apiPassword: string;
+  autoBooking: boolean;
+  pickupName: string;
+  pickupPhone: string;
+  pickupAddress: string;
+  pickupCity: string;
   isActive: boolean;
   isBuiltIn: boolean;
 }
@@ -122,6 +128,11 @@ const fromData = (data?: ShippingSettings): CentreState => ({
     apiKey: courier.apiKey || "",
     apiUsername: courier.apiUsername || "",
     apiPassword: courier.apiPassword || "",
+    autoBooking: courier.autoBooking !== false,
+    pickupName: courier.pickupName || "",
+    pickupPhone: courier.pickupPhone || "",
+    pickupAddress: courier.pickupAddress || "",
+    pickupCity: courier.pickupCity || "",
     isActive: courier.isActive !== false,
     isBuiltIn: Boolean(courier.isBuiltIn),
   })),
@@ -185,6 +196,11 @@ const toPayload = (state: CentreState): ShippingSettings => ({
       apiKey: row.apiKey,
       apiUsername: row.apiUsername,
       apiPassword: row.apiPassword,
+      autoBooking: row.autoBooking,
+      pickupName: row.pickupName.trim(),
+      pickupPhone: row.pickupPhone.trim(),
+      pickupAddress: row.pickupAddress.trim(),
+      pickupCity: row.pickupCity.trim(),
       isActive: row.isActive,
       isBuiltIn: row.isBuiltIn,
     }),
@@ -608,12 +624,44 @@ export default function ShippingCentrePanel({
                   onChange={(event) => updateRow("couriers", row.id, { apiPassword: event.target.value })}
                   placeholder="Paste the API password — hidden after saving"
                 />
+                <SettingsInput
+                  label="Pickup Name"
+                  value={row.pickupName}
+                  onChange={(event) => updateRow("couriers", row.id, { pickupName: event.target.value })}
+                  placeholder="Who the courier collects from"
+                />
+                <SettingsInput
+                  label="Pickup Phone"
+                  value={row.pickupPhone}
+                  onChange={(event) => updateRow("couriers", row.id, { pickupPhone: event.target.value })}
+                />
+                <div className="sm:col-span-2">
+                  <SettingsInput
+                    label="Pickup Address"
+                    value={row.pickupAddress}
+                    onChange={(event) => updateRow("couriers", row.id, { pickupAddress: event.target.value })}
+                    placeholder="Where the courier collects this store's parcels"
+                  />
+                </div>
+                <SettingsInput
+                  label="Pickup City"
+                  value={row.pickupCity}
+                  onChange={(event) => updateRow("couriers", row.id, { pickupCity: event.target.value })}
+                />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-4">
                 <ActiveToggle
                   enabled={row.isActive}
                   onChange={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
                 />
+                <span className="inline-flex items-center gap-2">
+                  <span className="text-xs font-medium text-[var(--text-soft)]">{t("Auto-book on confirm")}</span>
+                  <SettingsToggle
+                    label="Auto-book on confirm"
+                    enabled={row.autoBooking}
+                    onChange={(enabled) => updateRow("couriers", row.id, { autoBooking: enabled })}
+                  />
+                </span>
                 <DefaultButton
                   isDefault={state.defaultCourierId === row.id}
                   onSet={() => patch({ defaultCourierId: row.id })}
@@ -622,6 +670,11 @@ export default function ShippingCentrePanel({
                   <span className="text-[11px] font-medium text-[var(--text-muted)]">{t("Built-in")}</span>
                 )}
               </div>
+              {row.autoBooking && (
+                <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                  {t("When an order with this courier is confirmed, the shipment is booked through its API automatically and the tracking number is saved to the order. Needs the API credentials above.")}
+                </p>
+              )}
             </RowShell>
           ))}
         </div>
@@ -642,6 +695,11 @@ export default function ShippingCentrePanel({
                     apiKey: "",
                     apiUsername: "",
                     apiPassword: "",
+                    autoBooking: true,
+                    pickupName: "",
+                    pickupPhone: "",
+                    pickupAddress: "",
+                    pickupCity: "",
                     isActive: true,
                     isBuiltIn: false,
                   },

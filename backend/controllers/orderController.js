@@ -15,7 +15,8 @@ const {
     isCodPayment,
     computeShippingCharge,
 } = require('../utils/shipping');
-const { getTrackingStatus } = require('../utils/courierSync');
+const { getTrackingStatus, hasApiCredentials } = require('../utils/courierSync');
+const { bookShipment } = require('../utils/courierBooking');
 const { sendError } = require('../utils/apiError');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
@@ -230,6 +231,115 @@ const presentOrders = async (orders) => {
 };
 
 const presentOrder = async (order) => (await presentOrders([order]))[0];
+
+/**
+ * Auto-booking on confirm (Settings → Shipping → the courier's
+ * profile): when a confirmed order's assigned courier allows it, the
+ * shipment is booked through the courier's API and the returned
+ * tracking number is saved to the order — no portal trip, no typing.
+ *
+ * Fail-soft by design, layered AFTER the confirm has landed:
+ *   - an order that already carries a number is never booked again
+ *     (re-confirms and retries are no-ops);
+ *   - the courier's auto-booking toggle OFF → returns silently,
+ *     the manual flow exactly as it was before the feature;
+ *   - no API credentials → an honest activity note that booking was
+ *     skipped and the number can be entered manually;
+ *   - a booking failure → an activity note with the courier's
+ *     reason; the order itself is never blocked or rolled back.
+ * The number is stored with an atomic claim that only lands while
+ * the order still has none, so a staff member typing a number in
+ * the same moment wins and a retry can never store a second one.
+ */
+const maybeAutoBook = async (order, config) => {
+    try {
+        if (String(order.trackingNumber || '').trim()) return;
+        const courier = findCourier(config, order);
+        if (!courier) return;
+        if (courier.autoBooking === false) return;
+        const extra = { orderId: order._id, customerId: order.user || undefined };
+        if (!hasApiCredentials(courier)) {
+            await logActivity(
+                'STATUS_CHANGE',
+                `Order ${order.orderNumber}: Auto-booking skipped — ${courier.name} has no API credentials; the tracking number can be entered manually`,
+                extra
+            );
+            return;
+        }
+        const userDoc = order.user
+            ? await User.findById(order.user).select('firstName lastName email phone').lean()
+            : null;
+        // Pieces + weight from the order lines (product weights are
+        // the catalogue's per-unit kilograms; a product without a
+        // weight contributes 0 — the courier still gets the pieces).
+        let pieces = 0;
+        let weight = 0;
+        const productIds = [
+            ...new Set((order.items || []).map((item) => item.product).filter(Boolean).map(String)),
+        ];
+        const products = productIds.length
+            ? await Product.find({ _id: { $in: productIds } }).select('weight').lean()
+            : [];
+        const weightById = new Map(products.map((product) => [String(product._id), Number(product.weight) || 0]));
+        const items = (order.items || []).map((item) => {
+            const quantity = Number(item.quantity) || 0;
+            pieces += quantity;
+            weight += (weightById.get(String(item.product)) || 0) * quantity;
+            return { name: item.name || '', quantity, price: Number(item.price) || 0 };
+        });
+        const address = order.shippingAddress || {};
+        const result = await bookShipment(courier, {
+            orderNumber: order.orderNumber,
+            consignee: {
+                name: customerLabel(userDoc),
+                phone: userDoc?.phone || '',
+                email: userDoc?.email || '',
+                address: [address.street, address.state, address.zipCode].filter(Boolean).join(', '),
+                city: address.city || '',
+                state: address.state || '',
+                zipCode: address.zipCode || '',
+                country: address.country || '',
+            },
+            pickup: {
+                name: courier.pickupName || '',
+                phone: courier.pickupPhone || '',
+                address: courier.pickupAddress || '',
+                city: courier.pickupCity || '',
+            },
+            codAmount: isCodPayment(order.paymentMethod) ? Number(order.total) || 0 : 0,
+            amount: Number(order.total) || 0,
+            paymentMethod: order.paymentMethod || '',
+            pieces,
+            weight: Math.round(weight * 1000) / 1000,
+            items,
+        });
+        if (!result.ok) {
+            await logActivity(
+                'STATUS_CHANGE',
+                `Order ${order.orderNumber}: Auto-booking with ${courier.name} failed — ${result.message} The tracking number can be entered manually`,
+                extra
+            );
+            return;
+        }
+        const claimed = await Order.findOneAndUpdate(
+            { _id: order._id, ...NOT_DELETED, trackingNumber: { $in: [null, ''] } },
+            { $set: { trackingNumber: result.trackingNumber, trackingSource: 'auto' } },
+            { new: true }
+        );
+        if (claimed) {
+            order.trackingNumber = result.trackingNumber;
+            order.trackingSource = 'auto';
+            await logActivity(
+                'STATUS_CHANGE',
+                `Order ${order.orderNumber}: Booked with ${courier.name} automatically — tracking number ${result.trackingNumber}`,
+                extra
+            );
+        }
+    } catch {
+        // Booking is an automation layered on confirm — it must
+        // never fail the order itself.
+    }
+};
 
 // @desc    Get all orders
 // @route   GET /api/orders
@@ -736,6 +846,14 @@ const createOrder = async (req, res) => {
             }
         }
 
+        // An order created straight into the confirmed state books
+        // with its courier too — the same auto-booking rule the
+        // confirm transition runs in updateOrder (a no-op when no
+        // courier rides with the order or booking is off/failed).
+        if (bornStatus === 'processing') {
+            await maybeAutoBook(order, shippingConfig);
+        }
+
         const userDoc = order.user
             ? await User.findById(order.user).select('firstName lastName email').lean()
             : null;
@@ -819,6 +937,18 @@ const updateOrder = async (req, res) => {
         const updates = {};
         for (const field of UPDATABLE_FIELDS) {
             if (req.body[field] !== undefined) updates[field] = req.body[field];
+        }
+
+        // A hand-typed tracking number records its source, so the
+        // shipment section can tell staff-entered numbers from
+        // courier-booked ones. Saving the SAME number back (the edit
+        // form's echo) changes nothing; clearing the number clears
+        // the marker with it.
+        if (
+            updates.trackingNumber !== undefined &&
+            updates.trackingNumber !== (order.trackingNumber || '')
+        ) {
+            updates.trackingSource = updates.trackingNumber ? 'manual' : '';
         }
 
         // Fulfilment timestamps follow the status, so the record shows
@@ -989,6 +1119,16 @@ const updateOrder = async (req, res) => {
                     `Order ${order.orderNumber}: Payment marked ${nextStatus === 'refunded' ? 'Refunded' : 'Paid'} automatically — follows the refund status`,
                     { orderId: order._id, customerId: order.user || undefined }
                 );
+            }
+
+            // Confirming the order also books its shipment with the
+            // assigned courier when that courier's profile allows it
+            // (auto-booking, utils/courierBooking) — fail-soft and
+            // AFTER the claim, so a booking problem can never touch
+            // the order itself. Runs before the status email so the
+            // presented order already carries the number.
+            if (previousStatus === 'pending' && nextStatus === 'processing') {
+                await maybeAutoBook(order, shippingConfig || (await getShippingConfig()));
             }
 
             // Status-update email to the customer (fail-soft, like the

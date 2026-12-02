@@ -160,6 +160,15 @@ const orderSchema = new mongoose.Schema({
   // orders list has always shown. The courier profile supplies the
   // tracking link template and the live-sync API configuration.
   courierId: { type: String, default: '' },
+  // How the tracking number arrived: 'auto' when the courier's API
+  // issued it at auto-booking time (utils/courierBooking), 'manual'
+  // when staff typed it in. '' when the order has no number yet (and
+  // on orders that predate the field).
+  trackingSource: {
+    type: String,
+    enum: ['', 'auto', 'manual'],
+    default: ''
+  },
   shippedAt: { type: Date },
   deliveredAt: { type: Date },
   // When the post-delivery review-request email was claimed/sent.

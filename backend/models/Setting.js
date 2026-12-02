@@ -110,6 +110,19 @@ const courierProfileSchema = new mongoose.Schema(
     apiKey: { type: String, default: "" },
     apiUsername: { type: String, default: "" },
     apiPassword: { type: String, default: "" },
+    // Auto-booking (utils/courierBooking): when an order riding with
+    // this courier is confirmed, the shipment is booked through the
+    // courier's API and the returned tracking number is saved to the
+    // order. Default ON — it only ever runs while API credentials are
+    // configured; OFF restores the manual flow (staff record the
+    // courier-issued number by hand, exactly as before).
+    autoBooking: { type: Boolean, default: true },
+    // Pickup details sent with every booking — where the courier
+    // collects this store's parcels from.
+    pickupName: { type: String, default: "", trim: true },
+    pickupPhone: { type: String, default: "", trim: true },
+    pickupAddress: { type: String, default: "", trim: true },
+    pickupCity: { type: String, default: "", trim: true },
     isActive: { type: Boolean, default: true },
     isBuiltIn: { type: Boolean, default: false },
   },
