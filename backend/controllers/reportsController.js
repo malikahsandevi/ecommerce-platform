@@ -36,6 +36,11 @@
 // codPaidOnDelivery) or by a staff member marking it paid. There is
 // no separate courier-remittance record in the data, so none is
 // invented.
+//
+// Row order (owner's rule for every date-ordered list): NEWEST
+// FIRST — breakdown buckets descend by period and the COD unpaid
+// list descends by delivery day. The export renders this same
+// object, so sheet and screen always agree on the order too.
 const ExcelJS = require('exceljs');
 const { Order, Setting } = require('../models');
 const Return = require('../models/Return');
@@ -202,7 +207,7 @@ const computeReports = async (from, to) => {
         bucketFor(dayInTimezone(when, storeTz)).refunds += Number(ret.refundAmount) || 0;
     }
     const breakdown = [...buckets.values()]
-        .sort((a, b) => (a.period < b.period ? -1 : 1))
+        .sort((a, b) => (a.period < b.period ? 1 : -1))
         .map((b) => ({
             ...b,
             grossSales: round2(b.grossSales),
@@ -224,7 +229,16 @@ const computeReports = async (from, to) => {
     const codCollected = sum(codPaid, (o) => o.total);
     const codUnpaidList = codUnpaid
         .slice()
-        .sort((a, b) => new Date(a.deliveredAt || a.updatedAt) - new Date(b.deliveredAt || b.updatedAt))
+        // Newest delivery first; a legacy order with no delivery
+        // stamp sorts last instead of jumping the queue.
+        .sort((a, b) => {
+            const ta = a.deliveredAt ? new Date(a.deliveredAt).getTime() : null;
+            const tb = b.deliveredAt ? new Date(b.deliveredAt).getTime() : null;
+            if (ta == null && tb == null) return new Date(b.updatedAt) - new Date(a.updatedAt);
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb - ta;
+        })
         .map((o) => ({
             id: String(o._id),
             orderNumber: o.orderNumber,
