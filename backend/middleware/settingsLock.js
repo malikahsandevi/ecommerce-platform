@@ -1,4 +1,5 @@
 const { User } = require('../models');
+const { throttleLock, recordThrottleFailure, clearThrottle, lockoutEntries, getClientIp } = require('../utils/authThrottle');
 const { sendError } = require('../utils/apiError');
 const {
     isValidSettingsUnlock,
@@ -66,7 +67,13 @@ const takeSavePassword = (req) => {
 
 const verifySavePassword = async (req, res) => {
     const password = takeSavePassword(req);
-    return passwordMatchesCaller(req, password);
+    const keys = [`settings-gate:${req.user?._id}`, `settings-gate-ip:${getClientIp(req)}`];
+    const lock = await throttleLock(keys);
+    if (lock.locked) { res.status(429).json({ message: lock.message }); return false; }
+    const ok = await passwordMatchesCaller(req, password);
+    if (!ok) await recordThrottleFailure(lockoutEntries(keys[0], keys[1]));
+    else await clearThrottle(keys);
+    return ok;
 };
 
 /** Save gate for writes that are ALWAYS Settings saves (the settings

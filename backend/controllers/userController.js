@@ -226,6 +226,12 @@ const updateUser = async (req, res) => {
         delete updateData.twoFactorEnabled;
         delete updateData.passwordResetTokenHash;
         delete updateData.passwordResetExpires;
+        delete updateData.twoFactorRecoveryCodes;
+        delete updateData.anonymised;
+        delete updateData.anonymisedAt;
+        delete updateData.welcomeCoupon;
+        delete updateData.welcomeCouponId;
+        delete updateData.isVerified;
 
         // Password change: the edit forms promise "leave blank to keep
         // the current password" — an absent or blank password therefore

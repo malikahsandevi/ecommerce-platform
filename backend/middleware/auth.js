@@ -16,7 +16,7 @@ const protect = async (req, res, next) => {
     try {
         // The signing secret is managed in Settings → Credentials (DB
         // store, environment fallback) — never read process.env here.
-        const decoded = jwt.verify(token, await getJwtSecret());
+        const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
         // Session tokens are minted WITHOUT a purpose claim. Every
         // purpose-scoped token (the 2FA login/enrolment temp tokens,
         // the Settings unlock proof) is a credential for its own step
@@ -38,6 +38,9 @@ const protect = async (req, res, next) => {
         }
         if (!user) {
             return res.status(401).json({ message: 'Not authorized — account no longer exists.' });
+        }
+        if (user.isActive === false) {
+            return res.status(401).json({ message: 'Not authorized — this account has been deactivated.' });
         }
         req.user = user;
         next();

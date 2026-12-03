@@ -53,6 +53,7 @@ const stripServerOwnedFields = (body) => {
     delete clean.deletedBy;
     delete clean.deletedUniques;
     delete clean.deletedLinks;
+    delete clean.usedCount;
     return clean;
 };
 

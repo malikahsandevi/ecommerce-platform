@@ -6,6 +6,7 @@ const Order = require('../models/Order');
 const Review = require('../models/Review');
 const User = require('../models/User');
 const { NOT_DELETED } = require('../utils/softDelete');
+const { roleHasPermission } = require('../utils/permissions');
 const { getStorageEntries, resolveUploadTargetDetailed } = require('../utils/credentials');
 
 const router = express.Router();
@@ -164,6 +165,7 @@ router.get('/', async (req, res) => {
 
         notifications.sort((a, b) => new Date(b.time) - new Date(a.time));
 
+        const canViewCustomers = await roleHasPermission(req.user.role, 'Customers', 'view').catch(() => false);
         const inbox = [];
         for (const r of pendingReviews) {
             inbox.push({
@@ -188,7 +190,7 @@ router.get('/', async (req, res) => {
                 time: u.createdAt,
                 path: '/customers',
                 recordId: String(u._id),
-                search: u.email || displayName(u),
+                search: canViewCustomers ? (u.email || displayName(u)) : displayName(u),
                 personName: displayName(u),
                 avatar: u.avatar || null,
             });

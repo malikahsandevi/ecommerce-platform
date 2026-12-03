@@ -2,6 +2,7 @@ const express = require('express');
 const Setting = require('../models/Setting');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { protect } = require('../middleware/auth');
+const { orderLimiter, paymentLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
 const {
     getStoreConfig,
@@ -80,24 +81,24 @@ router.get('/categories', getCatalogCategories);
 // createOrder). Order tracking and review submission are NOT
 // public — both are account-only and guarded below.
 router.get('/shipping-options', getShippingOptions);
-router.post('/quote', quoteCart);
-router.post('/orders', placeOrder);
+router.post('/quote', paymentLimiter, quoteCart);
+router.post('/orders', orderLimiter, placeOrder);
 // Online card payment: opens a Stripe Checkout session for a placed
 // order whose method is the Stripe entry (amount/identity server-side
 // only; the webhook in routes/payments.js settles it to Paid).
-router.post('/orders/:id/stripe-session', createStripeSession);
+router.post('/orders/:id/stripe-session', paymentLimiter, createStripeSession);
 // Embedded card payment at checkout (the session route above now
 // serves the pay-later Pay actions on the account/track pages).
-router.post('/orders/:id/stripe-intent', createStripePaymentIntent);
+router.post('/orders/:id/stripe-intent', paymentLimiter, createStripePaymentIntent);
 // Direct verification on the shopper's return/landing: the backend
 // re-reads the PaymentIntent from Stripe and settles the order
 // itself, so a paid order never waits on webhook delivery alone.
-router.post('/orders/:id/stripe-verify', verifyStripePayment);
+router.post('/orders/:id/stripe-verify', paymentLimiter, verifyStripePayment);
 // PayPal: hosted approval session + verified capture on return
 // (the backend re-reads the PayPal order and captures it; the
 // browser's word alone never marks an order paid).
-router.post('/orders/:id/paypal-session', createPaypalSession);
-router.post('/orders/:id/paypal-capture', capturePaypalPayment);
+router.post('/orders/:id/paypal-session', paymentLimiter, createPaypalSession);
+router.post('/orders/:id/paypal-capture', paymentLimiter, capturePaypalPayment);
 // Order tracking is account-only: the gate gives a guest the human
 // refusal, then the standard customer guard stack applies and the
 // controller checks the order actually belongs to the caller.

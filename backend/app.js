@@ -4,11 +4,22 @@ const cors = require('cors');
 const connectDB = require('./config/db');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Middleware
 // Content-Disposition is exposed so the admin panel can read the
 // export filename the server sets on .xlsx downloads.
-app.use(cors({ exposedHeaders: ['Content-Disposition'] }));
+const ALLOWED_ORIGINS = ['https://ecommerce-admin-teal.vercel.app', 'https://storefront-gilt-xi.vercel.app'];
+const isAllowedOrigin = (origin) => !origin || ALLOWED_ORIGINS.includes(origin) || /^https?:\/\/localhost(:\d+)?$/.test(origin) || /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
+app.use(cors({ exposedHeaders: ['Content-Disposition'], origin: (origin, cb) => cb(null, isAllowedOrigin(origin)) }));
+app.use((req, res, next) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    next();
+});
 // Stripe webhook: signature verification runs over the RAW request
 // body (any JSON round-trip would change the bytes and break it), so
 // this one path is parsed raw BEFORE the JSON parser below and the
@@ -79,6 +90,7 @@ app.use('/api/products', require('./routes/products'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/payments', require('./routes/payments'));
 app.use('/api/users', require('./routes/users'));
+app.use('/api/customers', require('./routes/customers'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/brands', require('./routes/brands'));
 app.use('/api/coupons', require('./routes/coupons'));

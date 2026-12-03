@@ -5,6 +5,7 @@ const { Media, User, Product, Brand, Category } = require('../models');
 const genericController = require('../controllers/genericController')(Media);
 const cloudinary = require('../config/cloudinary');
 const { protect } = require('../middleware/auth');
+const { mediaAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const {
     getCloudinaryCredentials,
@@ -39,6 +40,7 @@ const { sendError, translateErrorMessage } = require('../utils/apiError');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Media', 'view'), mediaAnalytics);
 router.post('/batch', protect, batchPermission('media'), makeBatchHandler('media'));
 
 
@@ -512,6 +514,9 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             return res.status(400).json({ message: `Unsupported file type: ${finalMime || 'unknown'}` });
         }
 
+        // F9: enforce the media cap against Cloudinary's REAL byte size.
+        const gate = await requireUploadTarget(res, Number(resource.bytes) || 0);
+        if (!gate) { try { await destroyAsset(publicId, resource.resource_type, entryCreds); } catch { /* best effort */ } return; }
         const fallbackName = publicId.split('/').pop() || 'file';
         const storedOriginalName = originalName || fallbackName;
         const media = await Media.create({

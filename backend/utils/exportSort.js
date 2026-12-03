@@ -69,7 +69,9 @@ const isMissing = (value) =>
     value === undefined || value === null || value === '';
 
 function sortExportRows(segment, rows, sortKey, sortDir) {
-    const spec = sortKey ? SORTS[segment]?.[sortKey] : undefined;
+    const seg = sortKey && Object.prototype.hasOwnProperty.call(SORTS, segment) ? SORTS[segment] : undefined;
+    const rawSpec = seg && Object.prototype.hasOwnProperty.call(seg, sortKey) ? seg[sortKey] : undefined;
+    const spec = rawSpec && typeof rawSpec.get === 'function' ? rawSpec : undefined;
     const get = spec ? spec.get : (r) => r.createdAt;
     const type = spec ? spec.type : 'date';
     const dir = spec ? (sortDir === 'asc' ? 'asc' : 'desc') : 'desc';

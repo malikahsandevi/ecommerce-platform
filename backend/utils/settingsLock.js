@@ -38,7 +38,7 @@ const issueSettingsUnlock = async (userId) => jwt.sign(
 const isValidSettingsUnlock = async (token, userId) => {
     if (!token || !userId) return false;
     try {
-        const decoded = jwt.verify(token, await getJwtSecret());
+        const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
         return (
             decoded.purpose === 'settings-unlock' &&
             String(decoded.id) === String(userId)

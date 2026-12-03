@@ -91,7 +91,7 @@ const generateTwoFactorEnrollToken = async (id) => {
 const decodeLoginTempToken = async (tempToken, purpose) => {
     if (!tempToken) return null;
     try {
-        const decoded = jwt.verify(tempToken, await getJwtSecret());
+        const decoded = jwt.verify(tempToken, await getJwtSecret(), { algorithms: ['HS256'] });
         return decoded.purpose === purpose ? decoded : null;
     } catch {
         return null;
@@ -184,12 +184,15 @@ const loginAdmin = async (req, res) => {
         // first run on a fresh database with default configuration
         // answered this login with a 500 and could NEVER create the
         // first admin.
-        const envAdminPass = process.env.ADMIN_PASSWORD || 'admin123';
+        const envAdminPass = process.env.ADMIN_PASSWORD || '';
 
         // Check for admin user in DB first
         let adminUser = await User.findOne({ email, ...NOT_DELETED }).select('+password');
 
         // Auto-seed admin user from .env if it doesn't exist and credentials match the .env request
+        if (!adminUser && !process.env.ADMIN_PASSWORD) {
+            return res.status(500).json({ message: 'No admin account exists yet. Set ADMIN_PASSWORD in the environment to seed the first Super Admin, then try again.' });
+        }
         if (!adminUser && email === envAdminEmail && password === envAdminPass) {
             if (envAdminPass.length < 6) {
                 // A configured seed password the account schema itself
@@ -202,16 +205,6 @@ const loginAdmin = async (req, res) => {
                     message:
                         'The server is misconfigured: the seeded admin password is too short. Set a longer ADMIN_PASSWORD and try again.',
                 });
-            }
-            if (!process.env.ADMIN_PASSWORD) {
-                // First run with the built-in default password: the
-                // account works (and mandatory 2FA enrolment applies
-                // at this very login), but the operator must be told
-                // loudly to set ADMIN_PASSWORD / change the password.
-                console.warn(
-                    'WARNING: the first Super Admin was seeded with the DEFAULT password. ' +
-                    'Change the account password in the panel immediately and set ADMIN_PASSWORD in the environment.'
-                );
             }
             adminUser = new User({
                 firstName: 'Super',
@@ -505,6 +498,10 @@ const setupTwoFactor = async (req, res) => {
 // @access  Private
 const enableTwoFactor = async (req, res) => {
     try {
+        const tfaKeys = [`staff-2fa-manage:${req.user?._id}`, `staff-2fa-manage-ip:${getClientIp(req)}`];
+        const tfaLock = await throttleLock(tfaKeys);
+        if (tfaLock.locked) return res.status(429).json({ message: tfaLock.message });
+        req._tfaKeys = tfaKeys;
         const { code } = req.body || {};
         if (!code) {
             return res.status(400).json({ message: 'A verification code is required.' });
@@ -523,9 +520,10 @@ const enableTwoFactor = async (req, res) => {
 
         const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
         if (!valid) {
+            if (req._tfaKeys) await recordThrottleFailure(lockoutEntries(req._tfaKeys[0], req._tfaKeys[1]));
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
         }
-
+        if (req._tfaKeys) await clearThrottle(req._tfaKeys);
         user.twoFactorEnabled = true;
         // Recovery codes (GAP B) are issued with the enrolment and
         // shown exactly once, in this response.
@@ -544,6 +542,10 @@ const enableTwoFactor = async (req, res) => {
 // @access  Private
 const disableTwoFactor = async (req, res) => {
     try {
+        const tfaKeys = [`staff-2fa-manage:${req.user?._id}`, `staff-2fa-manage-ip:${getClientIp(req)}`];
+        const tfaLock = await throttleLock(tfaKeys);
+        if (tfaLock.locked) return res.status(429).json({ message: tfaLock.message });
+        req._tfaKeys = tfaKeys;
         const { code } = req.body || {};
         if (!code) {
             return res.status(400).json({ message: 'A verification code is required.' });
@@ -559,9 +561,10 @@ const disableTwoFactor = async (req, res) => {
 
         const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
         if (!valid) {
+            if (req._tfaKeys) await recordThrottleFailure(lockoutEntries(req._tfaKeys[0], req._tfaKeys[1]));
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
         }
-
+        if (req._tfaKeys) await clearThrottle(req._tfaKeys);
         user.twoFactorEnabled = false;
         user.twoFactorSecret = null;
         user.twoFactorRecoveryCodes = [];

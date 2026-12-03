@@ -338,8 +338,12 @@ const getProductReviews = async (req, res) => {
     try {
         const product = await Product.findOne({ _id: req.params.id, ...PUBLISHED }).select('_id').lean();
         if (!product) return res.status(404).json({ message: 'Product not found.' });
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 100));
         const reviews = await Review.find({ product: product._id, status: 'approved', ...NOT_DELETED })
             .sort({ createdAt: -1 })
+            .skip((page - 1) * limit)
+            .limit(limit)
             .populate('user', 'firstName lastName avatar')
             .lean();
         res.json(reviews.map((review) => ({
@@ -385,9 +389,9 @@ const priceCartItems = async (items) => {
     const couponLines = [];
     let subtotal = 0;
     for (const item of items) {
-        const quantity = parseInt(item?.quantity, 10);
-        if (!Number.isFinite(quantity) || quantity < 1) {
-            throw new Error('Invalid item quantity.');
+        const quantity = Number(item?.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+            throw new Error('Invalid item quantity — each item quantity must be a whole number between 1 and 999.');
         }
         const product = await Product.findOne({ _id: item.product, ...PUBLISHED })
             .select('name sku price image category stock variantItems').lean();
@@ -553,7 +557,7 @@ async function optionalCustomer(req) {
     const header = req.headers.authorization || '';
     if (!header.startsWith('Bearer ')) return null;
     try {
-        const decoded = jwt.verify(header.slice(7), await getJwtSecret());
+        const decoded = jwt.verify(header.slice(7), await getJwtSecret(), { algorithms: ['HS256'] });
         if (decoded.purpose) return null;
         const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED });
         return user && user.role === 'Customer' && user.isActive !== false ? user : null;
@@ -1403,15 +1407,13 @@ const loginCustomer = async (req, res) => {
             await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
             return res.status(401).json({ message: 'Invalid email or password.' });
         }
-        if (user.isActive === false) {
-            return res.status(403).json({ message: 'This account has been deactivated.' });
-        }
-        // An anonymised account (Phase 14) can never sign in again —
-        // defence in depth: its email was replaced and its password
-        // randomised by the scrub, so this only fires if a record was
-        // flagged without the full scrub.
+        // Anonymised check FIRST: the scrub also sets isActive=false,
+        // so checking deactivation first would shadow this message.
         if (user.anonymised) {
             return res.status(403).json({ message: 'This account has been closed.' });
+        }
+        if (user.isActive === false) {
+            return res.status(403).json({ message: 'This account has been deactivated.' });
         }
         const isMatch = await user.comparePassword(password);
         if (!isMatch) {

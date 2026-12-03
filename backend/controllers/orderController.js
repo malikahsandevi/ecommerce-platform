@@ -282,7 +282,10 @@ const maybeAutoBook = async (order, config) => {
             : [];
         const weightById = new Map(products.map((product) => [String(product._id), Number(product.weight) || 0]));
         const items = (order.items || []).map((item) => {
-            const quantity = Number(item.quantity) || 0;
+            const quantity = Number(item.quantity);
+            if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+                return res.status(400).json({ message: 'Invalid item quantity — each item quantity must be a whole number between 1 and 999.' });
+            }
             pieces += quantity;
             weight += (weightById.get(String(item.product)) || 0) * quantity;
             return { name: item.name || '', quantity, price: Number(item.price) || 0 };
@@ -462,7 +465,10 @@ const createOrder = async (req, res) => {
             // this loop prices the lines. The reservation plan is
             // aggregated here, keyed by product + variant label, so
             // it can never drift from the priced lines.
-            const quantity = Number(item.quantity) || 0;
+            const quantity = Number(item.quantity);
+            if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+                return res.status(400).json({ message: 'Invalid item quantity — each item quantity must be a whole number between 1 and 999.' });
+            }
             const reservationKey = `${String(product._id)}::${variantItem ? variantItem.label : ''}`;
             const existingPlan = reservationQty.get(reservationKey);
             reservationQty.set(reservationKey, {
@@ -1759,6 +1765,25 @@ const cancelOrderForExpiry = async (orderId, windowHours) => {
     return { outcome: 'cancelled', order: cancelled };
 };
 
+
+// @route POST /api/orders/:id/paypal-refund — real PayPal refund (mirrors Stripe).
+const refundOrderViaPaypal = async (req, res) => {
+    try {
+        const { isPaypalPaymentMethod } = require('../utils/paypalPay');
+        const { executeGatewayRefund } = require('../utils/gatewayRefund');
+        const order = await Order.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+        if (order.refundStatus === 'succeeded' || order.refundStatus === 'pending') return res.json(await presentOrder(order));
+        if (!isPaypalPaymentMethod(order.paymentMethod) || !String(order.paymentId || '').trim()) return res.status(400).json({ message: 'This order was not paid through PayPal, so there is no PayPal payment to refund.' });
+        if (!['paid', 'refunded'].includes(order.paymentStatus)) return res.status(400).json({ message: 'This order has not been paid, so there is nothing to refund.' });
+        if (order.status === 'cancelled') return res.status(400).json({ message: 'This order was cancelled.' });
+        let result;
+        try { result = await executeGatewayRefund(order, 'paypal'); } catch (e) { return sendError(res, e, e.statusCode || 400); }
+        if (result.order) await logActivity('STATUS_CHANGE', `Order ${result.order.orderNumber}: PayPal refund ${result.order.refundStatus} — ${result.order.refundId || ''}`, { orderId: result.order._id, customerId: result.order.user || undefined }, actorExtra(req, 'Orders', 'Order', result.order._id));
+        return res.json(await presentOrder(result.order));
+    } catch (error) { return sendError(res, error, 400); }
+};
+
 module.exports = {
     getOrders,
     getOrderById,
@@ -1766,6 +1791,7 @@ module.exports = {
     updateOrder,
     cancelOrderForExpiry,
     refundOrderViaStripe,
+    refundOrderViaPaypal,
     deleteOrder,
     getShippingOptions,
     shippingQuote,

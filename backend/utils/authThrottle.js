@@ -40,10 +40,7 @@ const lockMs = () => AUTH_THROTTLE.lockMinutes * 60 * 1000;
 
 /** The client IP: the first hop of X-Forwarded-For behind the
  *  platform proxy, else the socket address. */
-const getClientIp = (req) => {
-    const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
-    return forwarded || req.ip || req.connection?.remoteAddress || 'unknown';
-};
+const getClientIp = (req) => req.ip || req.connection?.remoteAddress || 'unknown';
 
 const lockMessage = (retryMinutes) =>
     `Too many failed attempts. Try again in ${Math.max(1, retryMinutes)} minute${retryMinutes === 1 ? '' : 's'}.`;

@@ -204,6 +204,9 @@ const checkImageUrl = async (url) => {
     } catch {
         return false;
     }
+    const host = parsed.hostname.toLowerCase();
+    const isPrivateHost = host === 'localhost' || host.endsWith('.local') || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host === '::1' || /^169\.254\./.test(host);
+    if (isPrivateHost) return false;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), IMAGE_CHECK_TIMEOUT_MS);
     try {

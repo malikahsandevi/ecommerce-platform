@@ -17,6 +17,7 @@ const {
     issueSettingsUnlock,
     passwordMatchesCaller,
 } = require('../utils/settingsLock');
+const { throttleLock, recordThrottleFailure, clearThrottle, lockoutEntries, getClientIp } = require('../utils/authThrottle');
 const mongoose = require('mongoose');
 const { sendError, translateError } = require('../utils/apiError');
 
@@ -265,12 +266,17 @@ const getSettings = async (req, res) => {
 // failure changes nothing — no lockout, no login side effects.
 const verifySettingsPassword = async (req, res) => {
     try {
+        const keys = [`settings-gate:${req.user?._id}`, `settings-gate-ip:${getClientIp(req)}`];
+        const lock = await throttleLock(keys);
+        if (lock.locked) return res.status(429).json({ message: lock.message });
         const matches = await passwordMatchesCaller(req, req.body?.password);
         if (!matches) {
+            await recordThrottleFailure(lockoutEntries(keys[0], keys[1]));
             return res.status(403).json({
                 message: 'Incorrect password. Settings stays locked.',
             });
         }
+        await clearThrottle(keys);
         const unlockToken = await issueSettingsUnlock(req.user._id);
         res.json({ unlockToken, expiresIn: SETTINGS_UNLOCK_TTL_SECONDS });
     } catch (error) {
