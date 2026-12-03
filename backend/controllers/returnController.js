@@ -27,6 +27,8 @@ const { logActivity, actorExtra } = require('../utils/activity');
 const { adjustStock } = require('./orderController');
 const { sendReturnStatusEmail } = require('../utils/emailTemplates');
 const { isStripePaymentMethod, resolveStripeCheckout, createRefund, fromMinorUnits } = require('../utils/stripePay');
+const { isPaypalPaymentMethod } = require('../utils/paypalPay');
+const { executeGatewayRefund } = require('../utils/gatewayRefund');
 
 const ACTIVE_STATUSES = ['requested', 'approved', 'received', 'completed'];
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -398,6 +400,30 @@ const transitionReturn = async (req, res) => {
                     if (order.returnsRefundedTotal >= round2(order.total)) order.paymentStatus = 'refunded';
                     await order.save();
                 }
+            } else if (isPaypalPaymentMethod(order.paymentMethod) && Boolean(String(order.paymentId || '').trim()) && await isFullReturn(order, ret) && req.body?.refundViaPaypal === true) {
+                if (order.refundStatus === 'succeeded') {
+                    ret.refundMethod = 'paypal';
+                    ret.refundNote = `Already refunded through PayPal (${order.refundId || 'recorded'}).`;
+                    refundLine = `Refund of ${ret.refundAmount} was already made through PayPal for this order.`;
+                } else {
+                    let result;
+                    try { result = await executeGatewayRefund(order, 'paypal'); } catch (e) { return sendError(res, e, e.statusCode || 400); }
+                    const claimedOrder = result.order;
+                    claimedOrder.returnsRefundedTotal = round2((claimedOrder.returnsRefundedTotal || 0) + ret.refundAmount);
+                    await claimedOrder.save();
+                    ret.refundMethod = 'paypal';
+                    ret.refundNote = `PayPal refund ${claimedOrder.refundId} (${claimedOrder.refundStatus}).`;
+                    refundLine = claimedOrder.refundStatus === 'succeeded' ? `A refund of ${ret.refundAmount} was made through PayPal.` : `A PayPal refund of ${ret.refundAmount} is ${claimedOrder.refundStatus} and will settle shortly.`;
+                }
+            } else if (isPaypalPaymentMethod(order.paymentMethod) && Boolean(String(order.paymentId || '').trim())) {
+                const manualNote = String(req.body?.refundNote || '').trim();
+                if (!manualNote) return res.status(400).json({ message: 'This is a PayPal-paid order. Either refund through PayPal (full returns), or record a manual-refund note describing how the customer was refunded.' });
+                ret.refundMethod = 'paypal-manual';
+                ret.refundNote = manualNote;
+                refundLine = `A refund of ${ret.refundAmount} was recorded as refunded manually (see the store's note on your return).`;
+                order.returnsRefundedTotal = round2((order.returnsRefundedTotal || 0) + ret.refundAmount);
+                if (order.returnsRefundedTotal >= round2(order.total)) order.paymentStatus = 'refunded';
+                await order.save();
             } else {
                 ret.refundMethod = 'internal';
                 ret.refundNote = String(req.body?.refundNote || '').trim();

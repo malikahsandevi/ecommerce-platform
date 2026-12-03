@@ -223,10 +223,49 @@ const capturePaypalOrder = async ({ config, order, paypalOrderId, currency }) =>
     return { captureId: String(capture.id), status: 'COMPLETED' };
 };
 
+/**
+ * Refunds a captured PayPal payment IN FULL (mirrors stripePay.createRefund).
+ * The capture is RE-READ first; the refund posts to
+ * /v2/payments/captures/:id/refund with an idempotency key (order id).
+ * Only a refund answering COMPLETED counts as refunded. Returns
+ * { id, status, amount, currency } with status 'COMPLETED'|'PENDING'|'FAILED'.
+ */
+const refundPaypalCapture = async ({ config, order, currency }) => {
+    const orderNumber = String(order.orderNumber);
+    const captureId = String(order.paymentId || '').trim();
+    if (!captureId || /^PPORDER/i.test(captureId)) {
+        // paymentId holds a capture id after capture; a PayPal ORDER id is not refundable directly.
+        if (!captureId) throw new Error('This order has no PayPal capture to refund.');
+    }
+    const token = await getAccessToken(config, orderNumber);
+    // Re-read capture state (honest failure if it does not exist).
+    const capture = await paypalFetch({ config, path: `/v2/payments/captures/${encodeURIComponent(captureId)}`, method: 'GET', token, orderNumber });
+    if (String(capture?.status || '') === 'REFUNDED') {
+        return { id: String(capture.id || captureId), status: 'COMPLETED', amount: Number(capture.amount?.value) || Number(order.total) || 0, currency: String(capture.amount?.currency_code || currency || 'USD').toUpperCase() };
+    }
+    let payload;
+    const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+        const response = await fetch(`${config.baseUrl}/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'PayPal-Request-Id': `refund-${String(order._id)}` },
+            body: JSON.stringify({}),
+            signal: controller.signal,
+        });
+        payload = await response.json().catch(() => null);
+        if (!response.ok) throw new Error('PayPal refused the refund.');
+    } catch (e) { throw e instanceof Error && e.message === 'PayPal refused the refund.' ? e : new Error('PayPal request could not be completed.'); }
+    finally { clearTimeout(timer); }
+    if (!payload?.id) throw new Error('PayPal returned no refund — the refund was not recorded.');
+    const st = String(payload.status || '').toUpperCase();
+    return { id: String(payload.id), status: st === 'COMPLETED' ? 'COMPLETED' : st === 'PENDING' ? 'PENDING' : 'FAILED', amount: Number(payload.amount?.value) || Number(order.total) || 0, currency: String(payload.amount?.currency_code || currency || 'USD').toUpperCase() };
+};
+
 module.exports = {
     resolvePaypalCheckout,
     isPaypalCheckoutAvailable,
     isPaypalPaymentMethod,
     createPaypalOrder,
     capturePaypalOrder,
+    refundPaypalCapture,
 };

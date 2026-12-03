@@ -40,6 +40,9 @@ export const OrderRefundSection: React.FC<{
   }, [order]);
 
   const isStripe = String(current.paymentMethod || "").trim().toLowerCase() === "stripe";
+  const isPaypal = String(current.paymentMethod || "").trim().toLowerCase() === "paypal";
+  const gateway = isPaypal ? "paypal" : "stripe";
+  const gatewayLabel = isPaypal ? "PayPal" : "Stripe";
   const hasPaymentRef = Boolean(String(current.paymentId || "").trim());
   const refundStatus = String(current.refundStatus || "");
   const refunded = refundStatus === "succeeded";
@@ -54,11 +57,11 @@ export const OrderRefundSection: React.FC<{
   const lockedReason = !canEdit
     ? t("You don't have permission to refund orders.")
     : refunded
-      ? t("This order was already refunded through Stripe.")
+      ? t("This order was already refunded through the payment gateway.")
       : pending
-        ? t("A Stripe refund is already in progress for this order.")
-        : !isStripe || !hasPaymentRef
-          ? t("This order was not paid through Stripe.")
+        ? t("A gateway refund is already in progress for this order.")
+        : (!isStripe && !isPaypal) || !hasPaymentRef
+          ? t("This order was not paid through Stripe or PayPal.")
           : !paidOrLegacyRefunded
             ? t("This order has not been paid, so there is nothing to refund.")
             : "";
@@ -70,14 +73,14 @@ export const OrderRefundSection: React.FC<{
     const orderId = String(current._id || "");
     if (!orderId) return;
     await confirmDialog({
-      title: t("Refund via Stripe?"),
+      title: t("Refund via gateway?"),
       message: t(
-        "Stripe will refund {amount} to the customer's original payment method. This cannot be undone.",
+        "The payment gateway will refund {amount} to the customer's original payment method. This cannot be undone.",
       ).replace("{amount}", amountLabel),
-      confirmLabel: t("Refund via Stripe"),
+      confirmLabel: t("Refund via gateway"),
       variant: "danger",
       onConfirm: async () => {
-        const { data } = await apiClient.post(`/orders/${orderId}/stripe-refund`);
+        const { data } = await apiClient.post(`/orders/${orderId}/${gateway}-refund`);
         const updated = data as Order;
         setCurrent(updated);
         onOrderUpdated(updated);
@@ -124,7 +127,7 @@ export const OrderRefundSection: React.FC<{
 
       {refundable ? (
         <Button variant="secondary" size="sm" icon={RotateCcw} fullWidth onClick={() => void handleRefund()}>
-          {t("Refund via Stripe")}
+          {t("Refund via gateway")}
         </Button>
       ) : (
         <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]">

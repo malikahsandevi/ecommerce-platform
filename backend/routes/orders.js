@@ -11,9 +11,11 @@ const {
     shippingQuote,
     syncOrderTracking,
     syncAllOrderTracking,
-    refundOrderViaStripe
+    refundOrderViaStripe,
+    refundOrderViaPaypal
 } = require('../controllers/orderController');
 const { protect } = require('../middleware/auth');
+const { ordersAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
 
@@ -24,6 +26,7 @@ const { requirePermission } = require('../middleware/permissions');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Orders', 'view'), ordersAnalytics);
 router.post('/batch', protect, batchPermission('orders'), makeBatchHandler('orders'));
 
 router.route('/')
@@ -37,6 +40,7 @@ router.post('/shipping-quote', requirePermission('Orders', 'create'), shippingQu
 router.post('/sync-tracking', requirePermission('Orders', 'edit'), syncAllOrderTracking);
 router.post('/:id/sync-tracking', requirePermission('Orders', 'edit'), syncOrderTracking);
 router.post('/:id/stripe-refund', requirePermission('Orders', 'edit'), refundOrderViaStripe);
+router.post('/:id/paypal-refund', requirePermission('Orders', 'edit'), refundOrderViaPaypal);
 
 router.route('/:id')
     .get(requirePermission('Orders', 'view'), getOrderById)

@@ -60,7 +60,7 @@ const returnSchema = new mongoose.Schema(
         refundAmount: { type: Number, required: true, default: 0 },
         refundMethod: {
             type: String,
-            enum: ['', 'internal', 'stripe', 'stripe-manual', 'none'],
+            enum: ['', 'internal', 'stripe', 'stripe-manual', 'paypal', 'paypal-manual', 'none'],
             default: '',
         },
         refundNote: { type: String, default: '' },
