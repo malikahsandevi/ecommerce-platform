@@ -6,6 +6,7 @@ const { downloadTemplate, importProducts } = require('../controllers/productImpo
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
 const { Product } = require('../models');
 const { protect } = require('../middleware/auth');
+const { productsAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
 
@@ -18,6 +19,7 @@ const { requirePermission } = require('../middleware/permissions');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Products', 'view'), productsAnalytics);
 router.post('/batch', protect, batchPermission('products'), makeBatchHandler('products'));
 
 // Product import (Phase 9) — template + file import, both behind the

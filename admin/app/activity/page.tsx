@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity as ActivityIcon, RotateCcw } from "lucide-react";
 import TopBar from "@/components/ui/TopBar";
+import dynamic from "next/dynamic";
+const ModuleAnalytics = dynamic(() => import("@/components/layout/ModuleAnalytics"), { ssr: false });
 import PermissionNotice from "@/components/ui/PermissionNotice";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
 import FilterBar, { FilterConfigItem } from "@/components/models/FilterBar";
@@ -166,6 +168,7 @@ export default function ActivityPage() {
   return (
     <div className="flex-1 min-w-0 p-3 bg-[var(--background)] text-[var(--text)] flex flex-col gap-3">
       <TopBar title={t("Activity")} subtitle={t("Who did what, and when")} user={topBarUser} globalSearch />
+      <ModuleAnalytics endpoint="/activity/analytics" />
 
       <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] p-4 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">

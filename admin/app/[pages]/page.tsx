@@ -47,6 +47,8 @@ import { confirmActionDialog, confirmDialog, noticeDialog } from "@/components/u
 import { toast } from "@/components/ui/Toast";
 
 import { getRouteConfigByPath } from "@/config";
+import dynamic from "next/dynamic";
+const ModuleAnalytics = dynamic(() => import("@/components/layout/ModuleAnalytics"), { ssr: false });
 import { getPageIcon } from "@/config/navItems";
 import { apiClient, extractApiError, sanitizeApiMessage, PaginationMeta } from "@/services/api";
 import { useAdminAuth } from "@/services/authContext";
@@ -2304,6 +2306,7 @@ const PageLayout: React.FC = () => {
               )}
             </div>
 
+            {(() => { const seg = pathname.split("/").filter(Boolean)[0] || ""; const ep: Record<string, string> = { orders: "/orders/analytics", products: "/products/analytics", customers: "/customers/analytics", categories: "/categories/analytics", brands: "/brands/analytics", coupons: "/coupons/analytics", reviews: "/reviews/analytics", media: "/media/analytics" }; return ep[seg] ? <div className="shrink-0 bg-[var(--surface)] px-3 pt-3"><ModuleAnalytics endpoint={ep[seg]} /></div> : null; })()}
             <div className="shrink-0 bg-[var(--surface)] px-3 sm:px-3 pt-3 pb-1">
               <FilterBar
                 key={pathname}

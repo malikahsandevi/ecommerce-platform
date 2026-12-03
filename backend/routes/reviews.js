@@ -11,6 +11,7 @@ const {
     deleteReviewReply,
 } = require('../controllers/reviewController');
 const { protect } = require('../middleware/auth');
+const { reviewsAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
 
@@ -20,6 +21,7 @@ const { requirePermission } = require('../middleware/permissions');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Reviews', 'view'), reviewsAnalytics);
 router.post('/batch', protect, batchPermission('reviews'), makeBatchHandler('reviews'));
 
 

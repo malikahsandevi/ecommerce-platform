@@ -6,6 +6,7 @@ const { Category, Product } = require('../models');
 const genericController = require('../controllers/genericController')(Category);
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
 const { protect } = require('../middleware/auth');
+const { categoriesAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
 
@@ -15,6 +16,7 @@ const { requirePermission } = require('../middleware/permissions');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Categories', 'view'), categoriesAnalytics);
 router.post('/batch', protect, batchPermission('categories'), makeBatchHandler('categories'));
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');

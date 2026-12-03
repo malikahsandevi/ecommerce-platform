@@ -12,6 +12,7 @@ const {
 } = require('../controllers/userController');
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
 const { protect } = require('../middleware/auth');
+const { customersAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission, requireAnyPermission } = require('../middleware/permissions');
 const {
@@ -31,6 +32,7 @@ const {
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Customers', 'view'), customersAnalytics);
 router.post('/batch', protect, batchPermission('users'), makeBatchHandler('users'));
 
 // This one collection backs TWO panel modules — Customers (storefront

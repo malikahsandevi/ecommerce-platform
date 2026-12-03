@@ -5,6 +5,7 @@ const { Coupon, Product } = require('../models');
 const genericController = require('../controllers/genericController')(Coupon);
 const { makeDeleteImpactHandler } = require('../controllers/deleteImpactController');
 const { protect } = require('../middleware/auth');
+const { couponsAnalytics } = require('../controllers/analyticsController');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission, requireAnyPermission } = require('../middleware/permissions');
 const { resolveCoupon } = require('../utils/coupon');
@@ -18,6 +19,7 @@ const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 router.use(protect, requireStaff);
 
 // Bulk (selection) actions — see controllers/batchController.js.
+router.get('/analytics', requirePermission('Coupons', 'view'), couponsAnalytics);
 router.post('/batch', protect, batchPermission('coupons'), makeBatchHandler('coupons'));
 
 
