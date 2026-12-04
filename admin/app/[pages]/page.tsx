@@ -2306,7 +2306,6 @@ const PageLayout: React.FC = () => {
               )}
             </div>
 
-            {(() => { const seg = pathname.split("/").filter(Boolean)[0] || ""; const ep: Record<string, string> = { orders: "/orders/analytics", products: "/products/analytics", customers: "/customers/analytics", categories: "/categories/analytics", brands: "/brands/analytics", coupons: "/coupons/analytics", reviews: "/reviews/analytics", media: "/media/analytics" }; return ep[seg] ? <div className="shrink-0 bg-[var(--surface)] px-3 pt-3"><ModuleAnalytics endpoint={ep[seg]} /></div> : null; })()}
             <div className="shrink-0 bg-[var(--surface)] px-3 sm:px-3 pt-3 pb-1">
               <FilterBar
                 key={pathname}
@@ -2376,85 +2375,94 @@ const PageLayout: React.FC = () => {
           </div>
         </section>
 
-        <DetailPanel
-          selectedItem={selectedDetailData as never}
-          panelTitle={t("{route} Details").replace("{route}", t(Route))}
-          emptyIcon={getPageIcon(Route)}
-          onClose={() => setSelectedRawRow(null)}
-          onEdit={canEdit ? handleEditItem : undefined}
-          onDelete={
-            canDelete
-              ? (id) => {
-                  void handleDeleteItem(String(id));
-                }
-              : undefined
-          }
-          editLabel={t("Edit {route}").replace("{route}", t(Route))}
-          deleteLabel={t("Delete {route}").replace("{route}", t(Route))}
-          extraSections={
-            isCategoriesPage && selectedRawRow ? (
-              <CategorySubcategoriesSection
-                parentId={String(selectedRawRow._id || selectedRawRow.id)}
-                items={categoryRows}
-                onOpen={(id) => {
-                  // Same hand-off as a table-row click: the panel
-                  // re-points at the fresh row from the loaded set.
-                  const row = items.find(
-                    (item) => String(item._id || item.id) === id,
-                  );
-                  if (row) setSelectedRawRow(row);
-                }}
+        {/* Graphs live where the detail panel used to sit (Ahsan's
+            order): the module's analytics are permanently visible in
+            this column; record details open as a popup instead. */}
+        {(() => { const seg = pathname.split("/").filter(Boolean)[0] || ""; const ep: Record<string, string> = { orders: "/orders/analytics", products: "/products/analytics", customers: "/customers/analytics", categories: "/categories/analytics", brands: "/brands/analytics", coupons: "/coupons/analytics", reviews: "/reviews/analytics", media: "/media/analytics" }; return ep[seg] ? (
+          <aside className="w-full shrink-0 lg:min-w-78 lg:max-w-84 lg:h-full lg:overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-thumb]:rounded-full">
+            <ModuleAnalytics endpoint={ep[seg]} stacked />
+          </aside>
+        ) : null; })()}
+      </div>
+
+      <DetailPanel
+        selectedItem={selectedDetailData as never}
+        panelTitle={t("{route} Details").replace("{route}", t(Route))}
+        emptyIcon={getPageIcon(Route)}
+        onClose={() => setSelectedRawRow(null)}
+        onEdit={canEdit ? handleEditItem : undefined}
+        onDelete={
+          canDelete
+            ? (id) => {
+                void handleDeleteItem(String(id));
+              }
+            : undefined
+        }
+        editLabel={t("Edit {route}").replace("{route}", t(Route))}
+        deleteLabel={t("Delete {route}").replace("{route}", t(Route))}
+        extraSections={
+          isCategoriesPage && selectedRawRow ? (
+            <CategorySubcategoriesSection
+              parentId={String(selectedRawRow._id || selectedRawRow.id)}
+              items={categoryRows}
+              onOpen={(id) => {
+                // Same hand-off as a table-row click: the panel
+                // re-points at the fresh row from the loaded set.
+                const row = items.find(
+                  (item) => String(item._id || item.id) === id,
+                );
+                if (row) setSelectedRawRow(row);
+              }}
+            />
+          ) : isCustomersPage && selectedRawRow ? (
+            <>
+              <CustomerProfileSections
+                // Remount after an anonymise (same customer id, new
+                // identity) so the profile blocks refetch the
+                // scrubbed lists instead of showing the pre-scrub ones.
+                key={`${String(selectedRawRow._id || selectedRawRow.id)}-${selectedRawRow.anonymised ? "anon" : "live"}`}
+                customerId={String(selectedRawRow._id || selectedRawRow.id)}
               />
-            ) : isCustomersPage && selectedRawRow ? (
-              <>
-                <CustomerProfileSections
-                  // Remount after an anonymise (same customer id, new
-                  // identity) so the profile blocks refetch the
-                  // scrubbed lists instead of showing the pre-scrub ones.
-                  key={`${String(selectedRawRow._id || selectedRawRow.id)}-${selectedRawRow.anonymised ? "anon" : "live"}`}
-                  customerId={String(selectedRawRow._id || selectedRawRow.id)}
-                />
-                <CustomerAnonymiseSection
-                  customer={selectedRawRow as unknown as Customer}
-                  canDelete={canDelete}
-                  onAnonymised={(updated) => {
-                    setSelectedRawRow(updated as unknown as Row);
-                    reload();
-                  }}
-                />
-              </>
-            ) : isReviewsPage && selectedRawRow ? (
-              <ReviewReplySection
-                review={selectedRawRow as unknown as ProductReview}
-                canEdit={canEdit}
-                onReviewUpdated={(updated) => {
+              <CustomerAnonymiseSection
+                customer={selectedRawRow as unknown as Customer}
+                canDelete={canDelete}
+                onAnonymised={(updated) => {
                   setSelectedRawRow(updated as unknown as Row);
                   reload();
                 }}
               />
-            ) : isOrdersPage && selectedRawRow ? (
-              <>
-                <OrderShipmentSection
-                  order={selectedRawRow as unknown as Order}
-                  onOrderUpdated={(updated) => {
-                    setSelectedRawRow(updated as unknown as Row);
-                    reload();
-                  }}
-                />
-                <OrderPrintSection order={selectedRawRow as unknown as Order} />
-                <OrderRefundSection
-                  order={selectedRawRow as unknown as Order}
-                  canEdit={canEdit}
-                  onOrderUpdated={(updated) => {
-                    setSelectedRawRow(updated as unknown as Row);
-                    reload();
-                  }}
-                />
-              </>
-            ) : undefined
-          }
-        />
-      </div>
+            </>
+          ) : isReviewsPage && selectedRawRow ? (
+            <ReviewReplySection
+              review={selectedRawRow as unknown as ProductReview}
+              canEdit={canEdit}
+              onReviewUpdated={(updated) => {
+                setSelectedRawRow(updated as unknown as Row);
+                reload();
+              }}
+            />
+          ) : isOrdersPage && selectedRawRow ? (
+            <>
+              <OrderShipmentSection
+                order={selectedRawRow as unknown as Order}
+                onOrderUpdated={(updated) => {
+                  setSelectedRawRow(updated as unknown as Row);
+                  reload();
+                }}
+              />
+              <OrderPrintSection order={selectedRawRow as unknown as Order} />
+              <OrderRefundSection
+                order={selectedRawRow as unknown as Order}
+                canEdit={canEdit}
+                onOrderUpdated={(updated) => {
+                  setSelectedRawRow(updated as unknown as Row);
+                  reload();
+                }}
+              />
+            </>
+          ) : undefined
+        }
+      />
 
       {isMediaPage ? (
         <MediaHandlerModal

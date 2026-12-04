@@ -8,8 +8,8 @@
 // Stripe refund, or a recorded manual refund for partial Stripe
 // returns — the backend refuses to complete a partial Stripe
 // return without that note).
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Lock, Undo2 } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Lock, Undo2, X } from "lucide-react";
 import TopBar from "@/components/ui/TopBar";
 import dynamic from "next/dynamic";
 const ModuleAnalytics = dynamic(() => import("@/components/layout/ModuleAnalytics"), { ssr: false });
@@ -122,6 +122,26 @@ export default function ReturnsPage() {
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
   const selected = rows.find((r) => r._id === selectedId) || null;
 
+  // The return detail is a popup now (Ahsan's order — the same house
+  // modal pattern as the generic DetailPanel): Escape closes it, and a
+  // backdrop press closes it only when the press both started and
+  // ended on the backdrop itself. Closing clears the draft notes,
+  // exactly like the old toggle-off did.
+  const backdropPressRef = useRef(false);
+  const closeDetail = useCallback(() => {
+    setSelectedId(null);
+    setNote("");
+    setRefundNote("");
+  }, []);
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDetail();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId, closeDetail]);
+
   const formatWhen = (iso?: string): string => {
     if (!iso) return "—";
     const d = new Date(iso);
@@ -220,7 +240,7 @@ export default function ReturnsPage() {
                 {pageRows.map((row) => (
                   <tr
                     key={row._id}
-                    onClick={() => { setSelectedId(row._id === selectedId ? null : row._id); setNote(""); setRefundNote(""); }}
+                    onClick={() => { setSelectedId(row._id); setNote(""); setRefundNote(""); }}
                     className={`border-b border-[var(--border)]/60 last:border-0 align-top cursor-pointer hover:bg-[var(--background)] ${row._id === selectedId ? "bg-[var(--background)]" : ""}`}
                   >
                     <td className="py-3 pr-3 font-semibold">{row.code || "—"}</td>
@@ -260,12 +280,37 @@ export default function ReturnsPage() {
       </div>
 
       {selected && (
-        <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] p-4 flex flex-col gap-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${t("Return")} ${selected.code || ""}`}
+          onMouseDown={(event) => {
+            backdropPressRef.current = event.target === event.currentTarget;
+          }}
+          onClick={(event) => {
+            if (backdropPressRef.current && event.target === event.currentTarget) {
+              closeDetail();
+            }
+            backdropPressRef.current = false;
+          }}
+        >
+        <div className="bg-[var(--surface)] rounded-2xl shadow-2xl border border-[var(--border)] p-4 flex flex-col gap-4 w-full max-w-4xl max-h-[92vh] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <h3 className="text-sm font-bold">
               {t("Return")} {selected.code || ""} — {selected.orderNumber}
             </h3>
-            <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 text-xs font-semibold">{t(titleCase(selected.status))}</span>
+            <span className="flex items-center gap-2">
+              <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 text-xs font-semibold">{t(titleCase(selected.status))}</span>
+              <button
+                type="button"
+                onClick={closeDetail}
+                aria-label={t("Close")}
+                className="close-x text-[var(--text-muted)] cursor-pointer p-1 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </span>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 text-xs">
@@ -355,6 +400,7 @@ export default function ReturnsPage() {
               )}
             </div>
           )}
+        </div>
         </div>
       )}
     </div>

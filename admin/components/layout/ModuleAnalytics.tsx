@@ -111,7 +111,7 @@ const DonutChart: React.FC<DonutSpec> = ({ title, metric, rows, labelMap, pretti
   );
 };
 
-export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string }> = ({ endpoint }) => {
+export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stacked?: boolean }> = ({ endpoint, stacked = false }) => {
   const { t } = useLanguage(); useStoreCurrency();
   const color = useAdminColor();
   const [open, setOpen] = useState(true);
@@ -171,7 +171,7 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string }> = (
   const kpis = Object.entries(data?.kpis || {}) as Array<[string, number]>;
   const chartCount = (series.length > 0 ? 1 : 0) + donuts.length;
   return (
-    <section data-testid="module-analytics" className="mb-4 rounded-2xl border border-(--border) bg-(--background) p-4 shadow-sm">
+    <section data-testid="module-analytics" className={`${stacked ? "" : "mb-4 "}rounded-2xl border border-(--border) bg-(--background) p-4 shadow-sm`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-2 text-base font-bold text-(--text)">
           {t("Analytics")} {open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -200,20 +200,20 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string }> = (
             // Loading / failed fetch: keep the chart frame mounted with
             // an empty series, exactly like the previous charts did, so
             // the section never collapses to nothing while data loads.
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="md:col-span-2">
+            <div className={`grid gap-4 ${stacked ? "grid-cols-1" : "md:grid-cols-2"}`}>
+              <div className={stacked ? undefined : "md:col-span-2"}>
                 <SeriesChart series={[]} color={color} />
               </div>
             </div>
           ) : chartCount > 0 ? (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className={`grid gap-4 ${stacked ? "grid-cols-1" : "md:grid-cols-2"}`}>
               {series.length > 0 && (
-                <div className={chartCount === 1 ? "md:col-span-2" : undefined}>
+                <div className={!stacked && chartCount === 1 ? "md:col-span-2" : undefined}>
                   <SeriesChart series={series} color={color} />
                 </div>
               )}
               {donuts.map((d, i) => (
-                <div key={i} className={chartCount === 1 ? "md:col-span-2" : undefined}>
+                <div key={i} className={!stacked && chartCount === 1 ? "md:col-span-2" : undefined}>
                   <DonutChart {...d} />
                 </div>
               ))}
