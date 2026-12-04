@@ -497,7 +497,17 @@ export function CreateTable<T extends Record<string, any>>({
 
               return (
                 <tr
-                  key={index}
+                  // Rows are keyed by RECORD ID, never by position:
+                  // with index keys React reuses a row's DOM node for
+                  // whichever record moves into that position after a
+                  // delete/refetch/re-sort, and a press that began on
+                  // one record's button can complete on the node after
+                  // it has been rebound to a different record — the
+                  // click then acts on the wrong record. Id keys make
+                  // each row's node belong to its record for life; a
+                  // node whose record leaves the list is unmounted, so
+                  // a mid-press re-render can never retarget a click.
+                  key={rowIdOf(item) || index}
                   onClick={() => handleRowClick(item)}
                   className={`group cursor-pointer transition-colors ${
                     isSelected

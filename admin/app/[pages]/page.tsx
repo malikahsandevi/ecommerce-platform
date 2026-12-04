@@ -1582,7 +1582,7 @@ const PageLayout: React.FC = () => {
   );
 
   const handleDeleteItem = useCallback(
-    async (id: string) => {
+    async (id: string, label?: string) => {
       if (!service?.remove) {
         toast.error(
           t("Deleting {route} is not supported by the API.").replace("{route}", t(Route)),
@@ -1662,6 +1662,21 @@ const PageLayout: React.FC = () => {
       }
       const detailsText = lines.length ? lines.join("\n") : undefined;
 
+      // The dialog NAMES the record being deleted (the label was
+      // captured in the same click as the id, so the name shown is
+      // the name of the record the id belongs to). A generic
+      // "Delete this order?" left a mis-targeted click invisible at
+      // the one moment it could still be caught — the confirm step
+      // (wrong-record delete, 2026-12-04: a row delete confirmed
+      // against one order removed another). Naming the record makes
+      // any mismatch visible BEFORE the destructive click.
+      const moveMessage = label
+        ? t("{item} will move to Deleted Items in Settings and can be restored.").replace(
+            "{item}",
+            label,
+          )
+        : t("It will move to Deleted Items in Settings and can be restored.");
+
       // The panel's own confirmation dialog — never the browser's
       // native confirm() (it showed the hosting domain and clashed
       // with the design). Delete All appears ONLY when the record
@@ -1671,7 +1686,7 @@ const PageLayout: React.FC = () => {
           "{item}",
           Route.replace(/s$/, "").toLowerCase(),
         ),
-        message: t("It will move to Deleted Items in Settings and can be restored."),
+        message: moveMessage,
         confirmLabel: t("Delete"),
         variant: "danger",
         detailsText,
@@ -1700,7 +1715,7 @@ const PageLayout: React.FC = () => {
               joinList(allowedCascade),
             ) +
             " " +
-            t("It will move to Deleted Items in Settings and can be restored."),
+            moveMessage,
           confirmLabel: t("Delete All"),
           variant: "danger",
         });
@@ -1734,7 +1749,25 @@ const PageLayout: React.FC = () => {
 
   const handleRowDelete = useCallback(
     (mappedRow: Row) => {
-      void handleDeleteItem(String(mappedRow._id || mappedRow.id));
+      // The record's human label rides WITH the id from the same
+      // click, so the confirm dialog names exactly the record this
+      // id deletes (see handleDeleteItem). Label fields per config
+      // mapper: orders → orderNumber, most modules → name, customers
+      // → name/email, reviews → customer/product name, coupons →
+      // code. The "—" placeholder some mappers emit is not a label.
+      const label =
+        [
+          mappedRow.orderNumber,
+          mappedRow.name,
+          mappedRow.title,
+          mappedRow.email,
+          mappedRow.customerName,
+          mappedRow.productName,
+          mappedRow.code,
+        ]
+          .map((value) => (typeof value === "string" ? value.trim() : ""))
+          .find((value) => value && value !== "—") || undefined;
+      void handleDeleteItem(String(mappedRow._id || mappedRow.id), label);
     },
     [handleDeleteItem],
   );
@@ -2394,7 +2427,13 @@ const PageLayout: React.FC = () => {
         onDelete={
           canDelete
             ? (id) => {
-                void handleDeleteItem(String(id));
+                // Same discipline as the row path: the popup's own
+                // title (e.g. "Order ORD-…") names the record in the
+                // confirm dialog, bound to this click's id.
+                void handleDeleteItem(
+                  String(id),
+                  selectedDetailData?.title || undefined,
+                );
               }
             : undefined
         }
