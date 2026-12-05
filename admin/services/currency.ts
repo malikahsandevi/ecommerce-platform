@@ -188,7 +188,7 @@ export const CURRENCIES: CurrencyInfo[] = CURRENCY_ROWS.map(
 
 const CURRENCY_BY_CODE = new Map(CURRENCIES.map((c) => [c.code, c]));
 
-export const DEFAULT_CURRENCY = "USD";
+export const DEFAULT_CURRENCY = "PKR";
 
 export function currencyInfo(code: string | undefined | null): CurrencyInfo {
   return (
