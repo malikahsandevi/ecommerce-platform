@@ -112,6 +112,20 @@ const mediaSchema = new mongoose.Schema({
     type: Boolean, 
     default: true 
   },
+
+  // Phase A public/private split (utils/mediaVisibility.js): 'public'
+  // records are Cloudinary `upload`-type assets served unsigned;
+  // 'private' records are `authenticated`-type and only ever served
+  // signed. Default 'private' — the SAFE default: a record whose
+  // visibility was never derived stays protected, and upload paths
+  // set the derived value explicitly. `isPublic` above is legacy and
+  // unreliable (it defaulted true for everything); the pre-save hook
+  // keeps it in sync with this field, never the other way round.
+  visibility: {
+    type: String,
+    enum: ['public', 'private'],
+    default: 'private'
+  },
   
   // Usage Count
   usageCount: { 
@@ -138,6 +152,10 @@ const mediaSchema = new mongoose.Schema({
 mediaSchema.pre('save', function () {
   if ((!this.altText || !String(this.altText).trim()) && this.originalName) {
     this.altText = this.originalName;
+  }
+  // Keep the legacy isPublic flag honest: it mirrors `visibility`.
+  if (this.visibility) {
+    this.isPublic = this.visibility === 'public';
   }
 });
 

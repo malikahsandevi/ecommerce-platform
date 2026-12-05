@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
@@ -45,11 +46,18 @@ class OrderNumberRetry extends Error {
     }
 }
 
-// Human-readable, unique order numbers: ORD-YYMMDD-XXXX where XXXX is a
-// random block. The admin panel used to invent these in the browser from a
-// timestamp slice, which collided whenever two orders landed close
-// together; the server owns generation now. The save path retries with a
-// fresh suffix when the unique index still reports a collision.
+// Human-readable, unique order numbers: ORD-YYMMDD-XXXXXX where XXXXXX
+// is a random ALPHANUMERIC block (A–Z0–9) drawn with crypto.randomInt —
+// unguessable, so an order number alone is never a tracking credential
+// seed a stranger could enumerate (guest tracking also requires the
+// checkout email/phone). The admin panel used to invent these in the
+// browser from a timestamp slice, which collided whenever two orders
+// landed close together; the server owns generation now. The save path
+// retries with a fresh suffix when the unique index still reports a
+// collision. Pre-change numbers (4-digit suffix) are plain strings and
+// keep resolving through the same lookups — no format is validated
+// anywhere on read.
+const ORDER_NUMBER_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const generateOrderNumber = () => {
     const now = new Date();
     const datePart = [
@@ -57,7 +65,10 @@ const generateOrderNumber = () => {
         String(now.getMonth() + 1).padStart(2, '0'),
         String(now.getDate()).padStart(2, '0'),
     ].join('');
-    const randomPart = String(Math.floor(1000 + Math.random() * 9000));
+    let randomPart = '';
+    for (let i = 0; i < 6; i += 1) {
+        randomPart += ORDER_NUMBER_ALPHABET[crypto.randomInt(ORDER_NUMBER_ALPHABET.length)];
+    }
     return `ORD-${datePart}-${randomPart}`;
 };
 

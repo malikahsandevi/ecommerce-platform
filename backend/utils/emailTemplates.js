@@ -19,10 +19,10 @@ const getStoreBranding = async () => {
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
         return {
             storeName: settings?.general?.storeName?.trim() || 'Ecom Store',
-            currency: settings?.general?.currency || 'USD',
+            currency: settings?.general?.currency || 'PKR',
         };
     } catch {
-        return { storeName: 'Ecom Store', currency: 'USD' };
+        return { storeName: 'Ecom Store', currency: 'PKR' };
     }
 };
 

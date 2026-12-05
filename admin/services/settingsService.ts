@@ -14,6 +14,7 @@ export type SettingsSection =
   | "notifications"
   | "integrations"
   | "appearance"
+  | "paymentGateways"
   | "shipping";
 
 /** One courier profile (Settings → Shipping → Couriers). The API
@@ -93,6 +94,10 @@ export interface SettingsDocument {
   notifications?: Record<string, unknown>;
   integrations?: Array<Record<string, unknown>>;
   appearance?: Record<string, unknown>;
+  /** Phase A gateway switches: whether the Stripe / PayPal gateway
+   *  is offered on the storefront at all (default off — a gateway
+   *  ALSO needs its keys configured in Payment Methods to appear). */
+  paymentGateways?: Record<string, unknown>;
   shipping?: ShippingSettings;
 }
 

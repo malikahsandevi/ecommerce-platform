@@ -163,6 +163,66 @@ async function ensureAuthenticatedAsset(creds, { publicId, resourceType, sourceU
 }
 
 /**
+ * POST /:resource_type/rename — rename an asset and/or change its
+ * delivery type in place (Upload API `rename`, `to_type` parameter).
+ * Passing from_public_id === to_public_id with only `to_type` set
+ * converts the asset's delivery type without moving it — the route
+ * the media public/private split uses (see utils/mediaVisibility.js).
+ */
+async function rename(creds, fromPublicId, toPublicId, { resourceType = 'image', type, toType, invalidate = true } = {}) {
+    const form = signedForm(creds, {
+        from_public_id: fromPublicId,
+        to_public_id: toPublicId,
+        timestamp: Math.round(Date.now() / 1000),
+        type,
+        to_type: toType,
+        invalidate: invalidate ? 'true' : undefined,
+    });
+    const response = await fetchWithTimeout(`${API_BASE}/${creds.cloudName}/${resourceType}/rename`, {
+        method: 'POST',
+        body: form,
+    }, 60_000);
+    return throwIfError(await parseBody(response), 'Cloudinary rename request failed.');
+}
+
+/**
+ * Make sure an asset exists as a PUBLIC (upload-type) copy on THIS
+ * entry's account — the mirror of ensureAuthenticatedAsset for
+ * catalog imagery. Converts in place via rename/to_type when an
+ * authenticated copy exists; otherwise uploads from the source URL
+ * as upload-type. Idempotent.
+ */
+async function ensurePublicAsset(creds, { publicId, resourceType, sourceUrl }) {
+    try {
+        return await resource(creds, publicId, { resourceType, type: 'upload' });
+    } catch {
+        /* not public yet — convert or upload below */
+    }
+    let authed = null;
+    try {
+        authed = await resource(creds, publicId, { resourceType, type: 'authenticated' });
+    } catch {
+        authed = null;
+    }
+    if (authed) {
+        return rename(creds, publicId, publicId, {
+            resourceType,
+            type: 'authenticated',
+            toType: 'upload',
+            invalidate: true,
+        });
+    }
+    if (!sourceUrl) {
+        throw new Error(`No source URL to publish asset ${publicId}`);
+    }
+    return upload(creds, sourceUrl, {
+        public_id: publicId,
+        resource_type: resourceType,
+        type: 'upload',
+    });
+}
+
+/**
  * A signed delivery URL for an asset on this entry's account — the
  * same string the SDK produces for the singleton account (SHA-1 of
  * "<public_id>[.<format>]" + secret, base64url, first 8 chars).
@@ -187,5 +247,7 @@ module.exports = {
     destroyAnyType,
     upload,
     ensureAuthenticatedAsset,
+    ensurePublicAsset,
+    rename,
     signedUrl,
 };

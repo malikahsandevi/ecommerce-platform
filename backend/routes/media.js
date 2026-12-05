@@ -28,8 +28,14 @@ const {
     canonicalUrl,
     signedUrl,
     ensureAuthenticatedAsset,
+    ensurePublicAsset,
     destroyAsset,
 } = require('../utils/cloudinaryUrl');
+const {
+    deriveVisibility,
+    entityTypeForPurpose,
+    deliveryTypeForVisibility,
+} = require('../utils/mediaVisibility');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const { sendError, translateErrorMessage } = require('../utils/apiError');
@@ -335,13 +341,24 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
             uploadedBy = admin._id;
         }
 
+        // Phase A split: visibility derives from the upload context
+        // (purpose / entityType / explicit override) — see
+        // utils/mediaVisibility.js for the derivation table.
+        const visibility = deriveVisibility({
+            purpose: req.body?.purpose,
+            entityType: req.body?.entityType,
+            usage: req.body?.usage || req.body?.field,
+            override: req.body?.visibility,
+        });
+
         const uploadParams = {
             folder: folderForPurpose(req.body?.purpose),
             resource_type: 'auto',
-            // Asset protection: new uploads are authenticated-type
-            // assets — they only load through signed URLs (see
-            // utils/cloudinaryUrl.js).
-            type: 'authenticated',
+            // Phase A split: the delivery type follows the asset's
+            // visibility (utils/mediaVisibility.js) — catalog imagery
+            // uploads PUBLIC (upload-type, served unsigned), everything
+            // else stays authenticated (signed URLs only).
+            type: deliveryTypeForVisibility(visibility),
         };
         const result = (await isDefaultEntry(target))
             ? await cloudinary.uploader.upload(dataUrl, uploadParams)
@@ -358,6 +375,7 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
                 publicId: result.public_id,
                 format: result.format || extension,
                 cloudName: target.cloudName,
+                deliveryType: result.type || uploadParams.type,
             }),
             path: result.public_id,
             mimeType,
@@ -369,6 +387,10 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
             storageType: 'cloud',
             storageEntry: target.slug,
             uploadedBy,
+            entityType: ['product', 'category', 'brand', 'user', 'review', 'setting', 'other'].includes(req.body?.entityType)
+                ? req.body.entityType
+                : entityTypeForPurpose(req.body?.purpose) || 'other',
+            visibility,
             title: title || originalName,
             // No alt written → the file's name becomes the alt text.
             altText: (altText && String(altText).trim()) || originalName,
@@ -412,10 +434,17 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
     // rotated in the panel signs the very next upload, no redeploy.
     const { cloudName, apiKey, apiSecret } = credsOf(target);
     // The delivery type is part of the signed parameters: the browser's
-    // direct upload lands as an authenticated-type asset (asset
-    // protection — see utils/cloudinaryUrl.js).
+    // direct upload lands with the type the asset's visibility calls
+    // for (Phase A split — catalog purposes public/upload-type,
+    // everything else authenticated; utils/mediaVisibility.js).
+    const deliveryType = deliveryTypeForVisibility(deriveVisibility({
+        purpose: req.query.purpose,
+        entityType: req.query.entityType,
+        usage: req.query.usage || req.query.field,
+        override: req.query.visibility,
+    }));
     const signature = cloudinary.utils.api_sign_request(
-        { folder, timestamp, type: 'authenticated' },
+        { folder, timestamp, type: deliveryType },
         apiSecret
     );
     res.json({
@@ -424,7 +453,7 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
         apiKey,
         cloudName,
         folder,
-        type: 'authenticated',
+        type: deliveryType,
         entry: target.slug,
         // The ≥90% destination warning, when the policy produced one —
         // the client shows it at upload time.
@@ -439,7 +468,7 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
 // register a record that lies about the file.
 router.post('/register', protect, requireStaff, requirePermission('Media', 'create'), async (req, res) => {
     try {
-        const { publicId, resourceType, originalName, mimeType, title, altText, description, status, cloudName, entry: entrySlug } = req.body || {};
+        const { publicId, resourceType, originalName, mimeType, title, altText, description, status, cloudName, entry: entrySlug, purpose, entityType, visibility: visibilityOverride, usage } = req.body || {};
 
         if (!publicId || typeof publicId !== 'string') {
             return res.status(400).json({ message: 'publicId is required.' });
@@ -464,22 +493,42 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
         const entryCreds = credsOf(entry);
 
         const lookupType = ['image', 'video', 'raw'].includes(resourceType) ? resourceType : 'image';
-        // Asset protection: uploads now land as authenticated-type
-        // assets. Verify against that type; if an asset somehow arrived
-        // as a public upload-type asset, migrate it on the spot so the
-        // library never holds a publicly reachable file.
+        // Phase A split: the asset's visibility derives from the
+        // registration context (purpose / entityType / the folder the
+        // public_id lives in), and the asset must END UP with the
+        // matching delivery type. Verify against the expected type
+        // first; an asset that arrived with the other type is
+        // converted in place on the spot (rename/to_type for
+        // public-bound, re-delivery for private-bound) so the library
+        // never holds a file whose reachability contradicts its record.
+        const visibility = deriveVisibility({
+            purpose,
+            entityType,
+            usage,
+            publicId,
+            override: visibilityOverride,
+        });
+        const expectedType = deliveryTypeForVisibility(visibility);
+        const otherType = expectedType === 'upload' ? 'authenticated' : 'upload';
         let resource;
         try {
-            resource = await fetchResource(entry, publicId, lookupType, 'authenticated');
+            resource = await fetchResource(entry, publicId, lookupType, expectedType);
         } catch {
             try {
-                const pub = await fetchResource(entry, publicId, lookupType, 'upload');
-                resource = await ensureAuthenticatedAsset({
-                    publicId,
-                    resourceType: lookupType,
-                    sourceUrl: pub.secure_url,
-                    creds: entryCreds,
-                });
+                const found = await fetchResource(entry, publicId, lookupType, otherType);
+                resource = expectedType === 'upload'
+                    ? await ensurePublicAsset({
+                          publicId,
+                          resourceType: lookupType,
+                          sourceUrl: signedUrl(found.secure_url) || found.secure_url,
+                          creds: entryCreds,
+                      })
+                    : await ensureAuthenticatedAsset({
+                          publicId,
+                          resourceType: lookupType,
+                          sourceUrl: found.secure_url,
+                          creds: entryCreds,
+                      });
             } catch {
                 return res.status(400).json({ message: 'The uploaded file could not be verified on Cloudinary.' });
             }
@@ -519,6 +568,14 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
         if (!gate) { try { await destroyAsset(publicId, resource.resource_type, entryCreds); } catch { /* best effort */ } return; }
         const fallbackName = publicId.split('/').pop() || 'file';
         const storedOriginalName = originalName || fallbackName;
+        // The record's entityType: explicit value wins, then the
+        // purpose, then the purpose folder inside the public_id (the
+        // direct-upload registration does not always repeat the
+        // purpose, but the asset's folder always carries it).
+        const folderPurpose = (publicId.match(/ecommerce-media\/([a-z]+)\//) || [])[1];
+        const recordEntityType = ['product', 'category', 'brand', 'user', 'review', 'setting', 'other'].includes(entityType)
+            ? entityType
+            : entityTypeForPurpose(purpose) || entityTypeForPurpose(folderPurpose) || 'other';
         const media = await Media.create({
             filename: fallbackName,
             originalName: storedOriginalName,
@@ -527,6 +584,7 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
                 publicId,
                 format,
                 cloudName: entry.cloudName,
+                deliveryType: resource.type || expectedType,
             }),
             path: publicId,
             mimeType: finalMime,
@@ -538,6 +596,8 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             storageType: 'cloud',
             storageEntry: entry.slug,
             uploadedBy: req.user._id,
+            entityType: recordEntityType,
+            visibility,
             title: title || originalName || fallbackName,
             // No alt written → the file's name becomes the alt text.
             altText: (altText && String(altText).trim()) || storedOriginalName,
@@ -762,10 +822,14 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
         }
         const newEntryCreds = credsOf(newEntry);
 
-        // Asset protection: the stored URL is derived from Cloudinary's
-        // own record of the new asset (never trusted from the client)
-        // and kept in the canonical unsigned authenticated form. An
-        // asset that arrived as a public upload is migrated on the spot.
+        // Phase A split: the replacement keeps the RECORD's visibility
+        // (derived from the record when it predates the field) and
+        // must land with the matching delivery type — an asset that
+        // arrived with the other type is converted in place on the
+        // spot, exactly like /register. The stored URL is derived from
+        // Cloudinary's own record of the new asset (never trusted
+        // from the client) in the canonical unsigned form of its real
+        // delivery type.
         const resourceTypeOf = (mime) =>
             mime?.startsWith('video/')
                 ? 'video'
@@ -773,18 +837,32 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
                   ? 'raw'
                   : 'image';
         const newResourceType = resourceTypeOf(mimeType || media.mimeType);
+        const visibility = deriveVisibility({
+            entityType: media.entityType,
+            publicId: media.path || media.url,
+            override: media.visibility,
+        });
+        const expectedType = deliveryTypeForVisibility(visibility);
+        const otherType = expectedType === 'upload' ? 'authenticated' : 'upload';
         let resource;
         try {
-            resource = await fetchResource(newEntry, publicId, newResourceType, 'authenticated');
+            resource = await fetchResource(newEntry, publicId, newResourceType, expectedType);
         } catch {
             try {
-                const pub = await fetchResource(newEntry, publicId, newResourceType, 'upload');
-                resource = await ensureAuthenticatedAsset({
-                    publicId,
-                    resourceType: newResourceType,
-                    sourceUrl: pub.secure_url,
-                    creds: newEntryCreds,
-                });
+                const found = await fetchResource(newEntry, publicId, newResourceType, otherType);
+                resource = expectedType === 'upload'
+                    ? await ensurePublicAsset({
+                          publicId,
+                          resourceType: newResourceType,
+                          sourceUrl: signedUrl(found.secure_url) || found.secure_url,
+                          creds: newEntryCreds,
+                      })
+                    : await ensureAuthenticatedAsset({
+                          publicId,
+                          resourceType: newResourceType,
+                          sourceUrl: found.secure_url,
+                          creds: newEntryCreds,
+                      });
             } catch {
                 return res.status(400).json({ message: 'The replacement file could not be verified on Cloudinary.' });
             }
@@ -794,6 +872,7 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
             publicId,
             format: String(resource.format || format || '').toLowerCase(),
             cloudName: newEntry.cloudName,
+            deliveryType: resource.type || expectedType,
         });
 
         const oldUrl = media.url;
@@ -805,6 +884,7 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
 
         media.url = url;
         media.path = publicId;
+        media.visibility = visibility;
         media.storageEntry = newEntry.slug;
         if (typeof resource.bytes === 'number') media.size = resource.bytes;
         else if (typeof size === 'number' && size >= 0) media.size = size;
@@ -922,7 +1002,12 @@ router.post('/protect-migration', protect, requirePermission('Media', 'edit'), a
 
         // An asset needs work when any stored reference is not already
         // the canonical authenticated form (or when forced to re-verify).
+        // Phase A: catalog assets (public folders) are PUBLIC now and
+        // are never re-privatised by this legacy migration — the
+        // public/private conversion lives in
+        // scripts/migrate-media-visibility.js.
         const pending = [...assets.values()].filter(({ parts, refs }) => {
+            if (deriveVisibility({ publicId: parts.publicId }) === 'public') return false;
             if (force) return true;
             const canonical = canonicalUrl(parts);
             return [...refs].some((ref) => ref !== canonical);
@@ -1146,10 +1231,14 @@ router.post('/folder-migration', protect, requirePermission('Media', 'edit'), as
                 }
                 if (!found) throw new Error('asset not found on Cloudinary');
 
-                // A public asset is re-delivered as authenticated
-                // first (same public_id), so the rename below keeps
-                // the protected delivery type.
-                if (dtype === 'upload') {
+                // A public asset in a PRIVATE context is re-delivered
+                // as authenticated first (same public_id), so the
+                // rename below keeps the protected delivery type.
+                // Phase A: assets owned by catalog contexts (products /
+                // categories / brands / settings) are PUBLIC — they
+                // keep their upload delivery type through the move.
+                const publicContext = ['products', 'categories', 'brands', 'settings'].includes(item.folder);
+                if (dtype === 'upload' && !publicContext) {
                     await ensureAuthenticatedAsset({
                         publicId: item.fromPath,
                         resourceType: item.parts.resourceType,
@@ -1177,11 +1266,11 @@ router.post('/folder-migration', protect, requirePermission('Media', 'edit'), as
                     invalidate: true,
                 });
 
-                // Verify the moved asset answers as authenticated —
-                // protection must survive the move.
+                // Verify the moved asset answers in its (preserved)
+                // delivery type — the split must survive the move.
                 await cloudinary.api.resource(item.toPath, {
                     resource_type: item.parts.resourceType,
-                    type: 'authenticated',
+                    type: dtype,
                 });
 
                 processed.push({

@@ -1,14 +1,20 @@
 // Cloudinary asset protection — one helper for the whole backend.
 //
-// Delivery model: every asset this API stores is an AUTHENTICATED-type
-// asset on Cloudinary. The URL kept in the database is the canonical
-// UNSIGNED authenticated URL — opened directly (pasted into a browser,
-// hotlinked from another site) it answers 401. The API never serves
-// that stored string to the admin: responses pass through signForResponse
-// below, which rewrites every stored Cloudinary URL into a SIGNED
-// delivery URL (cloudinary.url with sign_url) that loads normally.
-// Anything the client sends back is canonicalised again on the way in
-// (canonicaliseDeep), so signed URLs never leak into stored records.
+// Delivery model (Phase A split, 2026-12-05): assets are PUBLIC or
+// PRIVATE according to utils/mediaVisibility.js. CATALOG assets
+// (product/category/brand imagery, store logo/favicon) are PUBLIC:
+// `upload`-type on Cloudinary, stored as the canonical UNSIGNED
+// upload URL, and the response signer passes them through untouched
+// (byte-identical, CDN-cacheable). SENSITIVE assets (avatars, return
+// photos, customer uploads, invoices/documents) stay PRIVATE:
+// AUTHENTICATED-type assets whose stored URL is the canonical
+// UNSIGNED authenticated URL — opened directly it answers 401 — and
+// responses pass through signForResponse below, which rewrites every
+// stored authenticated URL into a SIGNED delivery URL
+// (cloudinary.url with sign_url) that loads normally. Anything the
+// client sends back is canonicalised again on the way in
+// (canonicaliseDeep), so signed URLs never leak into stored records
+// and an upload-type URL is never rewritten into an authenticated one.
 //
 // Expiry note: the installed SDK (cloudinary@2.7) ignores `expires_at`
 // for delivery URLs (it is only honoured by private_download_url), so
@@ -73,16 +79,25 @@ function parseCloudinaryUrl(value) {
     };
 }
 
-/** The canonical STORED form: authenticated type, no signature, no version. */
-function canonicalUrl({ resourceType, publicId, format, cloudName: urlCloudName }) {
+/**
+ * The canonical STORED form: the asset's REAL delivery type (preserved
+ * from the parsed parts / upload result), no signature, no version.
+ * Only an unknown/unparseable type falls back to 'authenticated' —
+ * the legacy default every pre-split record was stored with.
+ */
+function canonicalUrl({ resourceType, publicId, format, cloudName: urlCloudName, deliveryType }) {
     const suffix = format ? `.${format}` : '';
-    return `https://res.cloudinary.com/${urlCloudName || cloudName()}/${resourceType}/authenticated/${publicId}${suffix}`;
+    const type = DELIVERY_TYPES.includes(deliveryType) ? deliveryType : 'authenticated';
+    return `https://res.cloudinary.com/${urlCloudName || cloudName()}/${resourceType}/${type}/${publicId}${suffix}`;
 }
 
 /** A signed delivery URL for one stored URL (or an already-signed one). */
 function signedUrl(value) {
     const parts = parseCloudinaryUrl(value);
     if (!parts) return value;
+    // PUBLIC assets are delivered unsigned: an upload-type URL passes
+    // through byte-identical — no s-- signature segment is ever added.
+    if (parts.deliveryType === 'upload') return value;
     if (parts.cloudName && parts.cloudName !== cloudName()) {
         // An asset on another entry's account: sign with THAT entry's
         // secret. Unknown cloud (not one of our entries) → untouched.
@@ -220,6 +235,58 @@ async function ensureAuthenticatedAsset({ publicId, resourceType, sourceUrl, cre
 }
 
 /**
+ * Make sure an asset exists as a PUBLIC (upload-type) copy — the
+ * mirror of ensureAuthenticatedAsset for catalog imagery. Converts
+ * an authenticated asset IN PLACE via the Upload API rename route
+ * (`to_type: 'upload'`, same public_id; see the Cloudinary Upload
+ * API reference — rename modifies the public ID "or optionally the
+ * delivery type"). Idempotent: an asset that is already upload-type
+ * is returned as-is. Pass `creds` for a non-default storage entry.
+ */
+async function ensurePublicAsset({ publicId, resourceType, sourceUrl, creds }) {
+    if (creds && creds.cloudName && creds.cloudName !== cloudName()) {
+        return cloudinaryClient.ensurePublicAsset(creds, {
+            publicId,
+            resourceType,
+            sourceUrl,
+        });
+    }
+    try {
+        return await cloudinary.api.resource(publicId, {
+            resource_type: resourceType,
+            type: 'upload',
+        });
+    } catch {
+        /* not public yet — convert or upload below */
+    }
+    let authed = null;
+    try {
+        authed = await cloudinary.api.resource(publicId, {
+            resource_type: resourceType,
+            type: 'authenticated',
+        });
+    } catch {
+        authed = null;
+    }
+    if (authed) {
+        return cloudinary.uploader.rename(publicId, publicId, {
+            resource_type: resourceType,
+            type: 'authenticated',
+            to_type: 'upload',
+            invalidate: true,
+        });
+    }
+    if (!sourceUrl) {
+        throw new Error(`No source URL to publish asset ${publicId}`);
+    }
+    return cloudinary.uploader.upload(sourceUrl, {
+        public_id: publicId,
+        resource_type: resourceType,
+        type: 'upload',
+    });
+}
+
+/**
  * Destroy an asset in whichever delivery type it exists (best effort).
  * Pass `creds` when the asset lives on a NON-default storage entry —
  * the destroy then runs against THAT entry's account.
@@ -252,6 +319,7 @@ module.exports = {
     responseSigner,
     requestCanonicaliser,
     ensureAuthenticatedAsset,
+    ensurePublicAsset,
     destroyAsset,
     RESOURCE_TYPES,
     DELIVERY_TYPES,

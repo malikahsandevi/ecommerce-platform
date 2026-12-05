@@ -2,7 +2,7 @@ const express = require('express');
 const Setting = require('../models/Setting');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { protect } = require('../middleware/auth');
-const { orderLimiter, paymentLimiter } = require('../middleware/rateLimit');
+const { orderLimiter, paymentLimiter, guestTrackLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
 const {
     getStoreConfig,
@@ -19,6 +19,7 @@ const {
     createPaypalSession,
     capturePaypalPayment,
     trackOrder,
+    trackGuestOrder,
     trackSignInGate,
     reviewSignInGate,
     submitReview,
@@ -103,6 +104,11 @@ router.post('/orders/:id/paypal-capture', paymentLimiter, capturePaypalPayment);
 // refusal, then the standard customer guard stack applies and the
 // controller checks the order actually belongs to the caller.
 router.post('/track', trackSignInGate, protect, requireCustomer, trackOrder);
+// Guest tracking (Phase A): PUBLIC, no sign-in gate — the caller
+// proves ownership with the order number + the checkout email or
+// phone, every failure answers the identical 404, and the endpoint
+// carries its own tight rate limit (10/min/IP).
+router.post('/track-guest', guestTrackLimiter, trackGuestOrder);
 // Reviews are account-only: the gate gives a guest the human
 // refusal, then the standard customer guard stack applies and
 // the review is attributed to the signed-in account.

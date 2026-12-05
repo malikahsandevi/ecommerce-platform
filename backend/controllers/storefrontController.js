@@ -12,6 +12,7 @@ const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../
 const { paletteById, resolvePaletteId } = require('../config/palettes');
 const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, findPaymentIntentsForOrder, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
 const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
+const { isProviderEnabled, resolveStripeIfEnabled, resolvePaypalIfEnabled } = require('../utils/paymentProviders');
 const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
 const cloudinary = require('../config/cloudinary');
@@ -146,15 +147,27 @@ const resolveStorefrontAppearance = (appearance) => {
 
 const getStoreConfig = async (req, res) => {
     try {
-        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general paymentMethods appearance').lean();
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general paymentMethods appearance storeInfo').lean();
         const general = settings?.general || {};
-        // Resolved ONCE: can the "Stripe" method actually take a card
-        // right now (active Stripe entry + secret key in Settings →
-        // Payments)? Drives both the boolean below and the auto-offered
-        // method — no keys or entry details ever leave the backend.
-        const stripeCheckout = await resolveStripeCheckout();
+        // Resolved ONCE through the payment-providers abstraction: a
+        // gateway offers its method only when it is ENABLED in
+        // Settings (paymentGateways flag) AND configured (active
+        // entry + keys in Settings → Payments). Drives both the
+        // booleans below and the auto-offered methods — no keys or
+        // entry details ever leave the backend.
+        const stripeCheckout = await resolveStripeIfEnabled();
+        const paypalCheckout = await resolvePaypalIfEnabled();
         const paymentMethods = (settings?.paymentMethods || [])
             .filter((method) => method && method.enabled !== false && method.name)
+            // A stored Stripe/PayPal entry is served only while its
+            // provider is available — a disabled gateway never shows
+            // at checkout, whatever the legacy list still carries.
+            .filter((method) => {
+                const name = String(method.name).trim().toLowerCase();
+                if (name === 'stripe') return stripeCheckout !== null;
+                if (name === 'paypal') return paypalCheckout !== null;
+                return true;
+            })
             .map((method) => ({ name: method.name, description: method.description || '' }));
         // Cash on Delivery is the system's built-in method — the
         // order flow, the COD auto-paid-on-delivery automation and
@@ -173,25 +186,42 @@ const getStoreConfig = async (req, res) => {
         if (stripeCheckout && !paymentMethods.some((method) => String(method.name).trim().toLowerCase() === 'stripe')) {
             paymentMethods.push({ name: 'Stripe', description: '' });
         }
-        // Same auto-offer rule for PayPal: a configured PayPal gateway
-        // offers its method itself (the legacy list is not editable),
-        // appended only when the stored list doesn't already carry
-        // one under that name. Other catalogue gateways have no
-        // checkout consumer and are never auto-offered.
-        const paypalCheckout = await resolvePaypalCheckout();
+        // Same auto-offer rule for PayPal: an enabled + configured
+        // PayPal gateway offers its method itself (the legacy list is
+        // not editable), appended only when the stored list doesn't
+        // already carry one under that name. Other catalogue gateways
+        // have no checkout consumer and are never auto-offered.
         if (paypalCheckout && !paymentMethods.some((method) => String(method.name).trim().toLowerCase() === 'paypal')) {
             paymentMethods.push({ name: 'PayPal', description: '' });
         }
+        const address = settings?.storeInfo?.address || {};
         res.json({
             appearance: resolveStorefrontAppearance(settings?.appearance),
             storeName: general.storeName || '',
             tagline: general.storeTagline || '',
             logo: general.logo || '',
             favicon: general.favicon || '',
-            currency: general.currency || 'USD',
+            currency: general.currency || 'PKR',
             timeZone: general.timeZone || 'Asia/Karachi',
             contactEmail: general.storeEmail || '',
             phone: general.phone || '',
+            // Public contact channels (Phase A): plain fields, empty
+            // string when unset — the storefront hides empty ones.
+            whatsapp: general.whatsapp || '',
+            workingHours: general.workingHours || '',
+            socials: {
+                facebook: general.socialFacebook || '',
+                instagram: general.socialInstagram || '',
+                tiktok: general.socialTiktok || '',
+            },
+            address: {
+                addressLine1: address.addressLine1 || '',
+                addressLine2: address.addressLine2 || '',
+                city: address.city || '',
+                state: address.state || '',
+                postalCode: address.postalCode || '',
+                country: address.country || '',
+            },
             paymentMethods,
             stripePayAvailable: stripeCheckout !== null,
             // The publishable key is public by design (it ships in
@@ -698,10 +728,10 @@ const orderCanPayOnline = async (order) => {
     if (order.paymentStatus === 'paid' || order.status === 'cancelled' || order.status === 'refunded') return false;
     if (!(Number(order.total) > 0)) return false;
     if (isStripePaymentMethod(order.paymentMethod)) {
-        return Boolean(await resolveStripeCheckout());
+        return Boolean(await resolveStripeIfEnabled());
     }
     if (isPaypalPaymentMethod(order.paymentMethod)) {
-        return Boolean(await resolvePaypalCheckout());
+        return Boolean(await resolvePaypalIfEnabled());
     }
     return false;
 };
@@ -725,6 +755,9 @@ const createStripeSession = async (req, res) => {
         }
         if (!isStripePaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with online card payment.' });
+        }
+        if (!(await isProviderEnabled('stripe'))) {
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         const stripe = await resolveStripeCheckout();
         if (!stripe) {
@@ -791,6 +824,9 @@ const createStripePaymentIntent = async (req, res) => {
         }
         if (!isStripePaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with online card payment.' });
+        }
+        if (!(await isProviderEnabled('stripe'))) {
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         const stripe = await resolveStripeCheckout();
         if (!stripe) {
@@ -869,6 +905,9 @@ const verifyStripePayment = async (req, res) => {
         const paymentRef = String(order.paymentId || '').trim();
         if (!paymentRef.startsWith('pi_') && !paymentRef.startsWith('cs_')) {
             return res.status(400).json({ message: 'This order has no card payment to verify yet.' });
+        }
+        if (!(await isProviderEnabled('stripe'))) {
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         const stripe = await resolveStripeCheckout();
         if (!stripe) {
@@ -1001,6 +1040,9 @@ const createPaypalSession = async (req, res) => {
         if (!isPaypalPaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with PayPal.' });
         }
+        if (!(await isProviderEnabled('paypal'))) {
+            return res.status(403).json({ message: 'This payment method is not available.' });
+        }
         const paypal = await resolvePaypalCheckout();
         if (!paypal) {
             return res.status(503).json({ message: 'PayPal payment is not available right now.' });
@@ -1066,6 +1108,9 @@ const capturePaypalPayment = async (req, res) => {
         if (!paypalOrderId) {
             return res.status(400).json({ message: 'The PayPal payment reference is missing.' });
         }
+        if (!(await isProviderEnabled('paypal'))) {
+            return res.status(403).json({ message: 'This payment method is not available.' });
+        }
         const paypal = await resolvePaypalCheckout();
         if (!paypal) {
             return res.status(503).json({ message: 'PayPal payment is not available right now.' });
@@ -1092,6 +1137,88 @@ const capturePaypalPayment = async (req, res) => {
             { orderId: order._id, customerId: order.user || undefined },
         );
         return res.json({ paid: true });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+// ── Guest order tracking (Phase A) ─────────────────────────────
+// PUBLIC counterpart of the account-only tracking below: a guest
+// proves the order is theirs with the order number PLUS the email
+// or phone given at checkout. Every failure — no such order, wrong
+// email, wrong phone, missing fields — returns the IDENTICAL 404
+// body, so the endpoint never confirms whether an order number
+// exists. The success payload is deliberately minimal: status,
+// items (names + quantities), money totals, courier facts and a
+// MASKED phone. No email, no street address, no internal ids.
+const GUEST_TRACK_NOT_FOUND = { message: 'No order matches those details.' };
+
+const phoneDigits = (value) => String(value || '').replace(/\D/g, '');
+
+// Phone comparison tolerant of how PK numbers get typed: local
+// 03XX-XXXXXXX, international +92 3XX XXXXXXX and bare digit strings
+// all reduce to the same trailing-10-digit significant part.
+const phonesMatch = (given, stored) => {
+    const a = phoneDigits(given);
+    const b = phoneDigits(stored);
+    if (!a || !b) return false;
+    if (a.length < 10 || b.length < 10) return a === b;
+    return a.slice(-10) === b.slice(-10);
+};
+
+// 03001234567 → "03**-***4567": first two and last four digits only.
+const maskPhone = (phone) => {
+    const digits = phoneDigits(phone);
+    if (!digits) return '';
+    return `${digits.slice(0, 2)}**-***${digits.slice(-4)}`;
+};
+
+// @desc    Track an order as a guest: order number + checkout email
+//          or phone.
+// @route   POST /api/storefront/track-guest
+// @access  Public (rate-limited at the route: 10/min/IP)
+const trackGuestOrder = async (req, res) => {
+    const fail = () => res.status(404).json({ ...GUEST_TRACK_NOT_FOUND });
+    try {
+        const orderNumber = String(req.body?.orderNumber || '').trim().toUpperCase();
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const phone = String(req.body?.phone || '').trim();
+        if (!orderNumber || (!email && !phone)) return fail();
+        const order = await Order.findOne({ orderNumber, ...NOT_DELETED })
+            .populate('user', 'email phone')
+            .lean();
+        if (!order) return fail();
+        const emailMatches = email !== '' && String(order.user?.email || '').toLowerCase() === email;
+        const phoneMatches = phone !== '' && phonesMatch(phone, order.user?.phone);
+        if (!emailMatches && !phoneMatches) return fail();
+
+        const config = await getShippingConfig();
+        const shipment = shipmentBlock(config, order);
+        const timeline = [{ status: 'pending', at: order.createdAt }];
+        if (order.shippedAt) timeline.push({ status: 'shipped', at: order.shippedAt });
+        if (order.deliveredAt) timeline.push({ status: 'delivered', at: order.deliveredAt });
+        if (order.status === 'cancelled' || order.status === 'refunded') {
+            timeline.push({ status: order.status, at: order.updatedAt || null });
+        }
+        const storedPhone = String(order.user?.phone || '').trim();
+        return res.json({
+            orderNumber: order.orderNumber,
+            status: order.status,
+            timeline,
+            items: (order.items || []).map((item) => ({ name: item.name, quantity: item.quantity })),
+            subtotal: order.subtotal,
+            discount: order.discount,
+            shippingCost: order.shippingCost,
+            total: order.total,
+            paymentMethod: order.paymentMethod,
+            paymentStatus: order.paymentStatus,
+            courierName: shipment.courierName,
+            trackingNumber: shipment.trackingNumber,
+            trackingUrl: shipment.trackingUrl,
+            ...(storedPhone ? { phoneMasked: maskPhone(storedPhone) } : {}),
+            city: order.shippingAddress?.city || '',
+            createdAt: order.createdAt,
+        });
     } catch (error) {
         return sendError(res, error, 500);
     }
@@ -1636,6 +1763,9 @@ const updateMyAvatar = async (req, res) => {
         }
         const fallback = await getDefaultStorageEntry();
         const isDefault = Boolean(fallback) && target.slug === fallback.slug;
+        // Avatars are PRIVATE (Phase A split): they upload as
+        // authenticated-type and the stored URL records that type, so
+        // the response signer keeps signing them — never public.
         const uploadParams = { folder: AVATAR_FOLDER, resource_type: 'image', type: 'authenticated' };
         const result = isDefault
             ? await cloudinary.uploader.upload(dataUrl, uploadParams)
@@ -1654,6 +1784,7 @@ const updateMyAvatar = async (req, res) => {
             publicId: result.public_id,
             format: result.format || mimeType.split('/')[1],
             cloudName: target.cloudName,
+            deliveryType: 'authenticated',
         });
         await user.save();
         const { cart, wishlist } = await populatedLists(user);
@@ -1863,6 +1994,7 @@ module.exports = {
     createPaypalSession,
     capturePaypalPayment,
     trackOrder,
+    trackGuestOrder,
     trackSignInGate,
     reviewSignInGate,
     submitReview,
