@@ -40,7 +40,11 @@ const settingSections = new Set([
     'notifications',
     'integrations',
     'appearance',
-    'shipping'
+    'shipping',
+    // Online gateway enablement flags (Phase A): plain booleans,
+    // round-tripped like any other section — the payment-providers
+    // abstraction reads them to decide checkout availability.
+    'paymentGateways'
 ]);
 
 const arraySections = new Set(['integrations']);
@@ -821,6 +825,13 @@ const normalizeSection = (section, value, currentValue) => {
     }
     if (section === 'general' && value.monthlyTarget !== undefined) {
         normalized.monthlyTarget = parseCurrencyNumber(value.monthlyTarget, 'monthlyTarget');
+    }
+    if (section === 'paymentGateways') {
+        // Only genuine booleans may land in the flags — anything else
+        // in the payload is coerced by truthiness of an explicit true.
+        for (const key of ['stripeEnabled', 'paypalEnabled']) {
+            if (value[key] !== undefined) normalized[key] = value[key] === true;
+        }
     }
     if (section === 'storeInfo' && value.address) {
         normalized.address = {

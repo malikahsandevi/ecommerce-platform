@@ -178,12 +178,21 @@ const settingSchema = new mongoose.Schema(
       storeTagline: { type: String, default: "" },
       storeEmail: { type: String, default: "" },
       phone: { type: String, default: "" },
+      // Public contact channels served by the storefront config
+      // (hide-if-empty on the storefront: a blank field is simply
+      // not rendered). WhatsApp is the number shoppers message;
+      // workingHours is free text like "Mon–Sat, 9am–9pm".
+      whatsapp: { type: String, default: "" },
+      workingHours: { type: String, default: "" },
+      socialFacebook: { type: String, default: "" },
+      socialInstagram: { type: String, default: "" },
+      socialTiktok: { type: String, default: "" },
       timeZone: { type: String, default: "Asia/Karachi" },
       language: { type: String, default: "English" },
       // ISO 4217 code of the store's currency. The admin formats every
       // money figure with this currency's symbol; stored amounts are
       // plain numbers and are never converted.
-      currency: { type: String, default: "USD" },
+      currency: { type: String, default: "PKR" },
       // Returns window (Phase 11): days after delivery during which
       // a customer may request a return. Default 14.
       returnWindowDays: { type: Number, default: 14 },
@@ -218,6 +227,17 @@ const settingSchema = new mongoose.Schema(
         enabled: { type: Boolean, default: true },
       },
     ],
+
+    // 3a. Online gateway enablement (Phase A) — the Stripe/PayPal
+    // code and credentials stay in place regardless; a gateway can
+    // only take checkout payments when its flag here is explicitly
+    // true AND it is configured (utils/paymentProviders). Both ship
+    // DISABLED: the store is COD-only until the owner turns a
+    // gateway on in Settings → Payment Methods.
+    paymentGateways: {
+      stripeEnabled: { type: Boolean, default: false },
+      paypalEnabled: { type: Boolean, default: false },
+    },
 
     // 4. Shipping Settings — the Shipping centre (see the
     // sub-document schemas above). The first three fields are the
