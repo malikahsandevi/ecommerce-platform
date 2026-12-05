@@ -5,7 +5,10 @@ A full-stack e-commerce system built with the MERN stack: a REST API backend
 products, orders, customers, reviews, coupons and settings.
 
 > This repository contains the backend API and the admin dashboard. The
-> customer-facing storefront is not part of this repo.
+> customer-facing storefront is not part of this repo — it lives in its
+> own repository:
+> [malikahsandevi/storefront](https://github.com/malikahsandevi/storefront)
+> (live: https://storefront-gilt-xi.vercel.app).
 
 ## What's Inside
 
@@ -68,10 +71,25 @@ npm run dev                  # http://localhost:3000
 
 ## Deployment Notes
 
-- **Backend:** any Node host (Render, Railway, a VPS) with the `.env` values
-  set; needs a MongoDB Atlas connection string in `MONGO_URI`.
-- **Admin:** Vercel — set `NEXT_PUBLIC_API_URL` to the deployed backend's
-  `/api` URL.
+Both parts deploy on **Vercel** from this one repo, as two separate
+projects (step-by-step: [DEPLOY.md](DEPLOY.md)):
+
+- **Backend:** Vercel project with **Root Directory: `backend`** —
+  `backend/vercel.json` routes every request to the serverless entry
+  `backend/api/index.js`. The MongoDB connection is cached across warm
+  invocations (`backend/config/db.js`), so serverless requests reuse one
+  connection instead of reconnecting per request. The only environment
+  variable the backend needs on Vercel is `MONGO_URI` (the MongoDB Atlas
+  connection string) — every other credential (Cloudinary, payment
+  gateways, JWT, …) is stored in the database Settings store and managed
+  from the admin panel, with environment values only as a fallback.
+  `ADMIN_EMAIL` / `ADMIN_PASSWORD` are seed-only: they create the first
+  Super Admin account, after which the password lives hashed in the DB.
+- **Admin:** Vercel project with **Root Directory: `admin`** — set
+  `NEXT_PUBLIC_API_URL` to the deployed backend's `/api` URL.
+- **Storefront:** separate repo and Vercel project —
+  https://github.com/malikahsandevi/storefront
+  (live: https://storefront-gilt-xi.vercel.app).
 - Never commit a real `.env` file — it is git-ignored by default here.
 
 ## Author
