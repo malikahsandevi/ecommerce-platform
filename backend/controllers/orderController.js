@@ -3,6 +3,7 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
 const { logActivity, actorExtra } = require('../utils/activity');
+const { formatStoreMoney } = require('../utils/money');
 const { resolveCoupon, recordCouponUse, releaseCouponUse, claimCouponUse } = require('../utils/coupon');
 const { sendOrderConfirmationEmail, sendOrderStatusEmail, sendReviewRequestEmail } = require('../utils/emailTemplates');
 const { NOT_DELETED } = require('../utils/softDelete');
@@ -876,7 +877,7 @@ const createOrder = async (req, res) => {
             : null;
         await logActivity(
             'PURCHASE',
-            `Order ${order.orderNumber} placed by ${customerLabel(userDoc)} — $${Number(order.total || 0).toFixed(2)}`,
+            `Order ${order.orderNumber} placed by ${customerLabel(userDoc)} — ${await formatStoreMoney(order.total)}`,
             { orderId: order._id, customerId: order.user || undefined }
         );
         if (stockOut) await logLowStockAlerts(order.items);

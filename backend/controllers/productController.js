@@ -3,6 +3,7 @@ const Category = require('../models/Category');
 const Brand = require('../models/Brand');
 const mongoose = require('mongoose');
 const { logActivity, actorExtra } = require('../utils/activity');
+const { formatStoreMoney } = require('../utils/money');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
@@ -291,7 +292,7 @@ const updateProduct = async (req, res) => {
         if (before && req.body.price !== undefined && Number(req.body.price) !== before.price) {
             await logActivity(
                 'PRICE_UPDATE',
-                `Price updated for ${product.name}: $${before.price} → $${product.price}`,
+                `Price updated for ${product.name}: ${await formatStoreMoney(before.price)} → ${await formatStoreMoney(product.price)}`,
                 { productId: product._id },
                 actorExtra(req, 'Products', 'product', product._id)
             );

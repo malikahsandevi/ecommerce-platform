@@ -59,7 +59,7 @@ function localizedDescription(description: string, t: Translate): string {
       .replace("{rating}", m[1])
       .replace("{product}", m[2]);
   }
-  m = description.match(/^Price updated for (.+): (\$[\d.,]+) → (\$[\d.,]+)$/);
+  m = description.match(/^Price updated for (.+): (.+) → (.+)$/);
   if (m) {
     return t("Price updated for {product}: {oldPrice} → {newPrice}")
       .replace("{product}", m[1])
@@ -72,7 +72,7 @@ function localizedDescription(description: string, t: Translate): string {
       .replace("{product}", m[1])
       .replace("{stock}", m[2]);
   }
-  m = description.match(/^Order (.+) placed by (.+) — (\$[\d.,]+)$/);
+  m = description.match(/^Order (.+) placed by (.+) — (.+)$/);
   if (m) {
     return t("Order {order} placed by {customer} — {total}")
       .replace("{order}", m[1])
