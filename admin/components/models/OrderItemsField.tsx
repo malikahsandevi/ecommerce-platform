@@ -43,6 +43,13 @@ export interface OrderLineDraft {
   quantity: number;
   /** The chosen combination's label for a variant product (Phase 10). */
   variant?: string;
+  /** The line's order-time unit price snapshot (existing orders).
+   *  In read-only edit mode the line prices from this — the order's
+   *  real total — never from the live catalogue. */
+  price?: number;
+  /** The line's order-time product name snapshot (existing orders):
+   *  labels the product picker when the product itself is gone. */
+  name?: string;
 }
 
 interface OrderItemsFieldProps {
@@ -92,9 +99,23 @@ export default function OrderItemsField({
             product: line?.product ? String(line.product) : "",
             quantity: Number.isFinite(qty) && qty >= 0 ? qty : 1,
             variant: line?.variant ? String(line.variant) : "",
+            price: typeof line?.price === "number" ? line.price : undefined,
+            name: line?.name ? String(line.name) : "",
           };
         })
       : [{ product: "", quantity: 1 }];
+
+  // The picker's options plus one entry per line whose product is no
+  // longer in the catalogue (deleted since the order was placed):
+  // the line still shows WHAT was ordered, from its name snapshot,
+  // instead of an empty "Select a product" box.
+  const pickerOptions: SelectOption[] = (() => {
+    const known = new Set(options.map((option) => String(option.value)));
+    const extra = lines
+      .filter((line) => line.product && !known.has(line.product))
+      .map((line) => ({ value: line.product, label: line.name || line.product }));
+    return extra.length ? [...options, ...extra] : options;
+  })();
 
   // The combinations a product offers (Phase 10) — empty for simple
   // products, in which case every helper below behaves exactly as it
@@ -112,6 +133,11 @@ export default function OrderItemsField({
     Boolean(line.product) && variantsOf(line.product).length > 0 && !variantItemOf(line);
 
   const priceOf = (line: OrderLineDraft) => {
+    // Read-only (an existing order): the line's own price snapshot is
+    // the order's real price. Re-pricing from the live catalogue made
+    // the Edit form open with Rs 0.00 totals whenever the product had
+    // been repriced, renamed, variant-changed or deleted since.
+    if (disabled && typeof line.price === "number") return line.price;
     const item = variantItemOf(line);
     if (item) return Number(item.price) || 0;
     if (variantsOf(line.product).length) return 0;
@@ -223,7 +249,7 @@ export default function OrderItemsField({
               <div className="flex-1 min-w-0">
                 <Select
                   value={line.product}
-                  options={options.map((option) => ({ ...option, label: t(option.label) }))}
+                  options={pickerOptions.map((option) => ({ ...option, label: t(option.label) }))}
                   onChange={(val) => {
                     // A product change clears the combination — the
                     // old label names nothing on the new product.

@@ -138,7 +138,28 @@ const PAYMENT_METHOD_OPTIONS = [
   { label: "Credit / Debit Card", value: "card" },
   { label: "Bank Transfer", value: "bank_transfer" },
   { label: "JazzCash / EasyPaisa", value: "wallet" },
+  { label: "Stripe", value: "stripe" },
+  { label: "PayPal", value: "paypal" },
 ];
+
+// Orders placed on the storefront store the payment method's display
+// NAME ("Cash on Delivery", "Stripe", …) — the backend keeps it
+// verbatim — while this form's select works in option values. Map the
+// stored value onto an option value so the Edit form opens showing
+// the order's real method instead of the empty placeholder; an
+// unrecognised name passes through untouched rather than being
+// silently rewritten to COD.
+const paymentMethodFormValue = (raw?: string): string => {
+  const value = String(raw || "").trim().toLowerCase();
+  if (!value) return "cod";
+  if (value === "cod" || value.includes("cash on delivery")) return "cod";
+  if (value.includes("bank")) return "bank_transfer";
+  if (value.includes("jazzcash") || value.includes("easypaisa") || value.includes("wallet")) return "wallet";
+  if (value.includes("stripe")) return "stripe";
+  if (value.includes("paypal")) return "paypal";
+  if (value.includes("card")) return "card";
+  return String(raw || "").trim();
+};
 
 export const orderConfig = {
   routeTitle: "Orders",
@@ -309,9 +330,15 @@ export const orderConfig = {
         product: typeof item?.product === "string" ? item.product : "",
         quantity: item?.quantity || 1,
         variant: item?.variant || "",
+        // The line's own order-time snapshots: the read-only editor
+        // prices from these (the order's real totals), not from the
+        // live catalogue — a repriced, variant-mismatched or deleted
+        // product must not turn the order's totals into Rs 0.00.
+        price: typeof item?.price === "number" ? item.price : undefined,
+        name: item?.name || "",
       })),
       status: order.status || "pending",
-      paymentMethod: order.paymentMethod || "cod",
+      paymentMethod: paymentMethodFormValue(order.paymentMethod),
       paymentStatus: order.paymentStatus || "pending",
       shippingCarrier: order.shippingCarrier || "",
       trackingNumber: order.trackingNumber || "",
