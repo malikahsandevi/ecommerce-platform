@@ -24,5 +24,9 @@ const activityLogSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+// The activity list sorts newest-first and date-filters on createdAt;
+// every other time-sorted model carries this index — this one was missed.
+activityLogSchema.index({ createdAt: -1 });
+
 module.exports = mongoose.model('ActivityLog', activityLogSchema);
 
