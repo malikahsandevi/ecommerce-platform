@@ -2,10 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Bar,
+  Area,
   CartesianGrid,
   ComposedChart,
-  Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -90,9 +89,8 @@ function ChartTooltip({
 }
 
 /**
- * Revenue Analytics: Bars + Line combo (Ahsan's picked style) — Orders
- * as muted bars, Revenue as the primary-colour line over them, over a
- * range the admin picks.
+ * Revenue Analytics in the EzMart reference style: Revenue (solid orange)
+ * and Orders (dashed light orange) lines over a range the admin picks.
  * The range control uses the admin's ONE standard Filter-by-Date format
  * (Ahsan's order — the same presets as every list page): "Last 7 Days",
  * "Last 30 Days", "Last 90 Days" or "Custom" (the shared
@@ -249,7 +247,7 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
         />
       </div>
 
-      {/* Legend — line swatch = Revenue, bar swatch = Orders */}
+      {/* Legend — mirrors the reference (solid = Revenue, dashed = Order) */}
       <div className="flex items-center gap-5 mt-2 mb-1 text-[11px] font-medium text-(--text-muted)">
         <span className="inline-flex items-center gap-2">
           <span
@@ -260,8 +258,8 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
         </span>
         <span className="inline-flex items-center gap-2">
           <span
-            className="inline-block w-5 h-[10px] rounded-t-[3px]"
-            style={{ backgroundColor: ORDERS_COLOR }}
+            className="inline-block w-5 border-t-[2.5px] border-dashed rounded"
+            style={{ borderColor: ORDERS_COLOR }}
           />
           {t("Order")}
         </span>
@@ -275,6 +273,22 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
               started flush at the box edge and read as clipped/cramped
               at narrower card widths (Ahsan's mark on the $ labels). */}
           <ComposedChart data={data} margin={{ top: 10, right: 6, left: 8, bottom: 4 }}>
+            {/* Soft shade under each line (Ahsan's order): a gradient
+                of the series' own palette colour, strongest at the
+                line and fading to transparent at the baseline. The
+                stops are built from the same live palette values as
+                the strokes, so previewing or switching any palette
+                re-shades the fills instantly. */}
+            <defs>
+              <linearGradient id="revenueAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={REVENUE_COLOR} stopOpacity={0.28} />
+                <stop offset="100%" stopColor={REVENUE_COLOR} stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="ordersAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={ORDERS_COLOR} stopOpacity={0.12} />
+                <stop offset="100%" stopColor={ORDERS_COLOR} stopOpacity={0} />
+              </linearGradient>
+            </defs>
             <CartesianGrid
               strokeDasharray="4 4"
               stroke="rgba(148,163,184,0.22)"
@@ -307,10 +321,10 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
               tickMargin={6}
               tickFormatter={(value: number) => formatMoneyCompact(value)}
             />
-            {/* Orders ride on a hidden axis so the bars and the revenue
-                line stay readable even though revenue and order counts
-                differ in scale. The padded domain keeps the bars off
-                the top edge when daily counts are small and flat. */}
+            {/* Orders ride on a hidden axis so both lines stay readable
+                even though revenue and order counts differ in scale.
+                The padded domain keeps the dashed line off the top edge
+                when daily counts are small and flat. */}
             <YAxis
               yAxisId="orders"
               orientation="right"
@@ -318,24 +332,26 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
               domain={[0, (dataMax: number) => Math.max(2, Math.ceil(dataMax * 1.8))]}
             />
             <Tooltip content={<ChartTooltip />} cursor={{ stroke: `color-mix(in srgb, ${REVENUE_COLOR} 25%, transparent)` }} />
-            {/* Bars first so the revenue line draws over them. Bars
-                are the orders tint of the palette primary, rounded
-                tops; the line is the primary itself, no area fill. */}
-            <Bar
-              yAxisId="orders"
-              dataKey="orders"
-              fill={ORDERS_COLOR}
-              radius={[5, 5, 0, 0]}
-              maxBarSize={26}
-            />
-            <Line
+            <Area
               yAxisId="revenue"
               type="monotone"
               dataKey="revenue"
               stroke={REVENUE_COLOR}
               strokeWidth={2.5}
+              fill="url(#revenueAreaFill)"
               dot={false}
               activeDot={{ r: 4.5, fill: REVENUE_COLOR, stroke: "#fff", strokeWidth: 2 }}
+            />
+            <Area
+              yAxisId="orders"
+              type="monotone"
+              dataKey="orders"
+              stroke={ORDERS_COLOR}
+              strokeWidth={2}
+              strokeDasharray="6 6"
+              fill="url(#ordersAreaFill)"
+              dot={false}
+              activeDot={{ r: 4, fill: ORDERS_COLOR, stroke: "#fff", strokeWidth: 2 }}
             />
           </ComposedChart>
         </ResponsiveContainer>
