@@ -2,6 +2,12 @@
 
 Generated for Phase C (C3 audit) from `backend/app.js` mounts + `backend/routes/*.js`, then verified against a running local stack: a 31-route sample (public, staff, customer, cron-shaped and gated routes) was exercised with no token, a Super Admin token and a customer token — method + auth behaviour matched this table for 31/31. Global middleware (app.js): CORS allow-list (admin/storefront origins + localhost), manual security-header set, JSON body limit 15mb, Cloudinary URL signer/canonicaliser, `/api` JSON 404 + central error handler. Auth column: JWT = Bearer token via `protect`; permissions are the RolePermission matrix (`requirePermission(Module, action)`).
 
+### App-level — backend/app.js (no router file)
+
+| Method | Path | Auth | Role / Permission | Validation / Notes |
+|---|---|---|---|---|
+| GET | `/api/health` | Public | — | Liveness/readiness probe (added in the Phase C fix wave, PC5-01): opens the lazy DB connection itself, answers `{status, db, timestamp}` — 200 when the DB is connected, 503 when it is not. Mounted before the `/api` DB-wait middleware so it can report `db: "disconnected"` instead of hanging. |
+
 ### /api/activity — routes/activity.js
 
 Router-level guard: **Staff (router.use protect+requireStaff)** on every route in this file (per-route middleware below is the second layer).
