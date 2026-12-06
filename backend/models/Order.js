@@ -15,11 +15,11 @@ const orderSchema = new mongoose.Schema({
   // page mints one key per checkout attempt and sends it with the
   // order; a double-click, a retried submit or a refresh mid-submit
   // carries the SAME key, and placeOrder answers with the order that
-  // key already created instead of placing a second one. Sparse +
-  // unique: admin-created orders carry no key and never collide.
+  // key already created instead of placing a second one. No default:
+  // keyless orders must not store the field at all (see the partial
+  // unique index below).
   idempotencyKey: {
     type: String,
-    default: null,
   },
   
   // Customer
@@ -218,7 +218,13 @@ const orderSchema = new mongoose.Schema({
 });
 
 // Indexes for better performance
-orderSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
+// Unique over STRING keys only (partial index): a sparse index still
+// indexes explicit nulls, which made every second keyless order fail
+// as a false duplicate (caught by the Phase C orders test suite).
+orderSchema.index(
+  { idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 orderSchema.index({ user: 1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ paymentStatus: 1 });
