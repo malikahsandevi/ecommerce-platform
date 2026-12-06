@@ -72,7 +72,13 @@ export const OrdersByStatusCard: React.FC<OrdersByStatusCardProps> = ({ data }) 
         label: STATUS_META[row.status]?.label || row.status,
         color: statusColor(row.status, base),
       },
-      pct: total > 0 ? (row.count / total) * 100 : 0,
+      // A share of the whole: clamped to 0–100 and rounded to one
+      // decimal here so the rendered figure can never run away
+      // (the shares always sum to ~100).
+      pct:
+        total > 0
+          ? Math.min(100, Math.max(0, Math.round(((row.count / total) * 100) * 10) / 10))
+          : 0,
     }))
     .sort((a, b) => b.count - a.count);
 
@@ -132,7 +138,7 @@ export const OrdersByStatusCard: React.FC<OrdersByStatusCardProps> = ({ data }) 
                 <span className="shrink-0 ml-2">
                   <span className="font-bold text-(--text)">
                     {row.count.toLocaleString()}
-                  </span>
+                  </span>{" "}
                   <span className="text-(--text-muted) font-medium ml-2">
                     {row.pct % 1 ? row.pct.toFixed(1) : row.pct}%
                   </span>
