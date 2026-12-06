@@ -10,6 +10,17 @@ const orderSchema = new mongoose.Schema({
     required: true, 
     unique: true 
   },
+
+  // Storefront checkout idempotency (Phase C, PC1-04): the checkout
+  // page mints one key per checkout attempt and sends it with the
+  // order; a double-click, a retried submit or a refresh mid-submit
+  // carries the SAME key, and placeOrder answers with the order that
+  // key already created instead of placing a second one. Sparse +
+  // unique: admin-created orders carry no key and never collide.
+  idempotencyKey: {
+    type: String,
+    default: null,
+  },
   
   // Customer
   user: { 
@@ -207,6 +218,7 @@ const orderSchema = new mongoose.Schema({
 });
 
 // Indexes for better performance
+orderSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 orderSchema.index({ user: 1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ paymentStatus: 1 });

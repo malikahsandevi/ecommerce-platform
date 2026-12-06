@@ -635,6 +635,16 @@ const placeOrder = async (req, res) => {
         if (!Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ message: 'Your cart is empty.' });
         }
+        // Phone (Phase C, PC1-03): the checkout collects it for the
+        // courier and for guest tracking, but it was never validated —
+        // orders were placed with no phone or with "abc". Require a
+        // plausible number: digits, spaces, dashes, parentheses and
+        // one leading +, 10–15 digits in total.
+        const phoneRaw = String(guest.phone || '').trim();
+        const phoneDigits = phoneRaw.replace(/\D/g, '');
+        if (!/^\+?[0-9\s()-]+$/.test(phoneRaw) || phoneDigits.length < 10 || phoneDigits.length > 15) {
+            return res.status(400).json({ message: 'Please enter a valid phone number.' });
+        }
         // Purchasability is checked here (published + live); pricing,
         // stock and totals are createOrder's job below.
         await priceCartItems(items);
@@ -646,6 +656,40 @@ const placeOrder = async (req, res) => {
             phone: guest.phone,
         }));
         if (!user) return res.status(400).json({ message: 'A valid email is required.' });
+
+        // Idempotency (Phase C, PC1-04/PC1-05): the checkout page
+        // mints one key per checkout attempt; a double-click, retry
+        // or refresh mid-submit repeats the SAME key, and the order
+        // it already created is the answer — never a second order,
+        // never a second stock decrement. Keys are scoped to the
+        // ordering customer, so a key can never surface another
+        // customer's order.
+        const rawKey = req.body?.idempotencyKey;
+        const idempotencyKey = typeof rawKey === 'string' && rawKey.length >= 8 && rawKey.length <= 64
+            ? rawKey
+            : null;
+        const shapeOrder = (order) => ({
+            _id: order._id,
+            orderNumber: order.orderNumber,
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            paymentMethod: order.paymentMethod,
+            subtotal: order.subtotal,
+            discount: order.discount,
+            shippingCost: order.shippingCost,
+            total: order.total,
+            items: (order.items || []).map((item) => ({
+                name: item.name, price: item.price, quantity: item.quantity, image: item.image || '',
+                variant: item.variant || '',
+            })),
+            createdAt: order.createdAt,
+        });
+        if (idempotencyKey) {
+            const existing = await Order.findOne({ idempotencyKey, user: user._id, ...NOT_DELETED }).lean();
+            if (existing) {
+                return res.status(201).json(shapeOrder(existing));
+            }
+        }
 
         const result = await invoke(createOrder, {
             user: user._id,
@@ -666,27 +710,13 @@ const placeOrder = async (req, res) => {
             ...(!signedIn ? { couponGuest: true } : {}),
             ...(shippingMethodId ? { shippingMethodId: String(shippingMethodId) } : {}),
             ...(deliveryOptionId ? { deliveryOptionId: String(deliveryOptionId) } : {}),
+            ...(idempotencyKey ? { idempotencyKey } : {}),
         });
         if (result.code >= 400) {
             return res.status(result.code).json(result.payload);
         }
         const order = result.payload || {};
-        return res.status(201).json({
-            _id: order._id,
-            orderNumber: order.orderNumber,
-            status: order.status,
-            paymentStatus: order.paymentStatus,
-            paymentMethod: order.paymentMethod,
-            subtotal: order.subtotal,
-            discount: order.discount,
-            shippingCost: order.shippingCost,
-            total: order.total,
-            items: (order.items || []).map((item) => ({
-                name: item.name, price: item.price, quantity: item.quantity, image: item.image || '',
-                variant: item.variant || '',
-            })),
-            createdAt: order.createdAt,
-        });
+        return res.status(201).json(shapeOrder(order));
     } catch (error) {
         sendError(res, error, 400);
     }

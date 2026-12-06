@@ -1111,30 +1111,39 @@ const updateOrder = async (req, res) => {
         }
 
         if (nextStatus !== previousStatus) {
+            // Phase C, PC2-02: this is a STAFF-driven change (the
+            // request carries the staff member) — record WHO acted.
+            // The courier-sync entries further down are system-driven
+            // and correctly carry no actor.
+            const staffExtra = actorExtra(req, 'Orders', 'Order', order._id);
             await logActivity(
                 'STATUS_CHANGE',
                 `Order ${order.orderNumber} status changed from ${previousStatus} to ${nextStatus}`,
-                { orderId: order._id, customerId: order.user || undefined }
+                { orderId: order._id, customerId: order.user || undefined },
+                staffExtra
             );
             if (autoAssignedCourier) {
                 await logActivity(
                     'STATUS_CHANGE',
                     `Order ${order.orderNumber}: ${autoAssignedCourier.name} assigned automatically (default courier)`,
-                    { orderId: order._id, customerId: order.user || undefined }
+                    { orderId: order._id, customerId: order.user || undefined },
+                    staffExtra
                 );
             }
             if (codAutoPaid) {
                 await logActivity(
                     'STATUS_CHANGE',
                     `Order ${order.orderNumber}: Payment marked Paid automatically — COD collected on delivery`,
-                    { orderId: order._id, customerId: order.user || undefined }
+                    { orderId: order._id, customerId: order.user || undefined },
+                    staffExtra
                 );
             }
             if (refundPaymentFlip) {
                 await logActivity(
                     'STATUS_CHANGE',
                     `Order ${order.orderNumber}: Payment marked ${nextStatus === 'refunded' ? 'Refunded' : 'Paid'} automatically — follows the refund status`,
-                    { orderId: order._id, customerId: order.user || undefined }
+                    { orderId: order._id, customerId: order.user || undefined },
+                    staffExtra
                 );
             }
 
