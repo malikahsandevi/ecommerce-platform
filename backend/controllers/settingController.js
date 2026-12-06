@@ -41,9 +41,11 @@ const settingSections = new Set([
     'integrations',
     'appearance',
     'shipping',
-    // Online gateway enablement flags (Phase A): plain booleans,
-    // round-tripped like any other section — the payment-providers
-    // abstraction reads them to decide checkout availability.
+    // LEGACY Phase A gateway flags: still round-tripped like any
+    // other section so old documents/admin builds save cleanly,
+    // but nothing reads them since 2026-12-07 — gateway
+    // availability is the service card's configured + Active state
+    // (utils/paymentProviders).
     'paymentGateways'
 ]);
 
@@ -827,8 +829,10 @@ const normalizeSection = (section, value, currentValue) => {
         normalized.monthlyTarget = parseCurrencyNumber(value.monthlyTarget, 'monthlyTarget');
     }
     if (section === 'paymentGateways') {
-        // Only genuine booleans may land in the flags — anything else
-        // in the payload is coerced by truthiness of an explicit true.
+        // Legacy flags (inert since 2026-12-07, see the sections
+        // set above). Only genuine booleans may land in them —
+        // anything else in the payload is coerced by truthiness of
+        // an explicit true.
         for (const key of ['stripeEnabled', 'paypalEnabled']) {
             if (value[key] !== undefined) normalized[key] = value[key] === true;
         }

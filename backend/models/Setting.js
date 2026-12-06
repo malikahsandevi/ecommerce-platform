@@ -228,12 +228,14 @@ const settingSchema = new mongoose.Schema(
       },
     ],
 
-    // 3a. Online gateway enablement (Phase A) — the Stripe/PayPal
-    // code and credentials stay in place regardless; a gateway can
-    // only take checkout payments when its flag here is explicitly
-    // true AND it is configured (utils/paymentProviders). Both ship
-    // DISABLED: the store is COD-only until the owner turns a
-    // gateway on in Settings → Payment Methods.
+    // 3a. LEGACY — Phase A gateway enablement flags. RETIRED
+    // 2026-12-07 (owner's order): the flags duplicated the service
+    // cards' own Active toggles, so the admin block was removed
+    // and NOTHING reads this field any more — a gateway is
+    // available exactly when its card in Settings → Payment
+    // Methods is configured AND active (utils/paymentProviders).
+    // The schema stays so stored documents keep loading and
+    // saving exactly as before; the values are inert.
     paymentGateways: {
       stripeEnabled: { type: Boolean, default: false },
       paypalEnabled: { type: Boolean, default: false },

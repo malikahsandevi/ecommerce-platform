@@ -10,9 +10,9 @@ const { resolveCoupon, couponExpired } = require('../utils/coupon');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { getShippingConfig, computeShippingCharge, shipmentBlock } = require('../utils/shipping');
 const { paletteById, resolvePaletteId } = require('../config/palettes');
-const { resolveStripeCheckout, isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, findPaymentIntentsForOrder, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
-const { resolvePaypalCheckout, isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
-const { isProviderEnabled, resolveStripeIfEnabled, resolvePaypalIfEnabled } = require('../utils/paymentProviders');
+const { isStripePaymentMethod, createCheckoutSession, createPaymentIntent, retrievePaymentIntent, findPaymentIntentsForOrder, retrieveCheckoutSession, toMinorUnits } = require('../utils/stripePay');
+const { isPaypalPaymentMethod, createPaypalOrder, capturePaypalOrder } = require('../utils/paypalPay');
+const { resolveStripeIfEnabled, resolvePaypalIfEnabled } = require('../utils/paymentProviders');
 const { logActivity } = require('../utils/activity');
 const { sendCustomerPasswordResetEmail } = require('../utils/emailTemplates');
 const cloudinary = require('../config/cloudinary');
@@ -150,11 +150,13 @@ const getStoreConfig = async (req, res) => {
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general paymentMethods appearance storeInfo').lean();
         const general = settings?.general || {};
         // Resolved ONCE through the payment-providers abstraction: a
-        // gateway offers its method only when it is ENABLED in
-        // Settings (paymentGateways flag) AND configured (active
-        // entry + keys in Settings → Payments). Drives both the
-        // booleans below and the auto-offered methods — no keys or
-        // entry details ever leave the backend.
+        // gateway offers its method only when its service card in
+        // Settings → Payments is CONFIGURED (keys stored) AND its
+        // Active toggle is on — the card is the single control
+        // (the Phase A paymentGateways flags were retired
+        // 2026-12-07). Drives both the booleans below and the
+        // auto-offered methods — no keys or entry details ever
+        // leave the backend.
         const stripeCheckout = await resolveStripeIfEnabled();
         const paypalCheckout = await resolvePaypalIfEnabled();
         const paymentMethods = (settings?.paymentMethods || [])
@@ -766,6 +768,48 @@ const orderCanPayOnline = async (order) => {
     return false;
 };
 
+// ── Payment ownership (PC3-06, closed 2026-12-07) ──────────────
+// Opening or settling an online payment against a placed order
+// first proves the caller owns that order. Two proof styles,
+// mirroring the rest of the storefront:
+//   - a valid customer SESSION decides alone: the signed-in
+//     customer must BE the order's customer (a staff token never
+//     counts as a shopper session — optionalCustomer enforces
+//     the role);
+//   - with no session, the GUEST proof from guest tracking: the
+//     order number PLUS the email or phone given at checkout
+//     must match the order's customer record.
+// A failed proof answers exactly like a missing order (the
+// callers return the same 404), so the endpoints never confirm
+// whether an order id exists or what state it is in.
+const sessionOwnership = async (req, order) => {
+    const customer = await optionalCustomer(req);
+    if (!customer) return null;
+    return String(order.user) === String(customer._id);
+};
+
+const guestProofOwnership = async (req, order) => {
+    const orderNumber = String(req.body?.orderNumber || '').trim().toUpperCase();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const phone = String(req.body?.phone || '').trim();
+    if (!orderNumber || orderNumber !== String(order.orderNumber || '').toUpperCase()) return false;
+    if (!email && !phone) return false;
+    const customer = await User.findById(order.user).select('email phone').lean();
+    if (!customer) return false;
+    const emailMatches = email !== '' && String(customer.email || '').toLowerCase() === email;
+    const phoneMatches = phone !== '' && phonesMatch(phone, customer.phone);
+    return emailMatches || phoneMatches;
+};
+
+/** Full ownership verdict for the payment-SESSION endpoints:
+ *  a session decides when one is presented, the guest proof
+ *  decides otherwise. */
+const paymentCallerOwnsOrder = async (req, order) => {
+    const bySession = await sessionOwnership(req, order);
+    if (bySession !== null) return bySession;
+    return guestProofOwnership(req, order);
+};
+
 const createStripeSession = async (req, res) => {
     try {
         const { id } = req.params;
@@ -774,6 +818,9 @@ const createStripeSession = async (req, res) => {
         }
         const order = await Order.findOne({ _id: id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (!(await paymentCallerOwnsOrder(req, order))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
         if (order.paymentStatus === 'paid') {
             return res.status(400).json({ message: 'This order is already paid.' });
         }
@@ -786,12 +833,9 @@ const createStripeSession = async (req, res) => {
         if (!isStripePaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with online card payment.' });
         }
-        if (!(await isProviderEnabled('stripe'))) {
-            return res.status(403).json({ message: 'This payment method is not available.' });
-        }
-        const stripe = await resolveStripeCheckout();
+        const stripe = await resolveStripeIfEnabled();
         if (!stripe) {
-            return res.status(503).json({ message: 'Online card payment is not available right now.' });
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         if (!(Number(order.total) > 0)) {
             return res.status(400).json({ message: 'This order has no amount to pay.' });
@@ -843,6 +887,9 @@ const createStripePaymentIntent = async (req, res) => {
         }
         const order = await Order.findOne({ _id: id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (!(await paymentCallerOwnsOrder(req, order))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
         if (order.paymentStatus === 'paid') {
             return res.status(400).json({ message: 'This order is already paid.' });
         }
@@ -855,12 +902,9 @@ const createStripePaymentIntent = async (req, res) => {
         if (!isStripePaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with online card payment.' });
         }
-        if (!(await isProviderEnabled('stripe'))) {
-            return res.status(403).json({ message: 'This payment method is not available.' });
-        }
-        const stripe = await resolveStripeCheckout();
+        const stripe = await resolveStripeIfEnabled();
         if (!stripe) {
-            return res.status(503).json({ message: 'Online card payment is not available right now.' });
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         if (!(Number(order.total) > 0)) {
             return res.status(400).json({ message: 'This order has no amount to pay.' });
@@ -920,6 +964,13 @@ const verifyStripePayment = async (req, res) => {
         }
         const order = await Order.findOne({ _id: id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        // A presented session must own the order (PC3-06); the
+        // no-session path stays as it was — settlement below is
+        // judged entirely on Stripe's own record (metadata +
+        // exact amount), never on the caller's word.
+        if ((await sessionOwnership(req, order)) === false) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
         if (order.paymentStatus === 'paid') {
             return res.json({ paid: true, alreadyPaid: true });
         }
@@ -936,12 +987,9 @@ const verifyStripePayment = async (req, res) => {
         if (!paymentRef.startsWith('pi_') && !paymentRef.startsWith('cs_')) {
             return res.status(400).json({ message: 'This order has no card payment to verify yet.' });
         }
-        if (!(await isProviderEnabled('stripe'))) {
-            return res.status(403).json({ message: 'This payment method is not available.' });
-        }
-        const stripe = await resolveStripeCheckout();
+        const stripe = await resolveStripeIfEnabled();
         if (!stripe) {
-            return res.status(503).json({ message: 'Online card payment is not available right now.' });
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
         const currency = settings?.general?.currency || 'USD';
@@ -1058,6 +1106,9 @@ const createPaypalSession = async (req, res) => {
         }
         const order = await Order.findOne({ _id: id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        if (!(await paymentCallerOwnsOrder(req, order))) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
         if (order.paymentStatus === 'paid') {
             return res.status(400).json({ message: 'This order is already paid.' });
         }
@@ -1070,12 +1121,9 @@ const createPaypalSession = async (req, res) => {
         if (!isPaypalPaymentMethod(order.paymentMethod)) {
             return res.status(400).json({ message: 'This order was not placed with PayPal.' });
         }
-        if (!(await isProviderEnabled('paypal'))) {
-            return res.status(403).json({ message: 'This payment method is not available.' });
-        }
-        const paypal = await resolvePaypalCheckout();
+        const paypal = await resolvePaypalIfEnabled();
         if (!paypal) {
-            return res.status(503).json({ message: 'PayPal payment is not available right now.' });
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         if (!(Number(order.total) > 0)) {
             return res.status(400).json({ message: 'This order has no amount to pay.' });
@@ -1122,6 +1170,14 @@ const capturePaypalPayment = async (req, res) => {
         }
         const order = await Order.findOne({ _id: id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found.' });
+        // A presented session must own the order (PC3-06). The
+        // no-session return flow stays bound by PayPal's own
+        // record instead: capturePaypalOrder re-reads the PayPal
+        // order and captures only when it names THIS order for
+        // THIS exact amount in an APPROVED state.
+        if ((await sessionOwnership(req, order)) === false) {
+            return res.status(404).json({ message: 'Order not found.' });
+        }
         if (order.paymentStatus === 'paid') {
             return res.json({ paid: true, alreadyPaid: true });
         }
@@ -1138,12 +1194,9 @@ const capturePaypalPayment = async (req, res) => {
         if (!paypalOrderId) {
             return res.status(400).json({ message: 'The PayPal payment reference is missing.' });
         }
-        if (!(await isProviderEnabled('paypal'))) {
-            return res.status(403).json({ message: 'This payment method is not available.' });
-        }
-        const paypal = await resolvePaypalCheckout();
+        const paypal = await resolvePaypalIfEnabled();
         if (!paypal) {
-            return res.status(503).json({ message: 'PayPal payment is not available right now.' });
+            return res.status(403).json({ message: 'This payment method is not available.' });
         }
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
         const currency = settings?.general?.currency || 'USD';
