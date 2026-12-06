@@ -185,13 +185,6 @@ export function SettingsPanel({
             description="Payment gateways for the store. Pick a gateway and its own credential fields appear — every gateway is saved and tested on its own card, and runs only when it is configured AND its Active toggle is on."
             onSync={onIntegrationsSync}
           />
-          {/* Phase A gateway switches: Stripe / PayPal offered at
-              checkout at all — its own card + save, same tab. */}
-          <PaymentGatewaysPanel
-            data={settings.paymentGateways}
-            saving={saving}
-            onSave={(value) => onSave("paymentGateways", value)}
-          />
           {/* Unpaid-order expiry (Phase 13): the auto-cancel control
               for abandoned Stripe orders — same Super-Admin-only tab,
               its own card + save under the Settings Lock. */}
@@ -622,51 +615,6 @@ const notificationFields = [
   ["marketingUpdates", "Marketing Updates", "Receive store updates and promotions"],
   ["systemNotifications", "System Notifications", "Get notified about system events"],
 ] as const;
-
-/** Phase A gateway switches (Payment Methods tab, Super Admin
- *  only like the rest of the tab): whether the Stripe / PayPal
- *  gateway is offered on the storefront at all. Both default OFF —
- *  and a gateway that is on STILL only appears at checkout when its
- *  keys are configured on its service card above; the storefront
- *  config simply stops listing the method while its switch is off. */
-function PaymentGatewaysPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
-  const { t } = useLanguage();
-  const [values, setValues] = useState(() => ({
-    stripeEnabled: Boolean(data?.stripeEnabled),
-    paypalEnabled: Boolean(data?.paypalEnabled),
-  }));
-
-  const gateways = [
-    { key: "stripeEnabled" as const, title: "Stripe payments" },
-    { key: "paypalEnabled" as const, title: "PayPal payments" },
-  ];
-
-  return (
-    <SettingsCard
-      title="Payment Gateways"
-      description="Choose which online gateways the storefront offers at checkout."
-    >
-      <div className="space-y-3">
-        {gateways.map(({ key, title }) => (
-          <div key={key} className="flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] p-4">
-            <div>
-              <h3 className="text-sm font-medium text-[var(--text)]">{t(title)}</h3>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                {t("The gateway must also be configured with its keys before it appears at checkout.")}
-              </p>
-            </div>
-            <SettingsToggle
-              label={title}
-              enabled={values[key]}
-              onChange={(enabled) => setValues({ ...values, [key]: enabled })}
-            />
-          </div>
-        ))}
-      </div>
-      <SettingsSaveButton onSave={() => onSave(values)} saving={saving} />
-    </SettingsCard>
-  );
-}
 
 function NotificationsPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
   const { t } = useLanguage();
