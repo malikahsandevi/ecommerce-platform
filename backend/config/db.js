@@ -30,7 +30,16 @@ const connectDB = () => {
                 // never block the connection.
                 await Promise.all(
                     Object.values(mongoose.models).map((model) =>
-                        model.init().catch(() => {})
+                        model.init().catch((initError) => {
+                            // Never block the connection (see above),
+                            // but never fail silently either: a failed
+                            // index build (e.g. a duplicate landed first)
+                            // leaves the unique index missing for good,
+                            // and the log line is the only trace.
+                            console.error(
+                                `Index build failed for model ${model.modelName}: ${initError.message}`
+                            );
+                        })
                     )
                 );
                 return conn.connection;
