@@ -156,6 +156,14 @@ const normalizeProductInput = async (data, { existingCategoryId = null } = {}) =
     delete normalized.deletedUniques;
     delete normalized.deletedLinks;
 
+    // The rating aggregates are server-owned too (Phase C, PC3-01):
+    // they are recomputed from approved reviews by the review sync —
+    // a create/update body carrying them would let staff (or a
+    // compromised staff session) fake a product's rating and review
+    // count without a single review existing.
+    delete normalized.averageRating;
+    delete normalized.reviewCount;
+
     if (data.category !== undefined) {
         normalized.category = await resolveReference(Category, data.category, 'Category', true);
         // The sub-category rule binds a CREATE outright, and an UPDATE

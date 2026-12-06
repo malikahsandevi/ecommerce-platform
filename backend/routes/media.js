@@ -150,6 +150,17 @@ const requireUploadTarget = async (res, fileSize = null) => {
     return { entry: target, warning: detail.warning };
 };
 
+// SVG is XML: it can carry <script> elements, on* event handlers and
+// javascript: URLs, and an SVG served as a document executes them
+// (Phase C, PC3-02). Legitimate catalogue/logo SVGs never contain
+// any of those, so an upload that does is rejected outright instead
+// of being stored and delivered.
+const svgCarriesScript = (text) =>
+    /<script[\s>]/i.test(text) ||
+    /\son\w+\s*=/i.test(text) ||
+    /javascript\s*:/i.test(text) ||
+    /<foreignObject[\s>]/i.test(text);
+
 // Mime types the Media schema accepts.
 const ALLOWED_MIME_TYPES = [
     'image/jpeg',
@@ -329,6 +340,16 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
         const mimeType = dataUrl.slice(5, dataUrl.indexOf(';'));
         if (!ALLOWED_MIME_TYPES.includes(mimeType)) {
             return res.status(400).json({ message: `Unsupported file type: ${mimeType || 'unknown'}` });
+        }
+
+        if (mimeType === 'image/svg+xml') {
+            const comma = dataUrl.indexOf(',');
+            const svgText = comma > 0
+                ? Buffer.from(dataUrl.slice(comma + 1), 'base64').toString('utf8')
+                : '';
+            if (svgCarriesScript(svgText)) {
+                return res.status(400).json({ message: 'SVG files with scripts or event handlers are not accepted.' });
+            }
         }
 
         // Media.uploadedBy is required — the uploader is the signed-in
