@@ -77,15 +77,15 @@ curl 'http://localhost:5000/api/storefront/config'   # store name, currency, con
 # 1) Server-priced quote (never trust client totals)
 curl -X POST http://localhost:5000/api/storefront/quote \
   -H 'Content-Type: application/json' \
-  -d '{"items":[{"product":"<productId>","quantity":1}],"shippingMethod":"standard"}'
+  -d '{"items":[{"product":"<productId>","quantity":1}],"city":"Lahore"}'
 
 # 2) Place the order (guest checkout; the server re-prices everything)
 curl -X POST http://localhost:5000/api/storefront/orders \
   -H 'Content-Type: application/json' \
-  -d '{"customer":{"name":"Test Buyer","email":"buyer@example.com","phone":"03001234567"},
-       "address":{"street":"1 Main Road","city":"Lahore","state":"Punjab","zipCode":"54000","country":"Pakistan"},
+  -d '{"customer":{"firstName":"Test","lastName":"Buyer","email":"buyer@example.com","phone":"03001234567"},
+       "shippingAddress":{"street":"1 Main Road","city":"Lahore","state":"Punjab","zipCode":"54000","country":"Pakistan"},
        "items":[{"product":"<productId>","quantity":1}],
-       "paymentMethod":"Cash on Delivery","idempotencyKey":"<one-per-checkout-attempt>"}'
+       "paymentMethod":"Cash on Delivery","idempotencyKey":"<one-per-checkout-attempt, 8-64 chars>"}'
 # → 201 with the stored order, e.g. orderNumber "ORD-261206-AB12CD"
 
 # 3) Guest tracking — generic error on ANY mismatch (no enumeration)
