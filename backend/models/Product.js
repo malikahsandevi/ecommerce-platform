@@ -70,10 +70,17 @@ const productSchema = new mongoose.Schema({
   },
   
   // Category & Brand
-  category: { 
-    type: mongoose.Schema.Types.ObjectId, 
-    ref: 'Category',
-    required: true 
+  // NOT schema-required: the API layer enforces a category on create /
+  // update (resolveReference with required=true in the product
+  // controller), but deleting a category DETACHES its products by
+  // design (the delete-impact "remove" action nulls this field, exactly
+  // like brand below). A schema-level `required: true` made that
+  // sanctioned state invalid — and, because a backup exports records
+  // as they are, one detached product made the store's own backup
+  // unrestorable (restore validates every record before writing).
+  category: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category'
   },
   brand: { 
     type: mongoose.Schema.Types.ObjectId, 
