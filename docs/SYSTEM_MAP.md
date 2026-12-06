@@ -1,6 +1,6 @@
 # SYSTEM_MAP — Ahsan Mart E-Commerce Platform
 
-Generated 2026-12-05 from the actual code (platform HEAD `e9bdee0`, storefront HEAD `1c996b0`).
+Generated 2026-12-05 from the actual code; **refreshed 2026-12-06 (Phase D)** against platform main `fe465db` + storefront main `a750691` (Phase A decisions, Phase C audit fixes, `/api/health`, `/api/docs`, guest tracking, media visibility, gateway enable flags).
 Env var **names only** — no values. File paths are evidence.
 
 ## 1. The three apps and how they talk
@@ -52,6 +52,8 @@ Mount points in `backend/app.js`. **Default-deny:** every staff router starts wi
 | Method | Path | Guard |
 |---|---|---|
 | GET | `/` | none (health text) |
+| GET | `/api/health` | none — `{status, db, timestamp}`; 200 when DB connected, 503 when not (Phase C) |
+| GET | `/api/docs`, `/api/docs/ui` | none — OpenAPI spec JSON + Swagger UI (Phase D; mounted before the DB gate) |
 | POST | `/api/payments/webhook/stripe` | Stripe HMAC signature (raw body), no JWT |
 | GET/POST | `/api/backup/cron` | Bearer `CRON_SECRET` (fail-closed) |
 | GET/POST | `/api/cron/order-expiry` | Bearer `CRON_SECRET` (fail-closed) |
@@ -63,7 +65,8 @@ Mount points in `backend/app.js`. **Default-deny:** every staff router starts wi
 | POST | `/quote` | public + rate limit |
 | POST | `/orders` | public + rate limit — **guest checkout** (optional customer token) |
 | POST | `/orders/:id/stripe-session`, `/stripe-intent`, `/stripe-verify`, `/paypal-session`, `/paypal-capture` | public + rate limit (order-id-scoped, backend re-verifies with the gateway) |
-| POST | `/track` | `trackSignInGate` + `protect` + `requireCustomer` — **login-only by design** |
+| POST | `/track` | `trackSignInGate` + `protect` + `requireCustomer` — signed-in tracking |
+| POST | `/track-guest` | public + rate limit (10/min/IP) — **guest tracking (Phase A)**: order number + email OR phone; byte-identical generic 404 on any mismatch; masked phone only |
 | POST | `/reviews` | `reviewSignInGate` + `protect` + `requireCustomer` |
 | POST | `/auth/register`, `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | public + auth throttle |
 | GET/PUT | `/me`, `PUT /me/password`, `POST /me/avatar`, `PUT /me/cart`, `PUT /me/wishlist` | `protect` + `requireCustomer` |
@@ -97,11 +100,11 @@ Mount points in `backend/app.js`. **Default-deny:** every staff router starts wi
 - **Product** — name, slug (unique), sku (unique), description, price, comparePrice (> price), costPrice (never served to storefront), stock, lowStockThreshold, `category → Category` (required; products sit in subcategories), `brand → Brand`, `images[]` {url, alt, mediaId → Media}, `variants[]` option groups + `variantItems[]` sellable combinations (own price/stock, keyed by label), status, attributes, tags; indexes on brand/status. **No salesCount/rating fields** — ratings derive from approved Reviews, Top Sellers from Order items.
 - **Category** — name, slug (unique), description, image, `parent → Category` (null = main), metaTitle/metaDescription, isActive, sortOrder.
 - **Brand** — name, slug (unique), description, logo, website, meta, isActive.
-- **Order** — orderNumber (unique, `ORD-YYMMDD-XXXX`), `user → User` (required — guest orders attach to a find-or-created customer account, §6), `items[]` {product → Product, name/sku snapshot, price, quantity, variant, image}, subtotal, tax, shippingCost, discount, `coupon → Coupon`, `couponCode`, `couponCounted`, total, shipping/billing address snapshots, paymentMethod, `paymentStatus` enum `pending|paid|failed|refunded`, refundStatus/refundedVia, `status` enum `pending|processing|shipped|delivered|cancelled|refunded`, courier/tracking fields + `trackingSource` (`auto|manual`), `reviewRequestSentAt`, soft-delete.
+- **Order** — orderNumber (unique, `ORD-YYMMDD-XXXXXX` — 6-char crypto-random suffix; legacy 4-char numbers still resolve), `idempotencyKey` (partial unique index; checkout double-submit dedupe, Phase C), `user → User` (required — guest orders attach to a find-or-created customer account, §6), `items[]` {product → Product, name/sku snapshot, price, quantity, variant, image}, subtotal, tax, shippingCost, discount, `coupon → Coupon`, `couponCode`, `couponCounted`, total, shipping/billing address snapshots, paymentMethod, `paymentStatus` enum `pending|paid|failed|refunded`, refundStatus/refundedVia, `status` enum `pending|processing|shipped|delivered|cancelled|refunded`, courier/tracking fields + `trackingSource` (`auto|manual`), `reviewRequestSentAt`, soft-delete.
 - **Coupon** — code (unique, uppercase), discountType `percentage|fixed|free_shipping`, discountValue, minPurchaseAmount, minOrderAmount, firstOrderOnly, maxDiscountAmount, usageLimit (null = unlimited, 0 = dead), perCustomerLimit (same semantics), usedCount, validFrom/validUntil, applicableProducts/Categories, `showOnStorefront`, `isWelcome` (exclusivity enforced by model hooks).
 - **Review** — title, content, rating 1–5, `user → User`, `product → Product`, media[], helpfulVotes[], `status` enum `pending|approved|rejected` (default pending), `reply` {text, repliedBy → User, repliedByName, repliedAt}.
 - **Return** — `order → Order`, orderNumber, `user → User`, items[] (lineIndex, product, price, quantity), reason enum, status enum `requested|approved|received|completed|rejected|cancelled`, refundAmount, refundMethod enum incl. `stripe|paypal` (+ `-manual`), history[].
-- **Media** — filename, originalName, url (stored unsigned authenticated Cloudinary URL), path, mimeType enum, size, dimensions, storageType, storageEntry, uploadedBy → User, entityType/entityId, variants[].
+- **Media** — filename, originalName, url (stored unsigned authenticated Cloudinary URL), path, mimeType enum, size, dimensions, storageType, storageEntry, uploadedBy → User, entityType/entityId, variants[], `visibility` enum `public|private` (default private; **Phase A split**: catalogue images public, return photos / invoices / customer uploads / avatars private; legacy `isPublic` mirrors it).
 - **Setting** — one document family: `general` {storeName, storeTagline, storeEmail, phone, logo, favicon, currency (ISO code), timeZone, address fields, returnWindowDays}, `appearance` {palette, mode}, `paymentMethods[]` (legacy), `shipping` {methods, deliveryOptions, zones, courier profiles}, plus service/integration entries (usageType, serviceSlug, fields Map, authCredentials, endpoints, webhooks) — **integration secrets live here**, masked on read.
 - **RolePermission** — role name → module × action matrix.
 - **ActivityLog** — append-only audit (actor, action, module, record, diff summary).
@@ -141,7 +144,8 @@ Mount points in `backend/app.js`. **Default-deny:** every staff router starts wi
 ## 8. Payment flows
 
 - **COD** — always offered (`getStoreConfig` appends it if absent; it is the checkout default). Paid on delivery (courier sync or staff mark).
-- **Stripe** — offered only when a Stripe entry is active with keys in Settings → Payments. Embedded flow: `POST /orders/:id/stripe-intent` (idempotency-keyed per order+amount) → Payment Element with the publishable key from `/config` → on the success landing the storefront calls `POST /orders/:id/stripe-verify`, where the **backend re-reads the PaymentIntent from Stripe** and settles only on `succeeded` + metadata orderId match + exact amount/currency. A hosted-session endpoint (`stripe-session`) exists for pay-later. `POST /api/payments/webhook/stripe` verifies HMAC-SHA256 over the raw body and reconciles idempotently — it is a backstop, not the only settlement path. Refunds are real (`refundOrderViaStripe`, full-refund, flips on Stripe `succeeded`).
+- **Gateway enable flags (Phase A)**: Stripe/PayPal are additionally gated by `Setting.paymentGateways.stripeEnabled` / `paypalEnabled` (default **false** — the store runs **COD-only** until the owner enables a gateway in Settings → Payments). All gateway endpoints answer 403 while their flag is off.
+- **Stripe** — offered only when a Stripe entry is active with keys in Settings → Payments **and** its enable flag is on. Embedded flow: `POST /orders/:id/stripe-intent` (idempotency-keyed per order+amount) → Payment Element with the publishable key from `/config` → on the success landing the storefront calls `POST /orders/:id/stripe-verify`, where the **backend re-reads the PaymentIntent from Stripe** and settles only on `succeeded` + metadata orderId match + exact amount/currency. A hosted-session endpoint (`stripe-session`) exists for pay-later. `POST /api/payments/webhook/stripe` verifies HMAC-SHA256 over the raw body and reconciles idempotently — it is a backstop, not the only settlement path. Refunds are real (`refundOrderViaStripe`, full-refund, flips on Stripe `succeeded`).
 - **PayPal** — offered only when configured. `paypal-session` creates the PayPal order; `/paypal/return` → `paypal-capture`: backend re-reads the PayPal order, verifies `custom_id` + exact amount, captures, marks paid only on `COMPLETED`. Real refunds via `refundOrderViaPaypal` / shared `gatewayRefund`.
 - The other catalogue gateways (JazzCash, Easypaisa, PayFast, Razorpay, …) are **Settings-catalogue definitions only** — no checkout consumer; they are never auto-offered at checkout.
 
@@ -155,7 +159,7 @@ Mount points in `backend/app.js`. **Default-deny:** every staff router starts wi
 ## 10. Settings flow (admin → storefront)
 
 1. Admin Settings UI (`admin/services/settingsService.ts`) reads `GET /api/settings` (behind unlock) and writes sections via `PUT /api/settings` / `PUT /api/settings/:id`, `PUT /api/settings/appearance`, `PUT /api/settings/integrations/:slug` — every write behind the per-save password check.
-2. The storefront reads **only** the allowlisted projection `GET /api/storefront/config` (`getStoreConfig`): appearance (resolved palette colours), storeName, tagline, logo, favicon, `currency`, timeZone, contactEmail, phone, enabled paymentMethods (+ auto-offered COD/Stripe/PayPal per §8), `stripePayAvailable`, `stripePublishableKey`. **No address fields, no costPrice, no secrets** ever leave through this endpoint.
+2. The storefront reads **only** the allowlisted projection `GET /api/storefront/config` (`getStoreConfig`): appearance (resolved palette colours), storeName, tagline, logo, favicon, `currency`, timeZone, contactEmail, phone, `whatsapp`, `workingHours`, `socials{}` and the store's own public `address{}` (added in Phase A so the storefront contact surfaces can show them), enabled paymentMethods (+ auto-offered COD/Stripe/PayPal per §8), `stripePayAvailable`, `stripePublishableKey`. **No costPrice, no customer data, no secrets** ever leave through this endpoint.
 3. Storefront server reads use ISR (`next: { revalidate: 60 }`, `lib/api.ts`), so Settings changes propagate to the storefront within ~a minute with no redeploy. Admin appearance/currency changes apply to the admin itself from the same document (`services/appearance.ts`, `services/currency.ts`).
 4. Currency: the `general.currency` ISO code drives `formatMoney()` on the storefront (`Intl.NumberFormat`, `lib/api.ts`) and the admin formatter (`services/currency.ts`). Amounts are plain numbers — changing the code changes symbol/format only, never values. Code fallbacks when unset: backend `'USD'`, storefront default config `'USD'`.
 
@@ -170,7 +174,7 @@ All through `storefront/lib/api.ts`. Server reads (ISR 60s): `fetchStoreConfig`,
 | `/product/[slug]` | `GET /products/:slug`, `GET /products/:id/reviews` (approved only), related = `GET /products` |
 | `/cart` | `GET /offers`, `PUT /me/cart` (signed in), `POST /quote` |
 | `/checkout` | `GET /config`, `GET /shipping-options`, `POST /quote`, `POST /orders`, then per method: `stripe-intent` / `stripe-verify`, `paypal-session`; `GET /me` + `GET /me/offers` when signed in |
-| `/track-order` | `POST /track` (customer token required) |
+| `/track-order` | `POST /track-guest` (guests: order # + email/phone) or `POST /track` (signed-in) |
 | `/account` | `GET /me`, `PUT /me`, `POST /me/avatar`, `PUT /me/password`, `GET /me/orders`, `GET /me/reviews`, `GET /me/offers` |
 | `/account/orders`, `/account/orders/[id]` | `GET /me/orders`, `GET /me/orders/:id`, returns endpoints |
 | `/wishlist` | `PUT /me/wishlist`, `GET /products` (recommendation rail) |
@@ -186,3 +190,4 @@ Via `admin/services/api.ts` (axios + Bearer). Dashboard: `GET /api/dashboard`, `
 - Transactions: `utils/transactions.js` `withTransaction` (used by order create/update, batch ops, refunds); falls back explicitly when the deployment has no replica set.
 - Rate limiting/throttling: `middleware/rateLimit.js` (storefront payment/order limiters) + `utils/authThrottle.js` (login/register locks in `AuthThrottle`).
 - Soft delete everywhere (`utils/softDelete.js`): deletes move records to Settings → Deleted Items (restore/permanent-delete via `/api/trash`); delete-impact + cascade rules in `utils/deleteImpact.js`.
+- Tests (Phase C): backend Jest + Supertest suites in `backend/tests/` (self-contained replica-set MongoDB); storefront Playwright E2E in the storefront repo's `e2e/` (boots its own local stack). See `docs/TESTING.md`. CI workflow files exist in the Phase C branches but are **not yet on main** — pushing `.github/workflows/*` needs the `workflow` token scope (owner action, see `docs/LAUNCH_CHECKLIST.md`).

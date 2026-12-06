@@ -1,0 +1,6202 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Ahsan Mart — E-Commerce Platform API",
+    "version": "1.0.0",
+    "description": "Backend API for the admin panel and the storefront. Generated from docs/API_ROUTES.md by backend/scripts/generate-openapi.js. Auth: send \"Authorization: Bearer <JWT>\" (staff token from POST /api/auth/login, customer token from POST /api/storefront/auth/login). All errors are JSON: { \"message\": string }."
+  },
+  "servers": [
+    {
+      "url": "https://ecommerce-backend-eta-one.vercel.app",
+      "description": "Production"
+    },
+    {
+      "url": "http://localhost:5000",
+      "description": "Local (npm run dev in backend/)"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "App-level"
+        ],
+        "summary": "Liveness/readiness probe (added in the Phase C fix wave, PC5-01): opens the lazy DB connection itself, answers `{status,",
+        "description": "Liveness/readiness probe (added in the Phase C fix wave, PC5-01): opens the lazy DB connection itself, answers `{status, db, timestamp}` — 200 when the DB is connected, 503 when it is not. Mounted before the `/api` DB-wait middleware so it can report `db: \"disconnected\"` instead of hanging.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/activity/analytics": {
+      "get": {
+        "tags": [
+          "/api/activity"
+        ],
+        "summary": "controller validation (activityAnalytics)",
+        "description": "controller validation (activityAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "tags": [
+          "/api/activity"
+        ],
+        "summary": "controller validation (listActivity)",
+        "description": "controller validation (listActivity)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (loginAdmin)",
+        "description": "controller validation (loginAdmin)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (forgotPassword)",
+        "description": "controller validation (forgotPassword)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/reset-password": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (resetPassword)",
+        "description": "controller validation (resetPassword)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/verify": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (verifyTwoFactorLogin)",
+        "description": "controller validation (verifyTwoFactorLogin)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/enroll-setup": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (enrollSetupTwoFactor)",
+        "description": "controller validation (enrollSetupTwoFactor)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/enroll-confirm": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (enrollConfirmTwoFactor)",
+        "description": "controller validation (enrollConfirmTwoFactor)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/status": {
+      "get": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (twoFactorStatus)",
+        "description": "controller validation (twoFactorStatus)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/setup": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (setupTwoFactor)",
+        "description": "controller validation (setupTwoFactor)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/enable": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (enableTwoFactor)",
+        "description": "controller validation (enableTwoFactor)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/disable": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (disableTwoFactor)",
+        "description": "controller validation (disableTwoFactor)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "tags": [
+          "/api/auth"
+        ],
+        "summary": "controller validation (regenerateRecoveryCodes)",
+        "description": "controller validation (regenerateRecoveryCodes)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/backup/cron": {
+      "get": {
+        "tags": [
+          "/api/backup"
+        ],
+        "summary": "controller validation (cronBackup)",
+        "description": "controller validation (cronBackup)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/backup"
+        ],
+        "summary": "controller validation (cronBackup)",
+        "description": "controller validation (cronBackup)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands": {
+      "post": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation ('create')",
+        "description": "controller validation ('create')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation (])",
+        "description": "controller validation (])",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands/{id}": {
+      "get": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "update handler",
+        "description": "update handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "delete handler",
+        "description": "delete handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands/analytics": {
+      "get": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation (brandsAnalytics)",
+        "description": "controller validation (brandsAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands/batch": {
+      "post": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('brands'))",
+        "description": "batch permission by module (makeBatchHandler('brands'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation ('brands'))",
+        "description": "controller validation ('brands'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/brands/{id}/cascade-delete": {
+      "post": {
+        "tags": [
+          "/api/brands"
+        ],
+        "summary": "controller validation ('brands'))",
+        "description": "controller validation ('brands'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories": {
+      "post": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation ('create')",
+        "description": "controller validation ('create')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation (counts] = await Promise.all([ // Populate the parent's name )",
+        "description": "controller validation (counts] = await Promise.all([ // Populate the parent's name )",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories/{id}": {
+      "get": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "update handler",
+        "description": "update handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "delete handler",
+        "description": "delete handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories/analytics": {
+      "get": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation (categoriesAnalytics)",
+        "description": "controller validation (categoriesAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories/batch": {
+      "post": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('categories'))",
+        "description": "batch permission by module (makeBatchHandler('categories'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation ('categories'))",
+        "description": "controller validation ('categories'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/categories/{id}/cascade-delete": {
+      "post": {
+        "tags": [
+          "/api/categories"
+        ],
+        "summary": "controller validation ('categories'))",
+        "description": "controller validation ('categories'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons": {
+      "get": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "genericController.create",
+        "description": "genericController.create",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons/{id}": {
+      "get": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "genericController.update",
+        "description": "genericController.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "genericController.remove",
+        "description": "genericController.remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons/analytics": {
+      "get": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "controller validation (couponsAnalytics)",
+        "description": "controller validation (couponsAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons/batch": {
+      "post": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('coupons'))",
+        "description": "batch permission by module (makeBatchHandler('coupons'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "controller validation ('coupons'))",
+        "description": "controller validation ('coupons'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/coupons/validate": {
+      "post": {
+        "tags": [
+          "/api/coupons"
+        ],
+        "summary": "validates a code against a subtotal",
+        "description": "validates a code against a subtotal",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/customers/analytics": {
+      "get": {
+        "tags": [
+          "/api/customers"
+        ],
+        "summary": "controller validation (customersAnalytics)",
+        "description": "controller validation (customersAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/dashboard": {
+      "get": {
+        "tags": [
+          "/api/dashboard"
+        ],
+        "summary": "controller validation (getDashboardData)",
+        "description": "controller validation (getDashboardData)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/dashboard/revenue-range": {
+      "get": {
+        "tags": [
+          "/api/dashboard"
+        ],
+        "summary": "controller validation (getRevenueRange)",
+        "description": "controller validation (getRevenueRange)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/export/{module}": {
+      "get": {
+        "tags": [
+          "/api/export"
+        ],
+        "summary": "controller validation (exportModule)",
+        "description": "controller validation (exportModule)",
+        "parameters": [
+          {
+            "name": "module",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "genericController.create",
+        "description": "genericController.create",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/{id}": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "genericController.update",
+        "description": "genericController.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "soft delete + detach snapshot (inline handler)",
+        "description": "soft delete + detach snapshot (inline handler)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/analytics": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (mediaAnalytics)",
+        "description": "controller validation (mediaAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/batch": {
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('media'))",
+        "description": "batch permission by module (makeBatchHandler('media'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/storage": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (res) => { try { const entries = await getStorageEntries()",
+        "description": "controller validation (res) => { try { const entries = await getStorageEntries()",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/storage/target": {
+      "put": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (res) => { try { const slug = String(req.body?.slug",
+        "description": "controller validation (res) => { try { const slug = String(req.body?.slug",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/upload-signature": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (res) => { // The client reports the file's size so the rotat)",
+        "description": "controller validation (res) => { // The client reports the file's size so the rotat)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation ('media'))",
+        "description": "controller validation ('media'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/{id}/usage": {
+      "get": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (...NOT_DELETED }).select('_id url')",
+        "description": "controller validation (...NOT_DELETED }).select('_id url')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/{id}/file": {
+      "put": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "controller validation (...NOT_DELETED })",
+        "description": "controller validation (...NOT_DELETED })",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/upload": {
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "base64 data-URL upload, route JSON limit 15mb, mime allow-list",
+        "description": "base64 data-URL upload, route JSON limit 15mb, mime allow-list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/register": {
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "registers a direct-to-Cloudinary upload; facts re-read from Cloudinary",
+        "description": "registers a direct-to-Cloudinary upload; facts re-read from Cloudinary",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/protect-migration": {
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "inline handler",
+        "description": "inline handler",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/media/folder-migration": {
+      "post": {
+        "tags": [
+          "/api/media"
+        ],
+        "summary": "inline handler",
+        "description": "inline handler",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": [
+          "/api/notifications"
+        ],
+        "summary": "controller validation (])",
+        "description": "controller validation (])",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/cron/order-expiry": {
+      "get": {
+        "tags": [
+          "/api/cron"
+        ],
+        "summary": "controller validation (cronOrderExpiry)",
+        "description": "controller validation (cronOrderExpiry)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/cron"
+        ],
+        "summary": "controller validation (cronOrderExpiry)",
+        "description": "controller validation (cronOrderExpiry)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "create handler",
+        "description": "create handler",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}": {
+      "get": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "update handler",
+        "description": "update handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "delete handler",
+        "description": "delete handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/analytics": {
+      "get": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (ordersAnalytics)",
+        "description": "controller validation (ordersAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/batch": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('orders'))",
+        "description": "batch permission by module (makeBatchHandler('orders'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/shipping-options": {
+      "get": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (getShippingOptions)",
+        "description": "controller validation (getShippingOptions)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/shipping-quote": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (shippingQuote)",
+        "description": "controller validation (shippingQuote)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/sync-tracking": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (syncAllOrderTracking)",
+        "description": "controller validation (syncAllOrderTracking)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/sync-tracking": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (syncOrderTracking)",
+        "description": "controller validation (syncOrderTracking)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/stripe-refund": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (refundOrderViaStripe)",
+        "description": "controller validation (refundOrderViaStripe)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/paypal-refund": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "controller validation (refundOrderViaPaypal)",
+        "description": "controller validation (refundOrderViaPaypal)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/cascade-delete": {
+      "post": {
+        "tags": [
+          "/api/orders"
+        ],
+        "summary": "cascade delete handler",
+        "description": "cascade delete handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/payments/webhook/stripe": {
+      "post": {
+        "tags": [
+          "/api/payments"
+        ],
+        "summary": "controller validation (stripeWebhook)",
+        "description": "controller validation (stripeWebhook)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/permissions/me": {
+      "get": {
+        "tags": [
+          "/api/permissions"
+        ],
+        "summary": "controller validation (})",
+        "description": "controller validation (})",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/permissions": {
+      "get": {
+        "tags": [
+          "/api/permissions"
+        ],
+        "summary": "controller validation (res) => { try { const customRoles = await getCustomRoles()",
+        "description": "controller validation (res) => { try { const customRoles = await getCustomRoles()",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/permissions"
+        ],
+        "summary": "controller validation (})",
+        "description": "controller validation (})",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/permissions/roles": {
+      "post": {
+        "tags": [
+          "/api/permissions"
+        ],
+        "summary": "controller validation (})",
+        "description": "controller validation (})",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/permissions/roles/{name}": {
+      "delete": {
+        "tags": [
+          "/api/permissions"
+        ],
+        "summary": "controller validation (})",
+        "description": "controller validation (})",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products": {
+      "get": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "create handler",
+        "description": "create handler",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/{id}": {
+      "get": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "update handler",
+        "description": "update handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "delete handler",
+        "description": "delete handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/analytics": {
+      "get": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation (productsAnalytics)",
+        "description": "controller validation (productsAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/batch": {
+      "post": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('products'))",
+        "description": "batch permission by module (makeBatchHandler('products'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/import/template": {
+      "get": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation (downloadTemplate)",
+        "description": "controller validation (downloadTemplate)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/import": {
+      "post": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation (importProducts)",
+        "description": "controller validation (importProducts)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation ('products'))",
+        "description": "controller validation ('products'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/products/{id}/cascade-delete": {
+      "post": {
+        "tags": [
+          "/api/products"
+        ],
+        "summary": "controller validation ('products'))",
+        "description": "controller validation ('products'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reports/export": {
+      "get": {
+        "tags": [
+          "/api/reports"
+        ],
+        "summary": "controller validation (exportReport)",
+        "description": "controller validation (exportReport)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "tags": [
+          "/api/reports"
+        ],
+        "summary": "controller validation (getReports)",
+        "description": "controller validation (getReports)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/returns/analytics": {
+      "get": {
+        "tags": [
+          "/api/returns"
+        ],
+        "summary": "controller validation (returnsAnalytics)",
+        "description": "controller validation (returnsAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/returns": {
+      "get": {
+        "tags": [
+          "/api/returns"
+        ],
+        "summary": "controller validation (getReturns)",
+        "description": "controller validation (getReturns)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/returns/{id}": {
+      "get": {
+        "tags": [
+          "/api/returns"
+        ],
+        "summary": "controller validation (getReturnById)",
+        "description": "controller validation (getReturnById)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/returns/{id}/transition": {
+      "put": {
+        "tags": [
+          "/api/returns"
+        ],
+        "summary": "controller validation (transitionReturn)",
+        "description": "controller validation (transitionReturn)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reviews": {
+      "get": {
+        "tags": [
+          "/api/reviews"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}": {
+      "get": {
+        "tags": [
+          "/api/reviews"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}/reply": {
+      "put": {
+        "tags": [
+          "/api/reviews"
+        ],
+        "summary": "controller validation ('edit')",
+        "description": "controller validation ('edit')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reviews/analytics": {
+      "get": {
+        "tags": [
+          "/api/reviews"
+        ],
+        "summary": "controller validation (reviewsAnalytics)",
+        "description": "controller validation (reviewsAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/reviews/batch": {
+      "post": {
+        "tags": [
+          "/api/reviews"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('reviews'))",
+        "description": "batch permission by module (makeBatchHandler('reviews'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "tags": [
+          "/api/search"
+        ],
+        "summary": "controller validation (res) => { try { const q = String(req.query.q",
+        "description": "controller validation (res) => { try { const q = String(req.query.q",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "updateSettings",
+        "description": "updateSettings",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/integrations/{serviceSlug}": {
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation ('edit')",
+        "description": "controller validation ('edit')",
+        "parameters": [
+          {
+            "name": "serviceSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "deleteIntegrationEntry",
+        "description": "deleteIntegrationEntry",
+        "parameters": [
+          {
+            "name": "serviceSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/{id}": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation ('view')",
+        "description": "controller validation ('view')",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "updateSettingById",
+        "description": "updateSettingById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "genericController.remove",
+        "description": "genericController.remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/verify-password": {
+      "post": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (verifySettingsPassword)",
+        "description": "controller validation (verifySettingsPassword)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup": {
+      "post": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (createBackup)",
+        "description": "controller validation (createBackup)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup/restore": {
+      "post": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (restoreBackup)",
+        "description": "controller validation (restoreBackup)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup/safety": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (downloadSafetyBackup)",
+        "description": "controller validation (downloadSafetyBackup)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup/schedule": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (getBackupSchedule)",
+        "description": "controller validation (getBackupSchedule)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (updateBackupSchedule)",
+        "description": "controller validation (updateBackupSchedule)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup/cron-secret": {
+      "post": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (generateCronSecret)",
+        "description": "controller validation (generateCronSecret)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/backup/auto/{id}": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (downloadAutoBackup)",
+        "description": "controller validation (downloadAutoBackup)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/order-expiry": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (getOrderExpiry)",
+        "description": "controller validation (getOrderExpiry)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (updateOrderExpiry)",
+        "description": "controller validation (updateOrderExpiry)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/execute": {
+      "post": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (executeIntegration)",
+        "description": "controller validation (executeIntegration)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/services/catalogue": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (getServicesCatalogue)",
+        "description": "controller validation (getServicesCatalogue)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/bootstrap": {
+      "get": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (getShellBootstrap)",
+        "description": "controller validation (getShellBootstrap)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/settings/appearance": {
+      "put": {
+        "tags": [
+          "/api/settings"
+        ],
+        "summary": "controller validation (updateSettingsAppearance)",
+        "description": "controller validation (updateSettingsAppearance)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/theme": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (res) => { try { const settings = await Setting.findOne().sor)",
+        "description": "controller validation (res) => { try { const settings = await Setting.findOne().sor)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/config": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getStoreConfig)",
+        "description": "controller validation (getStoreConfig)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/offers": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getOffers)",
+        "description": "controller validation (getOffers)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/products": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getCatalogProducts)",
+        "description": "controller validation (getCatalogProducts)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/products/{slug}": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getCatalogProductBySlug)",
+        "description": "controller validation (getCatalogProductBySlug)",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/products/{id}/reviews": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getProductReviews)",
+        "description": "controller validation (getProductReviews)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/categories": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getCatalogCategories)",
+        "description": "controller validation (getCatalogCategories)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/shipping-options": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getShippingOptions)",
+        "description": "controller validation (getShippingOptions)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/quote": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (quoteCart)",
+        "description": "rate-limited paymentLimiter (quoteCart)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited orderLimiter (placeOrder)",
+        "description": "rate-limited orderLimiter (placeOrder)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders/{id}/stripe-session": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (createStripeSession)",
+        "description": "rate-limited paymentLimiter (createStripeSession)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders/{id}/stripe-intent": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (createStripePaymentIntent)",
+        "description": "rate-limited paymentLimiter (createStripePaymentIntent)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders/{id}/stripe-verify": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (verifyStripePayment)",
+        "description": "rate-limited paymentLimiter (verifyStripePayment)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders/{id}/paypal-session": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (createPaypalSession)",
+        "description": "rate-limited paymentLimiter (createPaypalSession)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/orders/{id}/paypal-capture": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited paymentLimiter (capturePaypalPayment)",
+        "description": "rate-limited paymentLimiter (capturePaypalPayment)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/track": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "sign-in gate before protect (trackOrder)",
+        "description": "sign-in gate before protect (trackOrder)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/track-guest": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "rate-limited guestTrackLimiter (trackGuestOrder)",
+        "description": "rate-limited guestTrackLimiter (trackGuestOrder)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/reviews": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "sign-in gate before protect (submitReview)",
+        "description": "sign-in gate before protect (submitReview)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/auth/register": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (registerCustomer)",
+        "description": "controller validation (registerCustomer)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/auth/login": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (loginCustomer)",
+        "description": "controller validation (loginCustomer)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (forgotCustomerPassword)",
+        "description": "controller validation (forgotCustomerPassword)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/auth/reset-password": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (resetCustomerPassword)",
+        "description": "controller validation (resetCustomerPassword)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMe)",
+        "description": "controller validation (getMe)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (updateMe)",
+        "description": "controller validation (updateMe)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/avatar": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (updateMyAvatar)",
+        "description": "controller validation (updateMyAvatar)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/password": {
+      "put": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (changeMyPassword)",
+        "description": "controller validation (changeMyPassword)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/cart": {
+      "put": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (updateCart)",
+        "description": "controller validation (updateCart)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/wishlist": {
+      "put": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (updateWishlist)",
+        "description": "controller validation (updateWishlist)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/orders": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMyOrders)",
+        "description": "controller validation (getMyOrders)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/orders/{id}": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMyOrder)",
+        "description": "controller validation (getMyOrder)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/orders/{id}/returns": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (createReturn)",
+        "description": "controller validation (createReturn)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getOrderReturns)",
+        "description": "controller validation (getOrderReturns)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/returns": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMyReturns)",
+        "description": "controller validation (getMyReturns)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/returns/{id}/cancel": {
+      "post": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (cancelReturn)",
+        "description": "controller validation (cancelReturn)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/reviews": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMyReviews)",
+        "description": "controller validation (getMyReviews)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/storefront/me/offers": {
+      "get": {
+        "tags": [
+          "/api/storefront"
+        ],
+        "summary": "controller validation (getMyOffers)",
+        "description": "controller validation (getMyOffers)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/trash": {
+      "get": {
+        "tags": [
+          "/api/trash"
+        ],
+        "summary": "listDeletedItems",
+        "description": "listDeletedItems",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/trash/{module}/{id}/restore": {
+      "post": {
+        "tags": [
+          "/api/trash"
+        ],
+        "summary": "restoreItem",
+        "description": "restoreItem",
+        "parameters": [
+          {
+            "name": "module",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/trash/{module}/{id}": {
+      "delete": {
+        "tags": [
+          "/api/trash"
+        ],
+        "summary": "permanentlyDeleteItem",
+        "description": "permanentlyDeleteItem",
+        "parameters": [
+          {
+            "name": "module",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "controller validation ('view']])",
+        "description": "controller validation ('view']])",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "createUser",
+        "description": "createUser",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "controller validation ('view']])",
+        "description": "controller validation ('view']])",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "updateUser",
+        "description": "updateUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "deleteUser",
+        "description": "deleteUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/analytics": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "controller validation (customersAnalytics)",
+        "description": "controller validation (customersAnalytics)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/batch": {
+      "post": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "batch permission by module (makeBatchHandler('users'))",
+        "description": "batch permission by module (makeBatchHandler('users'))",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/delete-impact": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "controller validation ('customers'))",
+        "description": "controller validation ('customers'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/cascade-delete": {
+      "post": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "controller validation ('customers'))",
+        "description": "controller validation ('customers'))",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/reset-2fa": {
+      "post": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "resetUserTwoFactor",
+        "description": "resetUserTwoFactor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/anonymise-preview": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "getAnonymisePreview",
+        "description": "getAnonymisePreview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/anonymise": {
+      "post": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "anonymiseCustomer",
+        "description": "anonymiseCustomer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/profile": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "getUserProfile",
+        "description": "getUserProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    }
+  }
+}

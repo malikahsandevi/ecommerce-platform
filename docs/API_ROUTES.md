@@ -7,6 +7,10 @@ Generated for Phase C (C3 audit) from `backend/app.js` mounts + `backend/routes/
 | Method | Path | Auth | Role / Permission | Validation / Notes |
 |---|---|---|---|---|
 | GET | `/api/health` | Public | — | Liveness/readiness probe (added in the Phase C fix wave, PC5-01): opens the lazy DB connection itself, answers `{status, db, timestamp}` — 200 when the DB is connected, 503 when it is not. Mounted before the `/api` DB-wait middleware so it can report `db: "disconnected"` instead of hanging. |
+| GET | `/api/docs` | Public | — | OpenAPI 3 spec as JSON (added in Phase D): serves `backend/docs/openapi.json`, generated from this file by `backend/scripts/generate-openapi.js` (183 operations). Mounted before the `/api` DB-wait middleware so docs stay reachable when the DB is down. |
+| GET | `/api/docs/ui` | Public | — | Swagger UI page (assets from the jsDelivr CDN) pointed at `/api/docs`. Same Phase D mount as above. |
+
+> **Route count:** 183 routes inventoried in Phase C + the 2 documentation routes above = **185**.
 
 ### /api/activity — routes/activity.js
 

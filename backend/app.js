@@ -75,6 +75,11 @@ app.get('/api/health', async (req, res) => {
     });
 });
 
+// API documentation (Phase D): OpenAPI spec + Swagger UI. Mounted
+// before the database gate below, like /api/health, so the docs stay
+// reachable even when the database is down.
+app.use('/api/docs', require('./routes/docs'));
+
 // Har /api request se pehle database connection ready honay ka wait —
 // serverless (Vercel) cold start par pehli request connect karti hai,
 // baqi cached connection use karti hain. Local par bhi yehi chalta hai.
