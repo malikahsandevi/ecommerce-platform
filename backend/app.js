@@ -59,7 +59,13 @@ app.get('/', (req, res) => {
 // below so a dead database can never turn the probe itself into a
 // 500. 200 while the API process is up and MongoDB is connected,
 // 503 when the process is up but the database is not.
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+    // The connection is lazy (first /api request opens it), so the
+    // probe opens it itself — otherwise a healthy deployment whose
+    // first-ever request is the probe would report "disconnected".
+    try {
+        await connectDB();
+    } catch { /* reported as degraded below */ }
     const readyState = require('mongoose').connection.readyState;
     const dbUp = readyState === 1;
     res.status(dbUp ? 200 : 503).json({
