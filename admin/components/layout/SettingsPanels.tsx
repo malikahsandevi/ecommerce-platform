@@ -1541,66 +1541,6 @@ function RolePermissionsPanel({
   // vanishes from every role dropdown in place.
   const [deletingRole, setDeletingRole] = useState(false);
 
-  // Select feature: ticked role chips. Only CUSTOM roles can be
-  // ticked — built-ins render a locked box (shown, never removable),
-  // matching the API's refusal. The batch runs ONE confirm + ONE
-  // Settings Lock password check, then the existing per-role delete
-  // per name; a role still held by users fails its own item only.
-  const [checkedRoles, setCheckedRoles] = useState<ReadonlySet<string>>(new Set());
-  const toggleRoleCheck = (name: string) => {
-    setCheckedRoles((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  };
-
-  const deleteCheckedRoles = async () => {
-    const names = [...checkedRoles].filter((name) => data?.customRoles.includes(name));
-    if (!names.length) return;
-    const confirmed = await confirmDialog({
-      title: t("Delete {count} roles?").replace("{count}", String(names.length)),
-      message: t("The roles will be removed from the permissions matrix and from every role dropdown. This cannot be undone."),
-      confirmLabel: t("Delete Roles"),
-      variant: "danger",
-    });
-    if (!confirmed) return;
-    const securityPassword = await securityCheckDialog({
-      message: t("Enter your own account password to delete these roles."),
-      confirmLabel: t("Verify & Delete"),
-    });
-    if (!securityPassword) return;
-    setDeletingRole(true);
-    let succeeded = 0;
-    let failed = 0;
-    try {
-      for (const name of names) {
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          await settingsService.deleteRole(name, securityPassword);
-          succeeded += 1;
-        } catch {
-          failed += 1;
-        }
-      }
-      setCheckedRoles(new Set());
-      if (names.includes(selectedRole)) setSelectedRole("Admin");
-      await loadPermissions();
-      if (succeeded > 0 && failed === 0)
-        toast.success(t("{count} roles deleted.").replace("{count}", String(succeeded)));
-      else if (succeeded > 0)
-        toast.success(
-          t("{count} deleted, {failed} skipped.")
-            .replace("{count}", String(succeeded))
-            .replace("{failed}", String(failed)),
-        );
-      else toast.error(t("Unable to delete roles."));
-    } finally {
-      setDeletingRole(false);
-    }
-  };
-
   const deleteSelectedRole = async () => {
     if (!data?.customRoles.includes(selectedRole)) return;
     const confirmed = await confirmDialog({
@@ -1700,46 +1640,29 @@ function RolePermissionsPanel({
           </p>
         ) : data ? (
           <>
-            {/* Role selector — each chip carries the select feature's
-                checkbox: custom roles can be ticked for a bulk
-                delete; built-ins show a locked box (they can never
-                be deleted, and the control is shown, not removed). */}
+            {/* Role selector — a plain tab row: clicking a chip picks
+                the role the matrix below edits. Deleting a role is
+                the single Delete Role button under the matrix (custom
+                roles only); built-ins carry no lock badges here —
+                the API still refuses to delete or rename them. */}
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              {data.roles.map((role) => {
-                const isCustom = data.customRoles.includes(role);
-                return (
-                  <span key={role} className="flex items-center gap-1.5">
-                    {canEdit &&
-                      (isCustom ? (
-                        <RowCheckbox
-                          checked={checkedRoles.has(role)}
-                          ariaLabel={t("Select role {role}").replace("{role}", t(role))}
-                          onChange={() => toggleRoleCheck(role)}
-                        />
-                      ) : (
-                        <RowCheckbox
-                          locked
-                          ariaLabel={t("Built-in roles can't be deleted")}
-                          title={t("Built-in roles can't be deleted")}
-                        />
-                      ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRole(role);
-                      }}
-                      className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition-all ${
-                        selectedRole === role
-                          ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
-                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
-                      }`}
-                    >
-                      {t(role)}
-                      {selectedRole === role && <Check size={11} strokeWidth={3.5} />}
-                    </button>
-                  </span>
-                );
-              })}
+              {data.roles.map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole(role);
+                  }}
+                  className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition-all ${
+                    selectedRole === role
+                      ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
+                  }`}
+                >
+                  {t(role)}
+                  {selectedRole === role && <Check size={11} strokeWidth={3.5} />}
+                </button>
+              ))}
               {canEdit && (
                 <button
                   type="button"
@@ -1751,25 +1674,6 @@ function RolePermissionsPanel({
                 </button>
               )}
             </div>
-
-            {canEdit && checkedRoles.size > 0 && (
-              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                <span className="text-xs font-semibold text-[var(--text)]">
-                  {checkedRoles.size} {t("Selected")}
-                </span>
-                <Button
-                  variant="danger"
-                  icon={Trash2}
-                  onClick={() => void deleteCheckedRoles()}
-                  disabled={deletingRole || saving || restoring}
-                >
-                  {deletingRole ? t("Deleting...") : t("Delete Selected Roles")}
-                </Button>
-                <Button variant="ghost" onClick={() => setCheckedRoles(new Set())}>
-                  {t("Clear Selection")}
-                </Button>
-              </div>
-            )}
 
             {roleLocked ? (
               <p className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-soft)]">
