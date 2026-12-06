@@ -1,4 +1,4 @@
-const { User, Product, Order, ActivityLog, Analytics, Category, Setting } = require('../models');
+const { User, Product, Order, ActivityLog, Category, Setting } = require('../models');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 const {
@@ -99,7 +99,6 @@ const getDashboardData = async (req, res) => {
             allCategories,
             categoryProductCounts,
             categoryRevenueRows,
-            existingAnalytics,
             revenueMonthly,
             revenueDaily,
             revenueThisWeekRows,
@@ -154,7 +153,6 @@ const getDashboardData = async (req, res) => {
                     },
                 },
             ]),
-            Analytics.findOne(),
             Order.aggregate([
                 { $match: { createdAt: { $gte: sixMonthsStart }, ...NOT_DELETED } },
                 {
@@ -388,11 +386,6 @@ const getDashboardData = async (req, res) => {
             )
             .slice(0, 5);
 
-        // The legacy Analytics document (seeded traffic/conversion
-        // counters) is reported when one exists, but a GET must never
-        // WRITE — this handler used to create the document on first read.
-        const analytics = existingAnalytics || null;
-
         res.json({
             stats: {
                 totalRevenue,
@@ -402,7 +395,6 @@ const getDashboardData = async (req, res) => {
             },
             recentOrders,
             activityLogs: activityFeed,
-            analytics,
             topCategories,
             totalSales,
             revenueSeries,
