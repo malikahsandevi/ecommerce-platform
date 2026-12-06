@@ -100,7 +100,7 @@ function SidebarBody({
       <div className="flex flex-col flex-1 justify-between min-h-0">
         <nav className="flex flex-col gap-0.5 overflow-y-auto no-scrollbar">
           {!collapsed && (
-            <span className="sb-label px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)/80">
+            <span className="sb-label px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)">
               {t("Main Menu")}
             </span>
           )}
@@ -118,7 +118,7 @@ function SidebarBody({
 
         <div className="flex flex-col gap-0.5 mt-2">
           {!collapsed && (
-            <span className="sb-label px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)/80">
+            <span className="sb-label px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)">
               {t("General")}
             </span>
           )}

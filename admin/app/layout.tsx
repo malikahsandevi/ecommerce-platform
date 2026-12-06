@@ -10,10 +10,20 @@
 // theme INTO the html tag from the theme cookie, makes the attribute
 // React-owned state that hydration can never strip.
 import React from "react";
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import AdminShell from "@/components/AdminShell";
 import { adminColorVars, paletteById, paletteByPrimary, paletteVars, scrollbarArrowVars } from "@/services/palettes";
 import "./globals.css";
+
+// The panel shipped without any <title> at all (Phase C axe scan,
+// PC5-07) — every tab read as the bare URL. The store's own name
+// comes from Settings at runtime, so the static title stays generic
+// rather than baking one tenant's brand into the code.
+export const metadata: Metadata = {
+  title: { default: "Store Admin", template: "%s · Store Admin" },
+  description: "Store administration panel.",
+};
 
 export default async function RootLayout({
   children,

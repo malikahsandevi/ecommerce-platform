@@ -136,7 +136,7 @@ const MobileNav: React.FC = () => {
         {open && (
           <div className="absolute left-0 right-0 top-full mt-2 shadow-xl px-3 py-2.5 bg-(--surface) rounded-2xl max-h-[70dvh] overflow-y-auto no-scrollbar">
             <nav className="flex flex-col gap-0.5" aria-label={t("Main")}>
-              <span className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)/80">
+              <span className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)">
                 {t("Main Menu")}
               </span>
               {topItems.map((item) => (
@@ -149,7 +149,7 @@ const MobileNav: React.FC = () => {
                   />
                 </span>
               ))}
-              <span className="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)/80">
+              <span className="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-(--text-soft)">
                 {t("General")}
               </span>
               {bottomItems.map((item) => (
