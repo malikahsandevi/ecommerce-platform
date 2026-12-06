@@ -157,6 +157,15 @@ const loginAdmin = async (req, res) => {
     try {
         const { email, password } = req.body;
 
+        // Credentials arrive as strings or the attempt is simply
+        // invalid (Phase C, PC3-05): an object body such as
+        // { email: { $ne: null } } used to flow into the account
+        // lookup and surface as a 500 — it now gets the same generic
+        // 401 as any wrong credential, before any query runs.
+        if (typeof email !== 'string' || typeof password !== 'string') {
+            return res.status(401).json({ message: 'Invalid email or password' });
+        }
+
         // Brute-force throttle (GAP A): checked before any credential
         // work, keyed by the email as typed + the client IP — unknown
         // emails accumulate failures identically, so the lock reveals
