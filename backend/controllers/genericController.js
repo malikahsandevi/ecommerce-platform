@@ -5,6 +5,7 @@ const {
 } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
+const { slugify, resolveSlug } = require('../utils/slug');
 const { logActivity, actorExtra } = require('../utils/activity');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
@@ -68,6 +69,12 @@ const genericController = (Model) => {
     const liveFilter = soft ? { ...NOT_DELETED } : {};
     const findLiveById = (id) =>
         soft ? Model.findOne({ _id: id, ...NOT_DELETED }) : Model.findById(id);
+    // Slug-bearing modules (Category, Brand) get the owner's slug
+    // pattern (utils/slug): auto-generate from the name when missing,
+    // respect an explicit slug, suffix -2/-3 on collision instead of
+    // failing. Models without a slug path (Setting, Coupon, Media)
+    // are untouched.
+    const hasSlug = Boolean(Model.schema?.path('slug'));
 
     return {
         getAll: async (req, res) => {
@@ -98,7 +105,11 @@ const genericController = (Model) => {
         },
         create: async (req, res) => {
             try {
-                const item = new Model(stripServerOwnedFields(req.body));
+                const body = stripServerOwnedFields(req.body);
+                if (hasSlug) {
+                    body.slug = await resolveSlug(Model, { slug: body.slug, name: body.name });
+                }
+                const item = new Model(body);
                 const saved = await item.save();
                 await logActivity('CREATE', `${Model.modelName} created: ${labelOf(saved)}`, {}, actorExtra(req, MODULE_BY_MODEL[Model.modelName] || Model.modelName, Model.modelName.toLowerCase(), saved._id));
                 res.status(201).json(saved);
@@ -107,6 +118,21 @@ const genericController = (Model) => {
         update: async (req, res) => {
             try {
                 const body = stripServerOwnedFields(req.body);
+                // An absent slug key leaves the stored slug alone; an
+                // emptied one regenerates from the current name (the
+                // body's name when present, else the stored record's).
+                if (hasSlug && 'slug' in body) {
+                    let nameForSlug = body.name;
+                    if (!slugify(body.slug) && !nameForSlug) {
+                        const existing = await findLiveById(req.params.id);
+                        nameForSlug = existing?.name;
+                    }
+                    body.slug = await resolveSlug(Model, {
+                        slug: body.slug,
+                        name: nameForSlug,
+                        excludeId: req.params.id,
+                    });
+                }
                 const updated = soft
                     ? await Model.findOneAndUpdate(
                           { _id: req.params.id, ...NOT_DELETED },

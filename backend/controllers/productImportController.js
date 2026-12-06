@@ -44,6 +44,7 @@ const Brand = require('../models/Brand');
 const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { slugify: createSlug } = require('../utils/slug');
 
 const MAX_ROWS = 1000;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -86,14 +87,6 @@ const HEADER_ALIASES = {
     images: 'images', image: 'images', imageurls: 'images', imageurl: 'images',
     status: 'status',
 };
-
-const createSlug = (name) => name
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const csvEscape = (value) => {
     const text = String(value ?? '');

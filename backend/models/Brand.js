@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const { addCodeSupport } = require('../utils/code');
 const { addSoftDeleteSupport } = require('../utils/softDelete');
+const { slugify } = require('../utils/slug');
 
 const brandSchema = new mongoose.Schema({
   name: { 
@@ -37,16 +38,12 @@ const brandSchema = new mongoose.Schema({
 
 // Slug is required + unique, but API callers should not have to invent one:
 // derive it from the name when it is missing (document saves only —
-// findByIdAndUpdate bypasses this hook, as before).
+// findByIdAndUpdate bypasses this hook, as before; the generic
+// controller resolves slug + uniqueness for API writes, see
+// utils/slug).
 brandSchema.pre('validate', function () {
   if (!this.slug && this.name) {
-    this.slug = this.name
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
+    this.slug = slugify(this.name);
   }
 });
 

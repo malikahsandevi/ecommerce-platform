@@ -160,7 +160,7 @@ export const brandConfig = {
       type: "text",
       colSpan: 2,
       placeholder: "e.g. audiotech",
-      helperText: "Leave blank to auto-generate from the brand name.",
+      helperText: "Auto-generated from the brand name — edit it if you want a custom URL.",
       section: "Brand Details",
     },
     {

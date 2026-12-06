@@ -8,6 +8,7 @@ const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
 const { normalizeVariantData, derivePriceStock } = require('../utils/variants');
+const { resolveSlug } = require('../utils/slug');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // Every catch answers through sendError (utils/apiError): a
@@ -45,14 +46,6 @@ const resolveReference = async (Model, value, label, required = false) => {
     if (!record) throw new Error(`${label} "${reference}" not found`);
     return record._id;
 };
-
-const createSlug = (name) => name
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const MAX_PRODUCT_IMAGES = 7;
 
@@ -143,7 +136,7 @@ const assertSubCategory = async (categoryId) => {
     }
 };
 
-const normalizeProductInput = async (data, { existingCategoryId = null } = {}) => {
+const normalizeProductInput = async (data, { existingCategoryId = null, existingId = null, existingName = null } = {}) => {
     const normalized = { ...data };
 
     // The soft-delete stamps are server-owned (soft delete writes
@@ -184,8 +177,27 @@ const normalizeProductInput = async (data, { existingCategoryId = null } = {}) =
         // which would silently keep the old brand).
         normalized.brand = resolvedBrand ?? null;
     }
-    if (!normalized.slug && normalized.name) {
-        normalized.slug = createSlug(normalized.name);
+    // Slug (owner's pattern, utils/slug): on CREATE a missing slug is
+    // generated from the name; an explicitly provided one is
+    // normalised and respected. Either way a collision is suffixed
+    // (-2, -3, …) instead of failing the save. On UPDATE an absent
+    // slug key leaves the stored slug untouched; an emptied one
+    // regenerates from the current name.
+    if (existingId) {
+        if (data.slug === undefined) {
+            delete normalized.slug;
+        } else {
+            normalized.slug = await resolveSlug(Product, {
+                slug: data.slug,
+                name: normalized.name ?? existingName,
+                excludeId: existingId,
+            });
+        }
+    } else {
+        normalized.slug = await resolveSlug(Product, {
+            slug: normalized.slug,
+            name: normalized.name,
+        });
     }
 
     normalizeGallery(data, normalized);
@@ -279,7 +291,11 @@ const updateProduct = async (req, res) => {
 
         const product = await Product.findOneAndUpdate(
             { _id: req.params.id, ...NOT_DELETED },
-            await normalizeProductInput(req.body, { existingCategoryId: before?.category ?? null }),
+            await normalizeProductInput(req.body, {
+                existingCategoryId: before?.category ?? null,
+                existingId: req.params.id,
+                existingName: before?.name ?? null,
+            }),
             { new: true, runValidators: true }
         );
 

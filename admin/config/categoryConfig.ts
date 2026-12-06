@@ -236,7 +236,7 @@ export const categoryConfig = {
       type: "text",
       colSpan: 2,
       placeholder: "e.g. electronics",
-      helperText: "Leave blank to auto-generate from the category name.",
+      helperText: "Auto-generated from the category name — edit it if you want a custom URL.",
       section: "Category Details",
     },
     {

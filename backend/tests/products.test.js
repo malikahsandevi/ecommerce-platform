@@ -31,15 +31,22 @@ describe('staff product CRUD', () => {
         expect(doc.price).toBe(1500);
     });
 
-    test('duplicate slug is refused with a 4xx JSON error (no 500)', async () => {
+    test('duplicate slug is resolved with a -2 suffix, never refused (owner rule 2026-12-06)', async () => {
         const first = await api().post('/api/products').set(bearer(saToken))
             .send(newProduct({ name: 'Dup Slug Item', sku: 'TST-DUP-1' }));
         expect(first.status).toBe(201);
+        expect(first.body.slug).toBe('dup-slug-item');
         const dup = await api().post('/api/products').set(bearer(saToken))
             .send(newProduct({ name: 'Dup Slug Item', sku: 'TST-DUP-2' }));
-        expect(dup.status).toBeGreaterThanOrEqual(400);
-        expect(dup.status).toBeLessThan(500);
-        expect(dup.body.message).toBeTruthy();
+        expect(dup.status).toBe(201);
+        expect(dup.body.slug).toBe('dup-slug-item-2');
+    });
+
+    test('an explicitly provided slug is respected (normalised)', async () => {
+        const res = await api().post('/api/products').set(bearer(saToken))
+            .send(newProduct({ name: 'Manual Slug Item', sku: 'TST-MAN-1', slug: 'My Custom URL!' }));
+        expect(res.status).toBe(201);
+        expect(res.body.slug).toBe('my-custom-url');
     });
 
     test('delete removes the product from staff reads', async () => {

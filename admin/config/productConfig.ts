@@ -267,6 +267,7 @@ export const productConfig = {
       return {
         name: "",
         sku: "",
+        slug: "",
         category: "",
         subCategory: "",
         brand: "",
@@ -294,6 +295,7 @@ export const productConfig = {
     return {
       name: product.name || "",
       sku: product.sku || "",
+      slug: product.slug || "",
       category: storedParentId || storedCategoryId,
       subCategory: storedParentId ? storedCategoryId : "",
       brand: referenceId(product.brand),
@@ -446,6 +448,15 @@ export const productConfig = {
       required: true,
       colSpan: 1,
       placeholder: "e.g. HD-PRO-100",
+      section: "Basic Information",
+    },
+    {
+      name: "slug",
+      label: "Slug (URL identifier)",
+      type: "text",
+      colSpan: 2,
+      placeholder: "e.g. wireless-noise-canceling-headphones",
+      helperText: "Auto-generated from the product name — edit it if you want a custom URL.",
       section: "Basic Information",
     },
     {

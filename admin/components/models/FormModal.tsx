@@ -179,6 +179,19 @@ function getNestedValue(obj: any, path: string): any {
   return current !== undefined && current !== null ? current : "";
 }
 
+// The slug algorithm, byte-identical to the backend's (utils/slug):
+// lowercase, diacritics stripped, every run of non-alphanumerics
+// becomes one hyphen, hyphens trimmed from both ends.
+function slugify(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
 // Utility to write nested object keys
 function setNestedValue(obj: any, path: string, value: any): any {
   if (!path.includes(".")) {
@@ -239,6 +252,16 @@ export const FormModal: React.FC<FormModalProps> = ({
      *  sent) — revoked as soon as the cropper closes. */
     objectUrl?: boolean;
   } | null>(null);
+
+  // Slug auto-fill (owner's pattern): on a form carrying both a Name
+  // and a Slug field, typing the Name fills the Slug live — until the
+  // user edits the Slug by hand. This ref is that "touched by hand"
+  // flag; clearing the Slug back to empty clears the flag too, and it
+  // resets every time the modal opens (a fresh session).
+  const slugTouchedRef = useRef(false);
+  useEffect(() => {
+    if (isOpen) slugTouchedRef.current = false;
+  }, [isOpen]);
 
   // Revoke a pending object URL the moment its cropper closes (Apply,
   // Cancel, Esc — every exit path clears cropTarget).
@@ -414,7 +437,32 @@ export const FormModal: React.FC<FormModalProps> = ({
 
   // Change handler for standard input fields
   const handleFieldChange = (fieldName: string, value: any) => {
-    setFormData((prev) => setNestedValue(prev, fieldName, value));
+    // A hand-typed slug stops the auto-fill; clearing the field back to
+    // empty hands control back to the Name (auto-fill resumes).
+    if (fieldName === "slug") slugTouchedRef.current = String(value ?? "").trim().length > 0;
+    setFormData((prev) => {
+      let next = setNestedValue(prev, fieldName, value);
+      // Slug auto-fill: while the Name is typed on a CREATE form the
+      // Slug follows it live, until the user edits the Slug field by
+      // hand (the touched flag above) — from then on it is never
+      // overwritten. On EDIT forms the Slug only fills when it is
+      // empty, so an existing slug is never changed by opening or
+      // renaming. The backend re-checks and de-duplicates the slug on
+      // save regardless (utils/slug).
+      if (
+        fieldName === "name" &&
+        fields.some((f) => f.name === "slug") &&
+        fields.some((f) => f.name === "name")
+      ) {
+        const currentSlug = getNestedValue(prev, "slug");
+        if (formMode === "add" && !slugTouchedRef.current) {
+          next = setNestedValue(next, "slug", slugify(String(value ?? "")));
+        } else if (formMode === "edit" && !currentSlug) {
+          next = setNestedValue(next, "slug", slugify(String(value ?? "")));
+        }
+      }
+      return next;
+    });
   };
 
   // A date field's current value as an ISO day string (or null) — the
