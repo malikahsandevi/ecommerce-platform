@@ -17,8 +17,22 @@ const connectDB = () => {
     if (!cachedPromise) {
         cachedPromise = mongoose
             .connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 8000 })
-            .then((conn) => {
+            .then(async (conn) => {
                 console.log(`MongoDB Connected: ${conn.connection.host}`);
+                // Build/verify every model's indexes before the first
+                // request is served (Phase C, PC6-01): Mongoose builds
+                // unique indexes (slug, SKU, email, orderNumber) in the
+                // background by default, so on a FRESH database there
+                // is a window where duplicates can be written — and a
+                // duplicate landing first makes the unique index build
+                // fail permanently. init() is a no-op check once the
+                // indexes exist, and a single model's failure must
+                // never block the connection.
+                await Promise.all(
+                    Object.values(mongoose.models).map((model) =>
+                        model.init().catch(() => {})
+                    )
+                );
                 return conn.connection;
             })
             .catch((error) => {

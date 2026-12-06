@@ -5,6 +5,7 @@ const connectDB = require('./config/db');
 
 const app = express();
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 // Middleware
 // Content-Disposition is exposed so the admin panel can read the
@@ -50,6 +51,22 @@ app.use('/api', responseSigner);
 // Health route — database ke baghair bhi jawab deta hai.
 app.get('/', (req, res) => {
     res.send('Server live hai!');
+});
+
+// Uptime/health probe (Phase C, PC5-01): answers even when the
+// database is down (it reports the connection state instead of
+// failing), and is mounted BEFORE the /api database-wait middleware
+// below so a dead database can never turn the probe itself into a
+// 500. 200 while the API process is up and MongoDB is connected,
+// 503 when the process is up but the database is not.
+app.get('/api/health', (req, res) => {
+    const readyState = require('mongoose').connection.readyState;
+    const dbUp = readyState === 1;
+    res.status(dbUp ? 200 : 503).json({
+        status: dbUp ? 'ok' : 'degraded',
+        db: dbUp ? 'connected' : 'disconnected',
+        timestamp: new Date().toISOString(),
+    });
 });
 
 // Har /api request se pehle database connection ready honay ka wait —
@@ -106,6 +123,13 @@ app.use('/api/export', require('./routes/export'));
 
 // Anything under /api that matched no route is a JSON 404, not HTML.
 app.use('/api', (req, res) => {
+    res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Any other unmatched route (outside /api) answers in the same JSON
+// shape — this server speaks JSON only; Express's default HTML error
+// page must never leak out (Phase C, PC3-04).
+app.use((req, res) => {
     res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
 });
 
