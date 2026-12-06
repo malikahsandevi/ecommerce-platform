@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, LoaderCircle, Plus, Save, Trash2, Truck } from "lucide-react";
 import Button from "@/components/ui/Button";
 import {
   SettingsCard,
@@ -30,7 +30,10 @@ import type {
  *      templates + optional API credentials for live tracking and
  *      auto-booking, masked like every credential in Settings, plus
  *      each courier's pickup details and auto-booking toggle), the
- *      one default courier, and the automation toggles.
+ *      one default courier, and the automation toggles. Each courier
+ *      sits on its OWN collapsed card — the Payment Methods services
+ *      pattern: name + Configured badge + Active toggle + chevron in
+ *      the header bar, its fields and its own Save inside.
  * The order flow prices and assigns through the SAME data on the
  * server (the shared shipping calculator), so what is set here is
  * exactly what orders do.
@@ -302,6 +305,26 @@ export default function ShippingCentrePanel({
 
   const patch = (partial: Partial<CentreState>) =>
     setState((current) => ({ ...current, ...partial }));
+
+  // Courier cards are collapsible like the Payment Methods service
+  // cards: saved couriers start CLOSED (a single header bar); only
+  // cards whose id is in this set render their form. A newly added
+  // courier starts open.
+  const [openCourierIds, setOpenCourierIds] = useState<ReadonlySet<string>>(new Set());
+  const toggleCourierOpen = (id: string) =>
+    setOpenCourierIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // A courier counts as Configured when API credentials are actually
+  // saved for it. Saved secrets come back masked (stars + last 4), so
+  // a non-empty credential field means a real value is stored; the
+  // tracking template alone is public metadata, not a configuration.
+  const courierConfigured = (row: CourierRow): boolean =>
+    Boolean(row.apiKey || row.apiUsername || row.apiPassword);
 
   type RowKey = "methods" | "options" | "zones" | "couriers";
 
@@ -575,15 +598,57 @@ export default function ShippingCentrePanel({
           </div>
         </div>
 
-        <div className="mt-6 space-y-3">
-          {state.couriers.map((row) => (
-            <RowShell
+        <div className="mt-6 space-y-4">
+          {state.couriers.map((row) => {
+            const configured = courierConfigured(row);
+            const isOpen = openCourierIds.has(row.id);
+            return (
+            <div
               key={row.id}
-              onRemove={() => {
-                removeRow("couriers", row.id);
-                if (state.defaultCourierId === row.id) patch({ defaultCourierId: "" });
-              }}
+              className={`rounded-xl border border-[var(--border)] bg-[var(--surface)]/30 ${isOpen ? "p-5 space-y-4" : "px-5 py-4"}`}
             >
+              <div className={`flex items-center justify-between ${isOpen ? "border-b border-[var(--border)] pb-3" : ""}`}>
+                <div className="flex items-center gap-2">
+                  <Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                  <span className="font-semibold text-sm text-[var(--text)]">
+                    {row.name || t("New Courier")}
+                  </span>
+                  {row.isBuiltIn && (
+                    <span className="ml-2 rounded-md bg-[var(--primary-light)]/20 px-2 py-0.5 text-xs text-[var(--primary)] border border-[var(--primary)]/30 font-medium">
+                      {t("Built-in")}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-xs border font-medium ${
+                      configured
+                        ? "bg-green-500/10 text-green-700 border-green-500/40"
+                        : "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]"
+                    }`}
+                  >
+                    {configured ? t("Configured") : t("Not configured")}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-[var(--text-muted)]">{t("Active")}</span>
+                  <SettingsToggle
+                    label="Active"
+                    enabled={row.isActive}
+                    onChange={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={isOpen ? ChevronUp : ChevronDown}
+                    title={isOpen ? t("Collapse") : t("Expand")}
+                    aria-label={isOpen ? t("Collapse") : t("Expand")}
+                    aria-expanded={isOpen}
+                    onClick={() => toggleCourierOpen(row.id)}
+                  />
+                </div>
+              </div>
+
+              {isOpen && (
+              <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <SettingsInput
                   label="Courier Name"
@@ -650,10 +715,6 @@ export default function ShippingCentrePanel({
                 />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-4">
-                <ActiveToggle
-                  enabled={row.isActive}
-                  onChange={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
-                />
                 <span className="inline-flex items-center gap-2">
                   <span className="text-xs font-medium text-[var(--text-soft)]">{t("Auto-book on confirm")}</span>
                   <SettingsToggle
@@ -666,46 +727,73 @@ export default function ShippingCentrePanel({
                   isDefault={state.defaultCourierId === row.id}
                   onSet={() => patch({ defaultCourierId: row.id })}
                 />
-                {row.isBuiltIn && (
-                  <span className="text-[11px] font-medium text-[var(--text-muted)]">{t("Built-in")}</span>
-                )}
               </div>
               {row.autoBooking && (
                 <p className="mt-2 text-[11px] text-[var(--text-muted)]">
                   {t("When an order with this courier is confirmed, the shipment is booked through its API automatically and the tracking number is saved to the order. Needs the API credentials above.")}
                 </p>
               )}
-            </RowShell>
-          ))}
+
+              {/* Per-courier actions, the service-card idiom: Delete
+                  on the LEFT of the row, this courier's own Save on
+                  the right. The Save writes through the SAME section
+                  save as the button below (identical payload, same
+                  per-save security check) — only its placement is
+                  per-card, like a service's own Save. */}
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={Trash2}
+                  title={t("Remove courier")}
+                  aria-label={t("Remove courier")}
+                  onClick={() => {
+                    removeRow("couriers", row.id);
+                    if (state.defaultCourierId === row.id) patch({ defaultCourierId: "" });
+                  }}
+                >
+                  {t("Delete")}
+                </Button>
+                <Button
+                  onClick={() => onSave(toPayload(state))}
+                  disabled={saving}
+                  icon={saving ? LoaderCircle : Save}
+                >
+                  {saving ? t("Saving...") : t("Save")}
+                </Button>
+              </div>
+              </>
+              )}
+            </div>
+            );
+          })}
         </div>
         <div className="mt-4">
           <Button
-            variant="secondary"
-            size="sm"
+            variant="outline"
             icon={Plus}
-            onClick={() =>
-              patch({
-                couriers: [
-                  ...state.couriers,
-                  {
-                    id: newId("courier"),
-                    name: "",
-                    trackingUrlTemplate: "",
-                    apiBaseUrl: "",
-                    apiKey: "",
-                    apiUsername: "",
-                    apiPassword: "",
-                    autoBooking: true,
-                    pickupName: "",
-                    pickupPhone: "",
-                    pickupAddress: "",
-                    pickupCity: "",
-                    isActive: true,
-                    isBuiltIn: false,
-                  },
-                ],
-              })
-            }
+            onClick={() => {
+              const row: CourierRow = {
+                id: newId("courier"),
+                name: "",
+                trackingUrlTemplate: "",
+                apiBaseUrl: "",
+                apiKey: "",
+                apiUsername: "",
+                apiPassword: "",
+                autoBooking: true,
+                pickupName: "",
+                pickupPhone: "",
+                pickupAddress: "",
+                pickupCity: "",
+                isActive: true,
+                isBuiltIn: false,
+              };
+              patch({ couriers: [...state.couriers, row] });
+              // A newly added courier starts OPEN, like a new
+              // service card.
+              setOpenCourierIds((current) => new Set(current).add(row.id));
+            }}
           >
             {t("Add Courier")}
           </Button>
