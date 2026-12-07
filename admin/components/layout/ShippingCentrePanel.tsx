@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, LoaderCircle, Plus, Save, Trash2, Truck } from "lucide-react";
+import { ChevronDown, ChevronUp, LoaderCircle, MapPin, Package, Plus, Route, Save, Trash2, Truck } from "lucide-react";
 import Button from "@/components/ui/Button";
 import {
-  SettingsCard,
   SettingsInput,
   SettingsSaveButton,
   SettingsSectionTitle,
@@ -30,10 +29,13 @@ import type {
  *      templates + optional API credentials for live tracking and
  *      auto-booking, masked like every credential in Settings, plus
  *      each courier's pickup details and auto-booking toggle), the
- *      one default courier, and the automation toggles. Each courier
- *      sits on its OWN collapsed card — the Payment Methods services
- *      pattern: name + Configured badge + Active toggle + chevron in
- *      the header bar, its fields and its own Save inside.
+ *      one default courier, and the automation toggles.
+ * Presentation (Ahsan's order): the API / Integrations list idiom —
+ * every side is a collapsible section bar and every row inside is a
+ * SLIM one-line bar (icon + name + chips, Active toggle and chevron
+ * on the right) that expands in place to reveal its fields. Nothing
+ * the old full cards showed is gone — it all lives inside the
+ * expanded rows and sections.
  * The order flow prices and assigns through the SAME data on the
  * server (the shared shipping calculator), so what is set here is
  * exactly what orders do.
@@ -216,45 +218,121 @@ const toPayload = (state: CentreState): ShippingSettings => ({
 const newId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** Small row furniture shared by every list in the centre. */
-function RowShell({
+/**
+ * A collapsible SECTION bar — the slim counterpart of the old full
+ * SettingsCard: a one-line header (title + chevron) that expands in
+ * place. The card's description moves inside, above the content, so
+ * nothing the card showed is lost.
+ */
+function SectionBar({
+  title,
+  description,
+  open,
+  onToggle,
   children,
-  onRemove,
 }: {
+  title: string;
+  description: string;
+  open: boolean;
+  onToggle: () => void;
   children: React.ReactNode;
-  onRemove: () => void;
 }) {
   const { t } = useLanguage();
   return (
-    <div className="rounded-lg border border-[var(--border)] p-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">{children}</div>
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={t("Remove")}
-          title={t("Remove")}
-          className="mt-1 shrink-0 cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-red-500/10 hover:text-red-500"
-        >
-          <Trash2 size={15} />
-        </button>
+    <section
+      className={`rounded-xl border border-[var(--border)] bg-[var(--background)] ${open ? "p-5" : "px-5 py-4"}`}
+    >
+      <div className={`flex items-center justify-between ${open ? "border-b border-[var(--border)] pb-3" : ""}`}>
+        <h2 className="text-base font-semibold text-[var(--text)]">{t(title)}</h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={open ? ChevronUp : ChevronDown}
+          title={open ? t("Collapse") : t("Expand")}
+          aria-label={open ? t("Collapse") : t("Expand")}
+          aria-expanded={open}
+          onClick={onToggle}
+        />
       </div>
+      {open && (
+        <div className="pt-4">
+          <p className="mb-4 text-xs text-[var(--text-muted)]">{t(description)}</p>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One SLIM list row — the API / Integrations service-row idiom, byte
+ * for byte in structure: a one-line bar (icon + name + chips on the
+ * left, Active toggle + chevron on the right) that expands in place
+ * to reveal the row's fields.
+ */
+function SlimRow({
+  icon,
+  name,
+  chips,
+  isActive,
+  onToggleActive,
+  open,
+  onToggleOpen,
+  children,
+}: {
+  icon: React.ReactNode;
+  name: string;
+  chips?: React.ReactNode;
+  isActive: boolean;
+  onToggleActive: (enabled: boolean) => void;
+  open: boolean;
+  onToggleOpen: () => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div
+      className={`rounded-xl border border-[var(--border)] bg-[var(--surface)]/30 ${open ? "p-5 space-y-4" : "px-5 py-4"}`}
+    >
+      <div className={`flex items-center justify-between ${open ? "border-b border-[var(--border)] pb-3" : ""}`}>
+        <div className="flex min-w-0 items-center gap-2">
+          {icon}
+          <span className="truncate font-semibold text-sm text-[var(--text)]">{name}</span>
+          {chips}
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="text-xs text-[var(--text-muted)]">{t("Active")}</span>
+          <SettingsToggle label="Active" enabled={isActive} onChange={onToggleActive} />
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={open ? ChevronUp : ChevronDown}
+            title={open ? t("Collapse") : t("Expand")}
+            aria-label={open ? t("Collapse") : t("Expand")}
+            aria-expanded={open}
+            onClick={onToggleOpen}
+          />
+        </div>
+      </div>
+      {open && children}
     </div>
   );
 }
 
-function ActiveToggle({
-  enabled,
-  onChange,
-}: {
-  enabled: boolean;
-  onChange: (enabled: boolean) => void;
-}) {
-  const { t } = useLanguage();
+/** The primary-tinted chip (Built-in / type), as on the service rows. */
+function AccentChip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <span className="text-xs font-medium text-[var(--text-soft)]">{t("Active")}</span>
-      <SettingsToggle label="Active" enabled={enabled} onChange={onChange} />
+    <span className="rounded-md bg-[var(--primary-light)]/20 px-2 py-0.5 text-xs text-[var(--primary)] border border-[var(--primary)]/30 font-medium">
+      {children}
+    </span>
+  );
+}
+
+/** The muted chip (Default / Pickup), as on the service rows. */
+function MutedChip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-xs text-[var(--text-muted)] border border-[var(--border)] font-medium">
+      {children}
     </span>
   );
 }
@@ -285,6 +363,25 @@ function DefaultButton({
   );
 }
 
+/** Expanded-row footer: Delete on the LEFT, the row's own action on the right. */
+function RowFooter({
+  onRemove,
+  children,
+}: {
+  onRemove: () => void;
+  children?: React.ReactNode;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+      <Button variant="danger" size="sm" icon={Trash2} onClick={onRemove}>
+        {t("Delete")}
+      </Button>
+      {children}
+    </div>
+  );
+}
+
 export default function ShippingCentrePanel({
   data,
   saving,
@@ -306,18 +403,35 @@ export default function ShippingCentrePanel({
   const patch = (partial: Partial<CentreState>) =>
     setState((current) => ({ ...current, ...partial }));
 
-  // Courier cards are collapsible like the Payment Methods service
-  // cards: saved couriers start CLOSED (a single header bar); only
-  // cards whose id is in this set render their form. A newly added
-  // courier starts open.
-  const [openCourierIds, setOpenCourierIds] = useState<ReadonlySet<string>>(new Set());
-  const toggleCourierOpen = (id: string) =>
-    setOpenCourierIds((current) => {
+  // Collapse state, the integrations-list way: sections and rows
+  // start as slim bars; only what the admin opens renders its form.
+  // Defaults: Methods & Rates (the pricing the owner edits most) and
+  // Couriers & Automation (its automation toggles stay visible on
+  // load) start open; Delivery Options & Areas starts closed. A
+  // newly added row starts open, like a new service card.
+  const [openSections, setOpenSections] = useState<ReadonlySet<string>>(
+    () => new Set(["methods", "couriers"]),
+  );
+  const toggleSection = (key: string) =>
+    setOpenSections((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
+
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
+  const rowKey = (kind: string, id: string) => `${kind}:${id}`;
+  const toggleRow = (kind: string, id: string) =>
+    setOpenRows((current) => {
+      const next = new Set(current);
+      const key = rowKey(kind, id);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const openRow = (kind: string, id: string) =>
+    setOpenRows((current) => new Set(current).add(rowKey(kind, id)));
 
   // A courier counts as Configured when API credentials are actually
   // saved for it. Saved secrets come back masked (stars + last 4), so
@@ -353,9 +467,11 @@ export default function ShippingCentrePanel({
   return (
     <>
       {/* ── Side 1: Methods & Rates ─────────────────────────────── */}
-      <SettingsCard
-        title={t("Methods & Rates")}
-        description={t("Shipping methods customers can choose, what each one charges, and when shipping becomes free.")}
+      <SectionBar
+        title="Methods & Rates"
+        description="Shipping methods customers can choose, what each one charges, and when shipping becomes free."
+        open={openSections.has("methods")}
+        onToggle={() => toggleSection("methods")}
       >
         <div className="space-y-3">
           {state.methods.length === 0 && (
@@ -364,12 +480,15 @@ export default function ShippingCentrePanel({
             </p>
           )}
           {state.methods.map((row) => (
-            <RowShell
+            <SlimRow
               key={row.id}
-              onRemove={() => {
-                removeRow("methods", row.id);
-                if (state.defaultMethodId === row.id) patch({ defaultMethodId: "" });
-              }}
+              icon={<Route className="h-4 w-4 shrink-0 text-[var(--primary)]" />}
+              name={row.name || t("New Method")}
+              chips={state.defaultMethodId === row.id ? <MutedChip>{t("Default")}</MutedChip> : undefined}
+              isActive={row.isActive}
+              onToggleActive={(enabled) => updateRow("methods", row.id, { isActive: enabled })}
+              open={openRows.has(rowKey("methods", row.id))}
+              onToggleOpen={() => toggleRow("methods", row.id)}
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <SettingsInput
@@ -400,17 +519,18 @@ export default function ShippingCentrePanel({
                   placeholder="e.g. 2-3 days"
                 />
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-4">
-                <ActiveToggle
-                  enabled={row.isActive}
-                  onChange={(enabled) => updateRow("methods", row.id, { isActive: enabled })}
-                />
+              <RowFooter
+                onRemove={() => {
+                  removeRow("methods", row.id);
+                  if (state.defaultMethodId === row.id) patch({ defaultMethodId: "" });
+                }}
+              >
                 <DefaultButton
                   isDefault={state.defaultMethodId === row.id}
                   onSet={() => patch({ defaultMethodId: row.id })}
                 />
-              </div>
-            </RowShell>
+              </RowFooter>
+            </SlimRow>
           ))}
         </div>
         <div className="mt-4">
@@ -418,34 +538,49 @@ export default function ShippingCentrePanel({
             variant="secondary"
             size="sm"
             icon={Plus}
-            onClick={() =>
-              patch({
-                methods: [
-                  ...state.methods,
-                  { id: newId("method"), name: "", charge: "", freeAbove: "", estimatedDays: "", isActive: true },
-                ],
-              })
-            }
+            onClick={() => {
+              const row: MethodRow = {
+                id: newId("method"),
+                name: "",
+                charge: "",
+                freeAbove: "",
+                estimatedDays: "",
+                isActive: true,
+              };
+              patch({ methods: [...state.methods, row] });
+              openRow("methods", row.id);
+            }}
           >
             {t("Add Method")}
           </Button>
         </div>
-      </SettingsCard>
+      </SectionBar>
 
       {/* ── Side 2: Delivery Options & Areas ────────────────────── */}
-      <SettingsCard
-        title={t("Delivery Options & Areas")}
-        description={t("How orders reach customers — delivery options with their own charge adjustments, and the areas that carry their own delivery charge.")}
+      <SectionBar
+        title="Delivery Options & Areas"
+        description="How orders reach customers — delivery options with their own charge adjustments, and the areas that carry their own delivery charge."
+        open={openSections.has("options")}
+        onToggle={() => toggleSection("options")}
       >
         <SettingsSectionTitle title="Delivery Options" />
         <div className="mt-3 space-y-3">
           {state.options.map((row) => (
-            <RowShell
+            <SlimRow
               key={row.id}
-              onRemove={() => {
-                removeRow("options", row.id);
-                if (state.defaultOptionId === row.id) patch({ defaultOptionId: "" });
-              }}
+              icon={<Package className="h-4 w-4 shrink-0 text-[var(--primary)]" />}
+              name={row.name || t("New Option")}
+              chips={
+                <>
+                  {row.isBuiltIn && <AccentChip>{t("Built-in")}</AccentChip>}
+                  {row.isPickup && <MutedChip>{t("Pickup")}</MutedChip>}
+                  {state.defaultOptionId === row.id && <MutedChip>{t("Default")}</MutedChip>}
+                </>
+              }
+              isActive={row.isActive}
+              onToggleActive={(enabled) => updateRow("options", row.id, { isActive: enabled })}
+              open={openRows.has(rowKey("options", row.id))}
+              onToggleOpen={() => toggleRow("options", row.id)}
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <SettingsInput
@@ -461,11 +596,7 @@ export default function ShippingCentrePanel({
                   onChange={(event) => updateRow("options", row.id, { chargeAdjustment: event.target.value })}
                 />
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-4">
-                <ActiveToggle
-                  enabled={row.isActive}
-                  onChange={(enabled) => updateRow("options", row.id, { isActive: enabled })}
-                />
+              <div className="flex flex-wrap items-center gap-4">
                 <span className="inline-flex items-center gap-2">
                   <span className="text-xs font-medium text-[var(--text-soft)]">{t("Pickup")}</span>
                   <SettingsToggle
@@ -474,20 +605,24 @@ export default function ShippingCentrePanel({
                     onChange={(enabled) => updateRow("options", row.id, { isPickup: enabled })}
                   />
                 </span>
+              </div>
+              {row.isPickup && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {t("Pickup orders never pay a shipping charge.")}
+                </p>
+              )}
+              <RowFooter
+                onRemove={() => {
+                  removeRow("options", row.id);
+                  if (state.defaultOptionId === row.id) patch({ defaultOptionId: "" });
+                }}
+              >
                 <DefaultButton
                   isDefault={state.defaultOptionId === row.id}
                   onSet={() => patch({ defaultOptionId: row.id })}
                 />
-                {row.isBuiltIn && (
-                  <span className="text-[11px] font-medium text-[var(--text-muted)]">{t("Built-in")}</span>
-                )}
-              </div>
-              {row.isPickup && (
-                <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-                  {t("Pickup orders never pay a shipping charge.")}
-                </p>
-              )}
-            </RowShell>
+              </RowFooter>
+            </SlimRow>
           ))}
         </div>
         <div className="mt-4">
@@ -495,14 +630,18 @@ export default function ShippingCentrePanel({
             variant="secondary"
             size="sm"
             icon={Plus}
-            onClick={() =>
-              patch({
-                options: [
-                  ...state.options,
-                  { id: newId("option"), name: "", chargeAdjustment: "", isPickup: false, isActive: true, isBuiltIn: false },
-                ],
-              })
-            }
+            onClick={() => {
+              const row: OptionRow = {
+                id: newId("option"),
+                name: "",
+                chargeAdjustment: "",
+                isPickup: false,
+                isActive: true,
+                isBuiltIn: false,
+              };
+              patch({ options: [...state.options, row] });
+              openRow("options", row.id);
+            }}
           >
             {t("Add Option")}
           </Button>
@@ -512,7 +651,15 @@ export default function ShippingCentrePanel({
           <SettingsSectionTitle title="Delivery Areas" />
           <div className="mt-3 space-y-3">
             {state.zones.map((row) => (
-              <RowShell key={row.id} onRemove={() => removeRow("zones", row.id)}>
+              <SlimRow
+                key={row.id}
+                icon={<MapPin className="h-4 w-4 shrink-0 text-[var(--primary)]" />}
+                name={row.name || t("New Area")}
+                isActive={row.isActive}
+                onToggleActive={(enabled) => updateRow("zones", row.id, { isActive: enabled })}
+                open={openRows.has(rowKey("zones", row.id))}
+                onToggleOpen={() => toggleRow("zones", row.id)}
+              >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <SettingsInput
                     label="Area Name"
@@ -535,13 +682,8 @@ export default function ShippingCentrePanel({
                     placeholder="Method charge"
                   />
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-4">
-                  <ActiveToggle
-                    enabled={row.isActive}
-                    onChange={(enabled) => updateRow("zones", row.id, { isActive: enabled })}
-                  />
-                </div>
-              </RowShell>
+                <RowFooter onRemove={() => removeRow("zones", row.id)} />
+              </SlimRow>
             ))}
           </div>
           <div className="mt-4">
@@ -549,25 +691,30 @@ export default function ShippingCentrePanel({
               variant="secondary"
               size="sm"
               icon={Plus}
-              onClick={() =>
-                patch({
-                  zones: [
-                    ...state.zones,
-                    { id: newId("zone"), name: "", citiesText: "", chargeOverride: "", isActive: true },
-                  ],
-                })
-              }
+              onClick={() => {
+                const row: ZoneRow = {
+                  id: newId("zone"),
+                  name: "",
+                  citiesText: "",
+                  chargeOverride: "",
+                  isActive: true,
+                };
+                patch({ zones: [...state.zones, row] });
+                openRow("zones", row.id);
+              }}
             >
               {t("Add Area")}
             </Button>
           </div>
         </div>
-      </SettingsCard>
+      </SectionBar>
 
       {/* ── Side 3: Couriers & Automation ───────────────────────── */}
-      <SettingsCard
-        title={t("Couriers & Automation")}
-        description={t("The couriers that carry your parcels, their tracking links and API connections, and the automation that keeps orders moving.")}
+      <SectionBar
+        title="Couriers & Automation"
+        description="The couriers that carry your parcels, their tracking links and API connections, and the automation that keeps orders moving."
+        open={openSections.has("couriers")}
+        onToggle={() => toggleSection("couriers")}
       >
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-4 rounded-lg bg-[var(--surface)] px-3 py-2.5">
@@ -598,173 +745,140 @@ export default function ShippingCentrePanel({
           </div>
         </div>
 
-        <div className="mt-6 space-y-4">
+        <div className="mt-6 space-y-3">
           {state.couriers.map((row) => {
             const configured = courierConfigured(row);
-            const isOpen = openCourierIds.has(row.id);
             return (
-            <div
-              key={row.id}
-              className={`rounded-xl border border-[var(--border)] bg-[var(--surface)]/30 ${isOpen ? "p-5 space-y-4" : "px-5 py-4"}`}
-            >
-              <div className={`flex items-center justify-between ${isOpen ? "border-b border-[var(--border)] pb-3" : ""}`}>
-                <div className="flex items-center gap-2">
-                  <Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                  <span className="font-semibold text-sm text-[var(--text)]">
-                    {row.name || t("New Courier")}
-                  </span>
-                  {row.isBuiltIn && (
-                    <span className="ml-2 rounded-md bg-[var(--primary-light)]/20 px-2 py-0.5 text-xs text-[var(--primary)] border border-[var(--primary)]/30 font-medium">
-                      {t("Built-in")}
+              <SlimRow
+                key={row.id}
+                icon={<Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />}
+                name={row.name || t("New Courier")}
+                chips={
+                  <>
+                    {row.isBuiltIn && <AccentChip>{t("Built-in")}</AccentChip>}
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-xs border font-medium ${
+                        configured
+                          ? "bg-green-500/10 text-green-700 border-green-500/40"
+                          : "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]"
+                      }`}
+                    >
+                      {configured ? t("Configured") : t("Not configured")}
                     </span>
-                  )}
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-xs border font-medium ${
-                      configured
-                        ? "bg-green-500/10 text-green-700 border-green-500/40"
-                        : "bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]"
-                    }`}
-                  >
-                    {configured ? t("Configured") : t("Not configured")}
+                    {state.defaultCourierId === row.id && <MutedChip>{t("Default")}</MutedChip>}
+                  </>
+                }
+                isActive={row.isActive}
+                onToggleActive={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
+                open={openRows.has(rowKey("couriers", row.id))}
+                onToggleOpen={() => toggleRow("couriers", row.id)}
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <SettingsInput
+                    label="Courier Name"
+                    value={row.name}
+                    onChange={(event) => updateRow("couriers", row.id, { name: event.target.value })}
+                    placeholder="e.g. TCS"
+                  />
+                  <SettingsInput
+                    label="API Base URL (optional)"
+                    value={row.apiBaseUrl}
+                    onChange={(event) => updateRow("couriers", row.id, { apiBaseUrl: event.target.value })}
+                    placeholder="For live tracking sync"
+                  />
+                  <div className="sm:col-span-2">
+                    <SettingsInput
+                      label="Tracking URL Template"
+                      value={row.trackingUrlTemplate}
+                      onChange={(event) => updateRow("couriers", row.id, { trackingUrlTemplate: event.target.value })}
+                      placeholder="Use {tracking} where the tracking number goes."
+                    />
+                  </div>
+                  <SettingsInput
+                    label="API Key"
+                    type="password"
+                    value={row.apiKey}
+                    onChange={(event) => updateRow("couriers", row.id, { apiKey: event.target.value })}
+                    placeholder="Paste the API key — hidden after saving"
+                  />
+                  <SettingsInput
+                    label="API Username"
+                    value={row.apiUsername}
+                    onChange={(event) => updateRow("couriers", row.id, { apiUsername: event.target.value })}
+                  />
+                  <SettingsInput
+                    label="API Password"
+                    type="password"
+                    value={row.apiPassword}
+                    onChange={(event) => updateRow("couriers", row.id, { apiPassword: event.target.value })}
+                    placeholder="Paste the API password — hidden after saving"
+                  />
+                  <SettingsInput
+                    label="Pickup Name"
+                    value={row.pickupName}
+                    onChange={(event) => updateRow("couriers", row.id, { pickupName: event.target.value })}
+                    placeholder="Who the courier collects from"
+                  />
+                  <SettingsInput
+                    label="Pickup Phone"
+                    value={row.pickupPhone}
+                    onChange={(event) => updateRow("couriers", row.id, { pickupPhone: event.target.value })}
+                  />
+                  <div className="sm:col-span-2">
+                    <SettingsInput
+                      label="Pickup Address"
+                      value={row.pickupAddress}
+                      onChange={(event) => updateRow("couriers", row.id, { pickupAddress: event.target.value })}
+                      placeholder="Where the courier collects this store's parcels"
+                    />
+                  </div>
+                  <SettingsInput
+                    label="Pickup City"
+                    value={row.pickupCity}
+                    onChange={(event) => updateRow("couriers", row.id, { pickupCity: event.target.value })}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="text-xs font-medium text-[var(--text-soft)]">{t("Auto-book on confirm")}</span>
+                    <SettingsToggle
+                      label="Auto-book on confirm"
+                      enabled={row.autoBooking}
+                      onChange={(enabled) => updateRow("couriers", row.id, { autoBooking: enabled })}
+                    />
                   </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-[var(--text-muted)]">{t("Active")}</span>
-                  <SettingsToggle
-                    label="Active"
-                    enabled={row.isActive}
-                    onChange={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon={isOpen ? ChevronUp : ChevronDown}
-                    title={isOpen ? t("Collapse") : t("Expand")}
-                    aria-label={isOpen ? t("Collapse") : t("Expand")}
-                    aria-expanded={isOpen}
-                    onClick={() => toggleCourierOpen(row.id)}
+                  <DefaultButton
+                    isDefault={state.defaultCourierId === row.id}
+                    onSet={() => patch({ defaultCourierId: row.id })}
                   />
                 </div>
-              </div>
+                {row.autoBooking && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {t("When an order with this courier is confirmed, the shipment is booked through its API automatically and the tracking number is saved to the order. Needs the API credentials above.")}
+                  </p>
+                )}
 
-              {isOpen && (
-              <>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <SettingsInput
-                  label="Courier Name"
-                  value={row.name}
-                  onChange={(event) => updateRow("couriers", row.id, { name: event.target.value })}
-                  placeholder="e.g. TCS"
-                />
-                <SettingsInput
-                  label="API Base URL (optional)"
-                  value={row.apiBaseUrl}
-                  onChange={(event) => updateRow("couriers", row.id, { apiBaseUrl: event.target.value })}
-                  placeholder="For live tracking sync"
-                />
-                <div className="sm:col-span-2">
-                  <SettingsInput
-                    label="Tracking URL Template"
-                    value={row.trackingUrlTemplate}
-                    onChange={(event) => updateRow("couriers", row.id, { trackingUrlTemplate: event.target.value })}
-                    placeholder="Use {tracking} where the tracking number goes."
-                  />
-                </div>
-                <SettingsInput
-                  label="API Key"
-                  type="password"
-                  value={row.apiKey}
-                  onChange={(event) => updateRow("couriers", row.id, { apiKey: event.target.value })}
-                  placeholder="Paste the API key — hidden after saving"
-                />
-                <SettingsInput
-                  label="API Username"
-                  value={row.apiUsername}
-                  onChange={(event) => updateRow("couriers", row.id, { apiUsername: event.target.value })}
-                />
-                <SettingsInput
-                  label="API Password"
-                  type="password"
-                  value={row.apiPassword}
-                  onChange={(event) => updateRow("couriers", row.id, { apiPassword: event.target.value })}
-                  placeholder="Paste the API password — hidden after saving"
-                />
-                <SettingsInput
-                  label="Pickup Name"
-                  value={row.pickupName}
-                  onChange={(event) => updateRow("couriers", row.id, { pickupName: event.target.value })}
-                  placeholder="Who the courier collects from"
-                />
-                <SettingsInput
-                  label="Pickup Phone"
-                  value={row.pickupPhone}
-                  onChange={(event) => updateRow("couriers", row.id, { pickupPhone: event.target.value })}
-                />
-                <div className="sm:col-span-2">
-                  <SettingsInput
-                    label="Pickup Address"
-                    value={row.pickupAddress}
-                    onChange={(event) => updateRow("couriers", row.id, { pickupAddress: event.target.value })}
-                    placeholder="Where the courier collects this store's parcels"
-                  />
-                </div>
-                <SettingsInput
-                  label="Pickup City"
-                  value={row.pickupCity}
-                  onChange={(event) => updateRow("couriers", row.id, { pickupCity: event.target.value })}
-                />
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-4">
-                <span className="inline-flex items-center gap-2">
-                  <span className="text-xs font-medium text-[var(--text-soft)]">{t("Auto-book on confirm")}</span>
-                  <SettingsToggle
-                    label="Auto-book on confirm"
-                    enabled={row.autoBooking}
-                    onChange={(enabled) => updateRow("couriers", row.id, { autoBooking: enabled })}
-                  />
-                </span>
-                <DefaultButton
-                  isDefault={state.defaultCourierId === row.id}
-                  onSet={() => patch({ defaultCourierId: row.id })}
-                />
-              </div>
-              {row.autoBooking && (
-                <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-                  {t("When an order with this courier is confirmed, the shipment is booked through its API automatically and the tracking number is saved to the order. Needs the API credentials above.")}
-                </p>
-              )}
-
-              {/* Per-courier actions, the service-card idiom: Delete
-                  on the LEFT of the row, this courier's own Save on
-                  the right. The Save writes through the SAME section
-                  save as the button below (identical payload, same
-                  per-save security check) — only its placement is
-                  per-card, like a service's own Save. */}
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  icon={Trash2}
-                  title={t("Remove courier")}
-                  aria-label={t("Remove courier")}
-                  onClick={() => {
+                {/* Per-courier actions, the service-row idiom: Delete
+                    on the LEFT of the row, this courier's own Save on
+                    the right. The Save writes through the SAME section
+                    save as the button below (identical payload, same
+                    per-save security check) — only its placement is
+                    per-row, like a service's own Save. */}
+                <RowFooter
+                  onRemove={() => {
                     removeRow("couriers", row.id);
                     if (state.defaultCourierId === row.id) patch({ defaultCourierId: "" });
                   }}
                 >
-                  {t("Delete")}
-                </Button>
-                <Button
-                  onClick={() => onSave(toPayload(state))}
-                  disabled={saving}
-                  icon={saving ? LoaderCircle : Save}
-                >
-                  {saving ? t("Saving...") : t("Save")}
-                </Button>
-              </div>
-              </>
-              )}
-            </div>
+                  <Button
+                    onClick={() => onSave(toPayload(state))}
+                    disabled={saving}
+                    icon={saving ? LoaderCircle : Save}
+                  >
+                    {saving ? t("Saving...") : t("Save")}
+                  </Button>
+                </RowFooter>
+              </SlimRow>
             );
           })}
         </div>
@@ -792,7 +906,7 @@ export default function ShippingCentrePanel({
               patch({ couriers: [...state.couriers, row] });
               // A newly added courier starts OPEN, like a new
               // service card.
-              setOpenCourierIds((current) => new Set(current).add(row.id));
+              openRow("couriers", row.id);
             }}
           >
             {t("Add Courier")}
@@ -800,7 +914,7 @@ export default function ShippingCentrePanel({
         </div>
 
         <SettingsSaveButton saving={saving} onSave={() => onSave(toPayload(state))} />
-      </SettingsCard>
+      </SectionBar>
     </>
   );
 }
