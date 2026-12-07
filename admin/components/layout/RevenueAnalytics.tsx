@@ -191,19 +191,33 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
     orders: point.orders,
   }));
 
-  // X-axis ticks (Ahsan's order): on ranges longer than 14 days the
-  // labels must sit exactly 7 days apart with equal gaps — the
-  // library's automatic tick picking produced ~6-day gaps and forced
-  // the last point in, making the final gap uneven. The series is a
-  // zero-filled DAILY series (one entry per store day, no gaps), so
-  // stepping 7 entries back from the LAST day steps exactly 7 days:
-  // the ticks anchor on the range end date and every gap is 7 days.
-  // Ranges of 14 days or fewer keep a label on every day.
+  // X-axis ticks (Ahsan's order): the label step AUTO-ADJUSTS to the
+  // length of the displayed range — short ranges label every day,
+  // longer ranges space the labels further apart:
+  //   ≤ 14 days  → every 1 day    46–120 days  → every 7 days (weekly)
+  //   15–45 days → every 3 days   121–200 days → every 14 days
+  //   > 200 days → every 30 days
+  // The library's automatic tick picking produced uneven gaps (~6 days
+  // and an 11-day final jump), so the ticks are given explicitly. The
+  // series is a zero-filled DAILY series (one entry per store day, no
+  // gaps), so stepping N entries back from the LAST day steps exactly
+  // N days: the ticks anchor on the range end date and every gap
+  // equals the step exactly.
+  const tickStep =
+    data.length <= 14
+      ? 1
+      : data.length <= 45
+        ? 3
+        : data.length <= 120
+          ? 7
+          : data.length <= 200
+            ? 14
+            : 30;
   const axisTicks: string[] | undefined =
-    data.length > 14
+    tickStep > 1
       ? (() => {
           const ticks: string[] = [];
-          for (let i = data.length - 1; i >= 0; i -= 7) {
+          for (let i = data.length - 1; i >= 0; i -= tickStep) {
             ticks.unshift(data[i].label);
           }
           return ticks;
