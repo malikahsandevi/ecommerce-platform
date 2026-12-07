@@ -29,6 +29,7 @@ import OrderItemsField from "@/components/models/OrderItemsField";
 import ProductVariantsField from "@/components/models/ProductVariantsField";
 import ShippingQuoteField from "@/components/models/ShippingQuoteField";
 import DatePicker from "@/components/ui/DatePicker";
+import PasswordInput from "@/components/ui/PasswordInput";
 import { formatRangeDay } from "@/components/ui/DateRangePicker";
 import { mediaService } from "@/services/resourceRegistry";
 import { extractApiError } from "@/services/api";
@@ -39,6 +40,7 @@ export type { SelectOption };
 
 export type FormFieldType =
   | "text"
+  | "password"
   | "number"
   | "textarea"
   | "select"
@@ -517,6 +519,34 @@ export const FormModal: React.FC<FormModalProps> = ({
               required={field.required}
               disabled={field.disabled}
               value={rawValue}
+              onChange={(e) => handleFieldChange(field.name, e.target.value)}
+              placeholder={field.placeholder ? t(field.placeholder) : t("Enter {label}").replace("{label}", t(field.label))}
+              className="w-full px-3 py-2 bg-[var(--surface-muted)] border border-[var(--border)] rounded-xl outline-none text-xs text-[var(--text)] focus:border-[var(--primary)] transition-colors"
+            />
+            {field.helperText && (
+              <span className="text-[10px] text-[var(--text-muted)] mt-0.5 block">
+                {t(field.helperText)}
+              </span>
+            )}
+          </div>
+        );
+
+      case "password":
+        // A real password field: masked by default with the house
+        // show/hide eye toggle (PasswordInput), same box styling as
+        // the text case. Used for set-a-password fields (e.g. the
+        // Customers form) whose value must not sit on screen in plain
+        // text while it is typed.
+        return (
+          <div key={field.name} className={colClass}>
+            <label className="font-bold text-[var(--text)] block mb-1 text-xs">
+              {t(field.label)} {field.required && <span className="text-red-500">*</span>}
+            </label>
+            <PasswordInput
+              required={field.required}
+              disabled={field.disabled}
+              autoComplete="new-password"
+              value={rawValue ?? ""}
               onChange={(e) => handleFieldChange(field.name, e.target.value)}
               placeholder={field.placeholder ? t(field.placeholder) : t("Enter {label}").replace("{label}", t(field.label))}
               className="w-full px-3 py-2 bg-[var(--surface-muted)] border border-[var(--border)] rounded-xl outline-none text-xs text-[var(--text)] focus:border-[var(--primary)] transition-colors"

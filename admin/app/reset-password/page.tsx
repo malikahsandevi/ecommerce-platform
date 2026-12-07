@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import BuiltByFooter from "@/components/layout/BuiltByFooter";
+import PasswordInput from "@/components/ui/PasswordInput";
 import { apiClient } from "@/services/api";
 import { describeAuthError } from "@/services/authContext";
 import { useLanguage } from "@/services/i18n";
@@ -119,9 +120,8 @@ function ResetPasswordForm() {
                 <label htmlFor="new-password" className="block text-xs font-medium mb-1" style={{ color: "var(--text-muted)" }}>
                   {t("New Password")}
                 </label>
-                <input
+                <PasswordInput
                   id="new-password"
-                  type="password"
                   required
                   autoComplete="new-password"
                   autoFocus
@@ -137,9 +137,8 @@ function ResetPasswordForm() {
                 <label htmlFor="confirm-password" className="block text-xs font-medium mb-1" style={{ color: "var(--text-muted)" }}>
                   {t("Confirm New Password")}
                 </label>
-                <input
+                <PasswordInput
                   id="confirm-password"
-                  type="password"
                   required
                   autoComplete="new-password"
                   value={confirm}

@@ -3,6 +3,7 @@ import { AlertCircle, Check, CheckCircle2, Copy, Loader2, MailQuestionMark, Shie
 import { describeAuthError, useAdminAuth } from "@/services/authContext";
 import { apiClient } from "@/services/api";
 import { useLanguage } from "@/services/i18n";
+import PasswordInput from "@/components/ui/PasswordInput";
 
 interface AdminLoginPopupProps {
   isOpen: boolean;
@@ -471,8 +472,7 @@ export const AdminLoginPopup: React.FC<AdminLoginPopupProps> = ({
             >
               {t("Password")}
             </label>
-            <input
-              type="password"
+            <PasswordInput
               required
               autoComplete="current-password"
               value={password}

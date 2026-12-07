@@ -286,7 +286,7 @@ export const customerConfig = {
     {
       name: "password",
       label: "Password",
-      type: "text",
+      type: "password",
       colSpan: 1,
       placeholder: "Set a password",
       helperText: "Required for new accounts (min. 6 characters). Leave blank when editing to keep the current password.",
