@@ -98,16 +98,39 @@ export interface SettingsDocument {
 
 export interface SettingsUser {
   _id: string;
+  /** Short public code (6 chars) the API stamps on every account. */
+  code?: string;
   firstName?: string;
   lastName?: string;
   name?: string;
+  username?: string;
   email: string;
+  phone?: string;
   avatar?: string;
   role?: string;
   isActive?: boolean;
   createdAt?: string;
   /** Panel 2FA state (staff accounts) — drives the Reset 2FA row action. */
   twoFactorEnabled?: boolean;
+}
+
+/** One entry of a user's recorded activity (GET /users/:id/activity). */
+export interface UserActivityEntry {
+  type: string;
+  description: string;
+  module: string;
+  createdAt: string;
+}
+
+/** A user's work summary for the detail popup: totals over the entries
+ *  recorded under their name (actor-attributed entries only — older or
+ *  system entries without a recorded actor are not counted). */
+export interface UserActivitySummary {
+  totalActions: number;
+  actionsLast30Days: number;
+  lastLoginAt: string | null;
+  lastActivityAt: string | null;
+  recent: UserActivityEntry[];
 }
 
 /** One row of Settings → Deleted Items: a soft-deleted record
@@ -246,8 +269,20 @@ export const settingsService = {
     return data;
   },
 
-  async getUsers(): Promise<SettingsUser[]> {
-    const { data } = await apiClient.get<SettingsUser[]>("/users");
+  /** The account list behind GET /users. `scope` is the caller's
+   *  presentation scoping (the API's default response is unchanged):
+   *  Settings → Users & Roles passes "staff" — that section manages
+   *  panel accounts only, customers live in the Customers module. */
+  async getUsers(scope?: "staff" | "customers"): Promise<SettingsUser[]> {
+    const { data } = await apiClient.get<SettingsUser[]>("/users", {
+      params: scope ? { scope } : undefined,
+    });
+    return data;
+  },
+
+  /** One account's recorded work for the Users & Roles detail popup. */
+  async getUserActivity(id: string): Promise<UserActivitySummary> {
+    const { data } = await apiClient.get<UserActivitySummary>(`/users/${id}/activity`);
     return data;
   },
 

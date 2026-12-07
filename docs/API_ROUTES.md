@@ -349,3 +349,4 @@ Router-level guard: **Staff (router.use protect+requireStaff)** on every route i
 | GET | `/api/users/:id/anonymise-preview` | JWT via router guard | Customers:delete | getAnonymisePreview |
 | POST | `/api/users/:id/anonymise` | JWT via router guard | Customers:delete + sensitive-action password | anonymiseCustomer |
 | GET | `/api/users/:id/profile` | JWT via router guard | Users:view or Customers:view | getUserProfile |
+| GET | `/api/users/:id/activity` | JWT via router guard | Users:view or Customers:view | getUserActivity (actor-attributed totals + latest 10) |

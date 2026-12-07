@@ -179,4 +179,7 @@ const listActivity = async (req, res) => {
     }
 };
 
-module.exports = { listActivity };
+// deriveModule is exported for the per-user activity summary
+// (controllers/userController): one derivation rule for an entry's
+// module, wherever the entry is shown.
+module.exports = { listActivity, deriveModule };

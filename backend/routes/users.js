@@ -4,6 +4,7 @@ const { batchPermission, makeBatchHandler } = require('../controllers/batchContr
 const {
     getUsers,
     getUserById,
+    getUserActivity,
     createUser,
     updateUser,
     deleteUser,
@@ -98,6 +99,15 @@ router.post('/:id/cascade-delete', guardDelete, requireSavePasswordForUserDelete
 router.route('/')
     .get(requireAnyPermission([['Users', 'view'], ['Customers', 'view']]), getUsers)
     .post(guardCreate, requireSavePasswordForUserCreate, createUser);
+
+// One account's recorded work (totals + latest activity), behind the
+// detail popup in Settings → Users & Roles — the same read guard and
+// the same caller scope as the record read above it.
+router.get(
+    '/:id/activity',
+    requireAnyPermission([['Users', 'view'], ['Customers', 'view']]),
+    getUserActivity
+);
 
 router.route('/:id')
     .get(requireAnyPermission([['Users', 'view'], ['Customers', 'view']]), getUserById)

@@ -167,7 +167,9 @@ export default function SettingsPage() {
     if (activeMenu !== "Users & Roles" || !isAuthenticated || !canViewSettings || !canViewUsers || locked) return;
     let cancelled = false;
 
-    settingsService.getUsers()
+    // Users & Roles manages STAFF accounts only — customers are
+    // managed in the Customers module and never list here.
+    settingsService.getUsers("staff")
       .then((data) => {
         if (!cancelled) setUsers(data);
       })

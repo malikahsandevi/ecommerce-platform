@@ -52,6 +52,60 @@
         }
       }
     },
+    "/api/docs": {
+      "get": {
+        "tags": [
+          "App-level"
+        ],
+        "summary": "OpenAPI 3 spec as JSON (added in Phase D): serves `backend/docs/openapi.json`, generated from this file by `backend/scri",
+        "description": "OpenAPI 3 spec as JSON (added in Phase D): serves `backend/docs/openapi.json`, generated from this file by `backend/scripts/generate-openapi.js` (183 operations). Mounted before the `/api` DB-wait middleware so docs stay reachable when the DB is down.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/docs/ui": {
+      "get": {
+        "tags": [
+          "App-level"
+        ],
+        "summary": "Swagger UI page (assets from the jsDelivr CDN) pointed at `/api/docs`. Same Phase D mount as above.",
+        "description": "Swagger UI page (assets from the jsDelivr CDN) pointed at `/api/docs`. Same Phase D mount as above.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
     "/api/activity/analytics": {
       "get": {
         "tags": [
@@ -6164,6 +6218,47 @@
         ],
         "summary": "getUserProfile",
         "description": "getUserProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success — JSON body (shape per endpoint; see docs/API.md examples)"
+          },
+          "400": {
+            "description": "Validation error — { \"message\": string }"
+          },
+          "401": {
+            "description": "Missing/invalid token — { \"message\": string }"
+          },
+          "403": {
+            "description": "Authenticated but not allowed (role/permission/settings lock)"
+          },
+          "404": {
+            "description": "Not found — { \"message\": string }"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/activity": {
+      "get": {
+        "tags": [
+          "/api/users"
+        ],
+        "summary": "getUserActivity (actor-attributed totals + latest 10)",
+        "description": "getUserActivity (actor-attributed totals + latest 10)",
         "parameters": [
           {
             "name": "id",

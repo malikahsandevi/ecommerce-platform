@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Check, ChevronDown, ChevronUp, Copy, Eye, EyeOff, KeyRound, LoaderCircle, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, ShieldOff, Trash2, Code2 } from "lucide-react";
 import ServiceIcon from "@/components/ui/ServiceIcon";
@@ -16,6 +16,7 @@ import { RowCheckbox } from "@/components/ui/RowCheckbox";
 import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
+import { DetailPanel, type DetailPanelData } from "@/components/models/DetailPanel";
 import { apiClient, extractApiError, sanitizeApiMessage } from "@/services/api";
 import {
   CURRENCY_OPTIONS,
@@ -35,6 +36,7 @@ import type {
   PermissionMatrixData,
   RolePermissionsData,
   UpdateUserValues,
+  UserActivitySummary,
 } from "@/services/settingsService";
 import {
   SettingsCard,
@@ -646,7 +648,11 @@ function NotificationsPanel({ data, saving, onSave }: SectionPanelProps<ObjectDa
   );
 }
 
-const USER_ROLE_OPTIONS = ["Super Admin", "Admin", "Manager", "Editor", "Support", "Customer"];
+// Staff roles only: the Customer role never appears in this section
+// (Users & Roles manages panel accounts; customers live in the
+// Customers module). The role itself is untouched in the database and
+// in the API — this list only seeds this panel's dropdown fallbacks.
+const USER_ROLE_OPTIONS = ["Super Admin", "Admin", "Manager", "Editor", "Support"];
 
 /** Round avatar for the Users & Roles list: the shared PersonAvatar
  *  at this list's 32px size — the saved photo when the user has one,
@@ -780,10 +786,12 @@ function UsersPanel({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         email: form.email.trim(),
-        // Non-Super-Admin sessions create Customer accounts only (the
-        // selector above is locked to Customer for them; the server
-        // refuses any other role too).
-        role: isSuperAdmin ? form.role : "Customer",
+        // This section creates STAFF accounts only (customers are
+        // created in the Customers module). Role assignment stays
+        // Super-Admin-only: the selector is disabled for everyone else
+        // and the server refuses a staff role from them with the
+        // message shown in this form.
+        role: form.role,
       });
       setShowAddForm(false);
     } catch (createError) {
@@ -807,12 +815,18 @@ function UsersPanel({
   // listed users are merged in as well, so an assigned role always
   // stays selectable.
   const [knownRoles, setKnownRoles] = useState<string[]>(USER_ROLE_OPTIONS);
+  // The full permissions payload rides along with the roles load: the
+  // user detail popup reads the matrix from it for its "what they can
+  // do" summary (the same data the Role Permissions panel below edits).
+  const [permissionsData, setPermissionsData] = useState<RolePermissionsData | null>(null);
   useEffect(() => {
     let cancelled = false;
     settingsService
       .getPermissions()
       .then((perms) => {
-        if (!cancelled && Array.isArray(perms.roles) && perms.roles.length > 0) {
+        if (cancelled) return;
+        setPermissionsData(perms);
+        if (Array.isArray(perms.roles) && perms.roles.length > 0) {
           setKnownRoles(perms.roles);
         }
       })
@@ -823,9 +837,11 @@ function UsersPanel({
       cancelled = true;
     };
   }, []);
+  // "Customer" is filtered out of every role choice in this section —
+  // the dropdowns assign STAFF roles only (see USER_ROLE_OPTIONS).
   const selectRoleOptions = Array.from(
-    new Set([...knownRoles, ...users.map((user) => user.role || "Customer")]),
-  );
+    new Set([...knownRoles, ...users.map((user) => user.role || "")]),
+  ).filter((role) => role !== "" && role !== "Customer");
 
   // Inline row changes (role select, status toggle) report failures as
   // a toast — the page rethrows them with the API's message, exactly
@@ -878,7 +894,9 @@ function UsersPanel({
       lastName: user.lastName || "",
       email: user.email || "",
       password: "",
-      role: user.role || "Customer",
+      // Listed accounts are staff; a missing role falls back to a
+      // staff role, never to Customer (not offered in this section).
+      role: user.role && user.role !== "Customer" ? user.role : "Manager",
       isActive: user.isActive !== false,
     });
     setEditPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -951,6 +969,116 @@ function UsersPanel({
     }
   };
 
+  // ── User detail popup ──────────────────────────────────────────────
+  // Clicking a row opens the house DetailPanel popup for that account:
+  // the profile facts from the row itself, the role's permission
+  // summary from the permissions payload, and the account's recorded
+  // work from GET /users/:id/activity (fetched per open — totals plus
+  // the latest entries recorded under their name).
+  const [detailUser, setDetailUser] = useState<SettingsUser | null>(null);
+  const [detailActivity, setDetailActivity] = useState<UserActivitySummary | null>(null);
+  const [detailActivityLoading, setDetailActivityLoading] = useState(false);
+  const [detailActivityFailed, setDetailActivityFailed] = useState(false);
+  const detailRequestRef = useRef(0);
+
+  const openUserDetail = (user: SettingsUser) => {
+    const request = ++detailRequestRef.current;
+    setDetailUser(user);
+    setDetailActivity(null);
+    setDetailActivityFailed(false);
+    setDetailActivityLoading(true);
+    settingsService
+      .getUserActivity(user._id)
+      .then((summary) => {
+        if (detailRequestRef.current === request) setDetailActivity(summary);
+      })
+      .catch(() => {
+        if (detailRequestRef.current === request) setDetailActivityFailed(true);
+      })
+      .finally(() => {
+        if (detailRequestRef.current === request) setDetailActivityLoading(false);
+      });
+  };
+
+  const closeUserDetail = () => {
+    detailRequestRef.current += 1;
+    setDetailUser(null);
+  };
+
+  const detailDisplayName = detailUser
+    ? [detailUser.firstName, detailUser.lastName].filter(Boolean).join(" ") ||
+      detailUser.name ||
+      "Unnamed user"
+    : "";
+
+  const formatDetailDate = (value?: string | null) =>
+    value ? new Date(value).toLocaleDateString() : "—";
+  const formatDetailDateTime = (value?: string | null) =>
+    value
+      ? `${new Date(value).toLocaleDateString()} ${new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+      : "—";
+
+  // The role's readable permission summary: one line per module the
+  // role can touch, from the same matrix the Role Permissions panel
+  // edits. Super Admin bypasses the matrix entirely (full access).
+  const detailPermissionLines: string[] = (() => {
+    if (!detailUser) return [];
+    const role = detailUser.role || "";
+    if (role === "Super Admin") return [t("Full access to all modules.")];
+    if (!permissionsData) return [];
+    const lines: string[] = [];
+    for (const module of permissionsData.modules) {
+      const granted = (permissionsData.moduleActions[module] || []).filter((action) => {
+        // Export ticks stored for non-export roles are meaningless —
+        // the API refuses them before the matrix is consulted (the
+        // same rule the matrix editor renders by).
+        if (action === "export" && !EXPORT_ROLES.includes(role)) return false;
+        return Boolean(permissionsData.matrix[role]?.[module]?.[action]);
+      });
+      if (granted.length > 0) {
+        lines.push(
+          `${t(module)} — ${granted.map((action) => t(action)).join(", ")}`,
+        );
+      }
+    }
+    return lines;
+  })();
+
+  const detailPanelData: DetailPanelData | null = detailUser
+    ? {
+        id: detailUser._id,
+        code: detailUser.code,
+        title: detailDisplayName,
+        status: detailUser.isActive === false ? "inactive" : "active",
+        image:
+          detailUser.avatar && detailUser.avatar !== "default-avatar.png"
+            ? detailUser.avatar
+            : undefined,
+        imageVariant: "avatar",
+        avatarName: detailDisplayName,
+        shortDescription: detailUser.email,
+        attributes: {
+          Email: detailUser.email,
+          Username: detailUser.username || "—",
+          Phone: detailUser.phone || "—",
+          Role: detailUser.role || "—",
+          "Account Status": detailUser.isActive === false ? "Inactive" : "Active",
+          "Member Since": formatDetailDate(detailUser.createdAt),
+          "Last Login": detailActivity
+            ? detailActivity.lastLoginAt
+              ? formatDetailDateTime(detailActivity.lastLoginAt)
+              : t("Never")
+            : "—",
+          "Two-Factor Auth": detailUser.twoFactorEnabled ? t("On") : t("Off"),
+        },
+      }
+    : null;
+
+  const detailCanAct = detailUser
+    ? isSuperAdmin ||
+      (Boolean(sessionUserId) && String(sessionUserId) === String(detailUser._id))
+    : false;
+
   return (
     <>
     <SettingsCard
@@ -1021,7 +1149,7 @@ function UsersPanel({
                 <span className="mb-2 block text-xs font-medium text-[var(--text-soft)]">{t("Role")}</span>
                 <Select
                   aria-label={t("Role for the new user")}
-                  value={isSuperAdmin ? form.role : "Customer"}
+                  value={form.role}
                   options={selectRoleOptions.map((role) => ({ label: t(role), value: role }))}
                   onChange={(value) => setForm({ ...form, role: value })}
                   disabled={!isSuperAdmin}
@@ -1229,8 +1357,14 @@ function UsersPanel({
               const isOwnRow = Boolean(sessionUserId) && String(sessionUserId) === String(user._id);
               const canActOnRow = isSuperAdmin || isOwnRow;
               return (
-              <tr key={user._id} className="group border-t border-[var(--border)]">
-                <td className="px-4 py-3 text-center">
+              <tr
+                key={user._id}
+                className="group cursor-pointer border-t border-[var(--border)]"
+                onClick={() => openUserDetail(user)}
+              >
+                {/* The row's own controls stop the click here — only a
+                    click elsewhere on the row opens the detail popup. */}
+                <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()}>
                   <RowCheckbox
                     checked={selectedUserIds.has(String(user._id))}
                     disabled={!canActOnRow}
@@ -1250,7 +1384,7 @@ function UsersPanel({
                   </span>
                 </td>
                 <td className="px-4 py-3 text-[var(--text-soft)] text-center">{user.email}</td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()}>
                   {/* Role column width is FIXED at the Super Admin
                       dropdown's measured natural width (116.17px) so
                       every row's dropdown is identical instead of
@@ -1258,7 +1392,7 @@ function UsersPanel({
                       custom role name truncates in the trigger. */}
                   <Select
                     aria-label={t("Role for {email}").replace("{email}", user.email)}
-                    value={user.role || "Customer"}
+                    value={user.role && user.role !== "Customer" ? user.role : "Manager"}
                     disabled={!isSuperAdmin}
                     onChange={(value) => inlineUpdate(user._id, { role: value })}
                     options={selectRoleOptions.map((role) => ({ label: t(role), value: role }))}
@@ -1268,7 +1402,7 @@ function UsersPanel({
                     triggerFullWidth
                   />
                 </td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()}>
                   <button
                     type="button"
                     disabled={!canActOnRow}
@@ -1283,7 +1417,7 @@ function UsersPanel({
                     {user.isActive === false ? t("Inactive") : t("Active")}
                   </button>
                 </td>
-                <td className="px-4 py-3 text-center">
+                <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()}>
                   {/* Same row-action rule as the shared resource
                       tables: always visible, muted at rest, full
                       colour on the hovered row. Edit opens the user
@@ -1345,6 +1479,133 @@ function UsersPanel({
         </table>
       </div>
     </SettingsCard>
+
+    {detailPanelData && detailUser && (
+      <DetailPanel
+        selectedItem={detailPanelData}
+        panelTitle={t("User Details")}
+        onClose={closeUserDetail}
+        renderCustomActions={() => (
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              icon={Pencil}
+              fullWidth
+              disabled={!detailCanAct}
+              onClick={() => {
+                const user = detailUser;
+                closeUserDetail();
+                openEditForm(user);
+              }}
+            >
+              {t("Edit User")}
+            </Button>
+            <Button
+              variant="danger"
+              size="md"
+              icon={Trash2}
+              fullWidth
+              disabled={!detailCanAct}
+              onClick={() => {
+                const id = detailUser._id;
+                closeUserDetail();
+                onDeleteUser(id);
+              }}
+            >
+              {t("Delete User")}
+            </Button>
+          </>
+        )}
+        extraSections={
+          <div className="space-y-3">
+            {/* What this account's role lets it do — read from the
+                same permissions matrix the panel below edits. */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3">
+              <span className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {t("What they can do")}
+              </span>
+              {detailPermissionLines.length > 0 ? (
+                <ul className="space-y-1 text-xs text-[var(--text)]">
+                  {detailPermissionLines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--text-muted)]">
+                  {permissionsData
+                    ? t("This role has no permissions granted.")
+                    : t("Permission details could not be loaded.")}
+                </p>
+              )}
+            </div>
+
+            {/* Their recorded work: totals + the latest entries the
+                activity log holds under their name. */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3">
+              <span className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {t("Recent Activity")}
+              </span>
+              {detailActivityLoading ? (
+                <p className="text-xs text-[var(--text-muted)]">{t("Loading…")}</p>
+              ) : detailActivityFailed ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  {t("Activity could not be loaded.")}
+                </p>
+              ) : detailActivity ? (
+                <>
+                  <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text)]">
+                    <span>
+                      {t("Total recorded actions")}:{" "}
+                      <strong>{detailActivity.totalActions}</strong>
+                    </span>
+                    <span>
+                      {t("Last 30 days")}:{" "}
+                      <strong>{detailActivity.actionsLast30Days}</strong>
+                    </span>
+                    <span>
+                      {t("Last activity")}:{" "}
+                      <strong>
+                        {detailActivity.lastActivityAt
+                          ? formatDetailDateTime(detailActivity.lastActivityAt)
+                          : t("Never")}
+                      </strong>
+                    </span>
+                  </div>
+                  {detailActivity.recent.length > 0 ? (
+                    <ul className="space-y-1.5">
+                      {detailActivity.recent.map((entry, index) => (
+                        <li
+                          key={`${entry.createdAt}-${index}`}
+                          className="flex items-baseline justify-between gap-3 text-xs"
+                        >
+                          <span className="min-w-0 text-[var(--text)]">
+                            <span className="mr-1.5 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
+                              {t(entry.module)}
+                            </span>
+                            {entry.description}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
+                            {formatDetailDateTime(entry.createdAt)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {t("No recorded activity for this user yet.")}
+                    </p>
+                  )}
+                  <p className="mt-2 text-[10px] text-[var(--text-muted)]">
+                    {t("Counts cover only the actions recorded under this user's name; older entries without a recorded actor are not included.")}
+                  </p>
+                </>
+              ) : null}
+            </div>
+          </div>
+        }
+      />
+    )}
 
     <RolePermissionsPanel onRolesLoaded={setKnownRoles} />
     </>
@@ -1644,9 +1905,12 @@ function RolePermissionsPanel({
                 the role the matrix below edits. Deleting a role is
                 the single Delete Role button under the matrix (custom
                 roles only); built-ins carry no lock badges here —
-                the API still refuses to delete or rename them. */}
+                the API still refuses to delete or rename them. The
+                Customer chip is NOT shown: this section manages staff
+                roles only — the Customer role and its matrix row stay
+                in the data (and in the API) untouched. */}
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              {data.roles.map((role) => (
+              {data.roles.filter((role) => role !== "Customer").map((role) => (
                 <button
                   key={role}
                   type="button"

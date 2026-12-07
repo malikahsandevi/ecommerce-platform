@@ -1,5 +1,7 @@
 const User = require('../models/User');
 const Order = require('../models/Order');
+const ActivityLog = require('../models/ActivityLog');
+const { deriveModule } = require('./activityController');
 // Registered so Order's coupon populate can resolve its code.
 require('../models/Coupon');
 const { getAllRoleNames, getEffectivePermissions } = require('../utils/permissions');
@@ -49,7 +51,17 @@ const targetInScope = (scope, target) => {
 const getUsers = async (req, res) => {
     try {
         const scope = await callerReadScope(req);
-        const users = await User.find({ ...NOT_DELETED, ...scopeFilter(scope) }).select('-password');
+        // Optional presentation scoping, chosen by the CALLER: Settings
+        // → Users & Roles passes scope=staff because that section manages
+        // panel accounts only (customers live in the Customers module).
+        // The DEFAULT response is unchanged — the other consumers of
+        // this endpoint (the Customers list, the coupon / order / review
+        // form pickers) keep receiving exactly what the caller's module
+        // permissions allow, customers included.
+        const conditions = [{ ...NOT_DELETED }, scopeFilter(scope)];
+        if (req.query.scope === 'staff') conditions.push({ role: { $ne: 'Customer' } });
+        else if (req.query.scope === 'customers') conditions.push({ role: 'Customer' });
+        const users = await User.find({ $and: conditions }).select('-password');
         await User.withCodes(users);
         // Server-side pagination (Phase 15): only when the caller
         // asks for a page — the scope filter above has already run,
@@ -84,6 +96,54 @@ const getUserById = async (req, res) => {
         }
         await User.withCodes(user);
         res.json(user);
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
+// @desc    One account's recorded work: totals + latest activity
+// @route   GET /api/users/:id/activity
+// @access  Admin (same read scope as getUserById)
+// Attribution note: ActivityLog entries carry `actorId` only when the
+// writing path knew the actor (staff actions and sign-ins do; older
+// entries and system/customer events do not). The counts and the list
+// below therefore cover exactly the entries recorded under this
+// account's name — nothing is inferred for the rest.
+const getUserActivity = async (req, res) => {
+    try {
+        const user = await User.findOne({ _id: req.params.id, ...NOT_DELETED }).select('role');
+        if (!user) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        // Same read split as getUserById: out-of-scope records answer
+        // exactly like missing ones.
+        if (!targetInScope(await callerReadScope(req), user)) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        const actorId = user._id;
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        const [totalActions, actionsLast30Days, lastLogin, recent] = await Promise.all([
+            ActivityLog.countDocuments({ actorId }),
+            ActivityLog.countDocuments({ actorId, createdAt: { $gte: thirtyDaysAgo } }),
+            ActivityLog.findOne({ actorId, type: 'LOGIN' }).sort({ createdAt: -1 }).select('createdAt').lean(),
+            ActivityLog.find({ actorId })
+                .sort({ createdAt: -1 })
+                .limit(10)
+                .select('type description module resource resourceId metadata createdAt')
+                .lean(),
+        ]);
+        res.json({
+            totalActions,
+            actionsLast30Days,
+            lastLoginAt: lastLogin?.createdAt || null,
+            lastActivityAt: recent[0]?.createdAt || null,
+            recent: recent.map((log) => ({
+                type: log.type,
+                description: log.description,
+                module: deriveModule(log),
+                createdAt: log.createdAt,
+            })),
+        });
     } catch (error) {
         sendError(res, error, 500);
     }
@@ -639,6 +699,7 @@ const getUserProfile = async (req, res) => {
 module.exports = {
     getUsers,
     getUserById,
+    getUserActivity,
     createUser,
     updateUser,
     deleteUser,
