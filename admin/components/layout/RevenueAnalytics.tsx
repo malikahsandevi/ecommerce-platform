@@ -191,6 +191,25 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
     orders: point.orders,
   }));
 
+  // X-axis ticks (Ahsan's order): on ranges longer than 14 days the
+  // labels must sit exactly 7 days apart with equal gaps — the
+  // library's automatic tick picking produced ~6-day gaps and forced
+  // the last point in, making the final gap uneven. The series is a
+  // zero-filled DAILY series (one entry per store day, no gaps), so
+  // stepping 7 entries back from the LAST day steps exactly 7 days:
+  // the ticks anchor on the range end date and every gap is 7 days.
+  // Ranges of 14 days or fewer keep a label on every day.
+  const axisTicks: string[] | undefined =
+    data.length > 14
+      ? (() => {
+          const ticks: string[] = [];
+          for (let i = data.length - 1; i >= 0; i -= 7) {
+            ticks.unshift(data[i].label);
+          }
+          return ticks;
+        })()
+      : undefined;
+
   const { t } = useLanguage();
   return (
     <div className="p-4 w-full h-full bg-(--background) rounded-2xl shadow-sm border border-(--border) flex flex-col">
@@ -305,7 +324,8 @@ export const RevenueAnalytics: React.FC<RevenueAnalyticsProps> = ({
               tickLine={false}
               dy={4}
               tickMargin={4}
-              interval={data.length > 31 ? "preserveStartEnd" : 0}
+              ticks={axisTicks}
+              interval={0}
               angle={-35}
               textAnchor="end"
               height={52}
