@@ -8,6 +8,8 @@ import {
   SERVICE_CATALOGUE,
   categoryById,
   subServiceById,
+  type ServiceCategoryDef,
+  type SubServiceDef,
 } from "@/services/serviceCatalogue";
 import Button from "@/components/ui/Button";
 import PermissionNotice from "@/components/ui/PermissionNotice";
@@ -186,6 +188,7 @@ export function SettingsPanel({
             title="Payment Methods"
             description="Payment gateways for the store. Pick a gateway and its own credential fields appear — every gateway is saved and tested on its own card, and runs only when it is configured AND its Active toggle is on."
             onSync={onIntegrationsSync}
+            prelistBuiltIns
           />
           {/* Unpaid-order expiry (Phase 13): the auto-cancel control
               for abandoned Stripe orders — same Super-Admin-only tab,
@@ -2494,6 +2497,12 @@ interface ServiceEntryState {
    *  reverts the original card's form to this once its edits have
    *  been moved into the clone. Null for unsaved entries. */
   savedState: ServiceEntryState | null;
+  /** A pre-listed built-in card (Payment Methods): the card stands
+   *  for a catalogue definition that has no stored entry yet. It is
+   *  a permanent fixture of the list — while unsaved it offers no
+   *  Delete (there is nothing stored to remove); saving it creates
+   *  the stored entry, after which it behaves like any other card. */
+  builtIn?: boolean;
 }
 
 let uiIdCounter = 0;
@@ -2660,6 +2669,48 @@ const entryConfigured = (entry: ServiceEntryState): boolean => {
   return entry.baseUrl.trim() !== "";
 };
 
+/** The unsaved entry state for a pre-listed built-in card: the same
+ *  blank state "Add New Service" builds (same defaults-from-definition
+ *  rule as changeService), pre-set to the definition itself — title
+ *  and slug are the definition's, so the card reads exactly like the
+ *  seeded built-ins on the API / Integrations list (Cloudinary, Store
+ *  Session (JWT)). Nothing exists server-side for it: the card's own
+ *  Save creates the stored entry through the normal per-entry save,
+ *  and until then the backend gate (which reads only stored entries
+ *  with credentials) can never offer it at checkout, whatever its
+ *  Active toggle says. */
+const builtInEntryState = (category: ServiceCategoryDef, sub: SubServiceDef): ServiceEntryState => {
+  const fields: Record<string, string> = {};
+  for (const field of sub.fields) {
+    if (field.default) fields[field.key] = field.default;
+  }
+  return {
+    usageType: category.id,
+    subService: sub.id,
+    serviceSlug: sub.id,
+    title: sub.name,
+    baseUrl: "",
+    authType: "NONE",
+    authApiKey: "",
+    authApiKeyConfigured: false,
+    authHeaderKey: "Authorization",
+    authUsername: "",
+    authPassword: "",
+    authPasswordConfigured: false,
+    fields,
+    configuredSecrets: {},
+    customFields: [],
+    endpoints: [{ name: "default", path: "/", method: "POST" }],
+    isConnected: true,
+    persisted: false,
+    persistedSlug: "",
+    uiId: nextUiId(),
+    savedJson: "",
+    savedState: null,
+    builtIn: true,
+  };
+};
+
 /**
  * The service builder — ONE component behind three tabs, all reading
  * and writing the same integrations store through the same gate:
@@ -2721,15 +2772,47 @@ function ServiceBuilderPanel({
   title,
   description,
   onSync,
+  prelistBuiltIns,
 }: {
   data?: Array<Record<string, unknown>>;
   categoryIds: string[];
   title: string;
   description: string;
   onSync: (integrations: Array<Record<string, unknown>>) => void;
+  /** Payment Methods (owner's order): list every built-in gateway of
+   *  the tab's categories as a card from the start — the way the API /
+   *  Integrations list simply shows its services — instead of an
+   *  empty panel that waits for "Add New Service". */
+  prelistBuiltIns?: boolean;
 }) {
   const { t } = useLanguage();
-  const [entries, setEntries] = useState<ServiceEntryState[]>(() => (data ?? []).map(entryFromApi));
+  const allowedCategories = SERVICE_CATALOGUE.filter((category) => categoryIds.includes(category.id));
+  // A tab bound to exactly ONE category (Payment Methods, Shipping):
+  // the category comes from the tab, so the entry form shows no
+  // Service selector — only Sub-Service.
+  const fixedCategory = categoryIds.length === 1 ? allowedCategories[0] : undefined;
+  const [entries, setEntries] = useState<ServiceEntryState[]>(() => {
+    const stored = (data ?? []).map(entryFromApi);
+    if (!prelistBuiltIns) return stored;
+    // One pre-listed card per built-in definition that has no stored
+    // entry yet (matched by sub-service within this tab's categories).
+    // A gateway that IS stored keeps its stored entry's card, exactly
+    // as before; "custom" is never pre-listed — it stays the
+    // Add-New-Service escape hatch for gateways beyond the built-ins.
+    const present = new Set(
+      stored
+        .filter((entry) => categoryIds.includes(entryCategory(entry)))
+        .map((entry) => entry.subService),
+    );
+    const prelisted: ServiceEntryState[] = [];
+    for (const category of allowedCategories) {
+      for (const sub of category.subServices) {
+        if (sub.id === "custom" || present.has(sub.id)) continue;
+        prelisted.push(builtInEntryState(category, sub));
+      }
+    }
+    return [...stored, ...prelisted];
+  });
   const [busy, setBusy] = useState<Record<number, "save" | "test" | "delete">>({});
   // Collapsible cards: saved entries start CLOSED (a single header
   // bar); only cards whose uiId is in this set render their form.
@@ -2741,12 +2824,6 @@ function ServiceBuilderPanel({
       else next.add(uiId);
       return next;
     });
-
-  const allowedCategories = SERVICE_CATALOGUE.filter((category) => categoryIds.includes(category.id));
-  // A tab bound to exactly ONE category (Payment Methods, Shipping):
-  // the category comes from the tab, so the entry form shows no
-  // Service selector — only Sub-Service.
-  const fixedCategory = categoryIds.length === 1 ? allowedCategories[0] : undefined;
   const visible = entries
     .map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => categoryIds.includes(entryCategory(entry)));
@@ -3531,17 +3608,25 @@ function ServiceBuilderPanel({
                   the open/close chevron instead), THIS entry's own
                   Test + Save on the right. */}
               <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  icon={Trash2}
-                  title={t("Remove service")}
-                  aria-label={t("Remove service")}
-                  disabled={entryBusy === "delete"}
-                  onClick={() => void removeEntry(index)}
-                >
-                  {t("Delete")}
-                </Button>
+                {/* A pre-listed built-in that was never saved has no
+                    stored entry to remove — the card is a fixture of
+                    the list, so it offers no Delete until it is saved
+                    (the empty span keeps the row's layout). */}
+                {item.builtIn && !item.persisted ? (
+                  <span />
+                ) : (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon={Trash2}
+                    title={t("Remove service")}
+                    aria-label={t("Remove service")}
+                    disabled={entryBusy === "delete"}
+                    onClick={() => void removeEntry(index)}
+                  >
+                    {t("Delete")}
+                  </Button>
+                )}
                 <div className="flex gap-2">
                   <Button
                     variant="outline"
