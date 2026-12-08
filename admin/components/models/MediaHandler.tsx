@@ -183,9 +183,37 @@ const processedNameFor = (name: string, mime: string): string => {
 };
 
 /**
- * Re-encodes an image at its natural dimensions through a canvas at
- * MAXIMUM quality (1.0). The export also strips embedded metadata, which
- * is where the size saving comes from when quality stays at max.
+ * The encoder quality handed to canvas.toBlob — the optimizer's one
+ * locked quality level. It is NOT 1.0, deliberately: in Chrome a WebP
+ * quality of 1.0 switches the encoder into LOSSLESS mode, whose
+ * output is several times LARGER than any lossy source photo
+ * (measured on this pipeline: a 3.3 MB camera JPEG "converted" to a
+ * 10.9 MB WebP after ~54 s of encoding; a 71 KB WebP became 303 KB).
+ * The processed file then never beats the original, the never-grow
+ * rule keeps the original every time, and the optimizer observably
+ * does nothing — the defect the owner reported. 0.95 is the top of
+ * the lossy range: visually indistinguishable from the source and
+ * genuinely smaller. PNG ignores the quality argument (its encode is
+ * always lossless); JPEG follows the same constant so its same-format
+ * re-encode can also come out smaller than a typical camera file.
+ */
+const ENCODE_QUALITY = 0.95;
+
+/**
+ * Long-edge cap for processed output, in pixels (the settled rule:
+ * quality never drops — dimensions/size may). Phone and camera
+ * photos now run 4000px+, and no storefront slot displays anywhere
+ * near that; capping the long edge at 2560px is what makes the size
+ * win decisive on high-resolution photos and keeps the encode fast.
+ * Images already smaller are never enlarged.
+ */
+const MAX_DIMENSION = 2560;
+
+/**
+ * Re-encodes an image through a canvas at the optimizer's locked
+ * maximum quality (see ENCODE_QUALITY), shrinking the long edge to
+ * MAX_DIMENSION when the source is larger. The export also strips
+ * embedded metadata (EXIF and friends), which is part of the saving.
  */
 const canvasProcessImage = (file: File, targetMime: string): Promise<Blob | null> =>
   new Promise((resolve) => {
@@ -193,9 +221,13 @@ const canvasProcessImage = (file: File, targetMime: string): Promise<Blob | null
     const img = new Image();
     img.onload = () => {
       try {
+        const scale = Math.min(
+          1,
+          MAX_DIMENSION / Math.max(img.naturalWidth, img.naturalHeight),
+        );
         const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           URL.revokeObjectURL(url);
@@ -207,14 +239,14 @@ const canvasProcessImage = (file: File, targetMime: string): Promise<Blob | null
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
-        ctx.drawImage(img, 0, 0);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         canvas.toBlob(
           (blob) => {
             URL.revokeObjectURL(url);
             resolve(blob);
           },
           targetMime,
-          1.0,
+          ENCODE_QUALITY,
         );
       } catch {
         URL.revokeObjectURL(url);
