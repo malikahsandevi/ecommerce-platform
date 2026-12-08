@@ -2469,9 +2469,17 @@ const PageLayout: React.FC = () => {
               onOpen={(id) => {
                 // Same hand-off as a table-row click: the panel
                 // re-points at the fresh row from the loaded set.
-                const row = items.find(
-                  (item) => String(item._id || item.id) === id,
-                );
+                // The loaded set for categories is the whole tree
+                // (categoryRows): the paginated table items carry
+                // main categories only, so a subcategory can never
+                // be found in them.
+                const row =
+                  categoryRows.find(
+                    (item) => String(item._id || item.id) === id,
+                  ) ||
+                  items.find(
+                    (item) => String(item._id || item.id) === id,
+                  );
                 if (row) {
                   setSelectedRawRow(row);
                   setDetailPanelOpen(true);

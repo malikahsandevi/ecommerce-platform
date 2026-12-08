@@ -7,18 +7,16 @@ import Select from "@/components/ui/Select";
 import { apiClient, extractApiError } from "@/services/api";
 import { toast } from "@/components/ui/Toast";
 import { useLanguage } from "@/services/i18n";
+import {
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 import type { Order } from "@/config/orderConfig";
 
 interface CourierOption {
   id: string;
   name: string;
 }
-
-const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-    {children}
-  </span>
-);
 
 /**
  * The order detail's Shipment section: the courier riding with this
@@ -134,9 +132,10 @@ export const OrderShipmentSection: React.FC<{
     ) : null;
 
   return (
-    <div className="mt-3">
-      <SectionTitle>{t("Shipment")}</SectionTitle>
-      <div className="space-y-2.5 pt-1">
+    <section>
+      <DetailSectionTitle>{t("Shipment")}</DetailSectionTitle>
+      <DetailSectionCard className="p-4">
+      <div className="space-y-2.5">
         <div>
           <label className="mb-1 block text-[11px] font-medium text-[var(--text-soft)]">
             {t("Courier")}
@@ -195,7 +194,8 @@ export const OrderShipmentSection: React.FC<{
           </Button>
         </div>
       </div>
-    </div>
+      </DetailSectionCard>
+    </section>
   );
 };
 

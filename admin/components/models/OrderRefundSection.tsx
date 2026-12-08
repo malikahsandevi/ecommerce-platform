@@ -8,6 +8,10 @@ import { toast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { formatMoney, useStoreCurrency } from "@/services/currency";
 import { useLanguage } from "@/services/i18n";
+import {
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 import type { Order } from "@/config/orderConfig";
 
 /**
@@ -96,13 +100,11 @@ export const OrderRefundSection: React.FC<{
   };
 
   return (
-    <div>
-      <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-        {t("Stripe Refund")}
-      </span>
+    <section>
+      <DetailSectionTitle>{t("Stripe Refund")}</DetailSectionTitle>
 
       {current.refundId && (
-        <div className="mb-2 space-y-0.5 text-xs text-[var(--text-soft)]">
+        <DetailSectionCard className="mb-2 space-y-0.5 p-3.5 text-xs text-[var(--text-soft)]">
           <div>
             {t("Refund")}: {current.refundId}
           </div>
@@ -117,7 +119,7 @@ export const OrderRefundSection: React.FC<{
                 ? t("Refund pending at Stripe")
                 : t("Refund failed at Stripe")}
           </div>
-        </div>
+        </DetailSectionCard>
       )}
       {legacyInternalRefund && (
         <p className="mb-2 text-xs text-[var(--text-soft)]">
@@ -130,7 +132,7 @@ export const OrderRefundSection: React.FC<{
           {t("Refund via gateway")}
         </Button>
       ) : (
-        <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]">
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]">
           <Lock className="h-3.5 w-3.5 shrink-0" />
           <span>{lockedReason}</span>
         </div>
@@ -140,7 +142,7 @@ export const OrderRefundSection: React.FC<{
           {t("Full refund of {amount} through Stripe.").replace("{amount}", amountLabel)}
         </p>
       )}
-    </div>
+    </section>
   );
 };
 

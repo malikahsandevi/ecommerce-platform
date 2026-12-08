@@ -7,6 +7,10 @@ import { apiClient, extractApiError } from "@/services/api";
 import { toast } from "@/components/ui/Toast";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { useLanguage } from "@/services/i18n";
+import {
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 import type { ProductReview } from "@/config/reviewConfig";
 
 /**
@@ -102,13 +106,11 @@ export const ReviewReplySection: React.FC<{
   };
 
   return (
-    <div>
-      <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-        {t("Store Reply")}
-      </span>
+    <section>
+      <DetailSectionTitle>{t("Store Reply")}</DetailSectionTitle>
 
       {hasReply && !editing && (
-        <div className="mb-2 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+        <DetailSectionCard className="mb-2 p-3.5">
           <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text)]">
             {replyText}
           </p>
@@ -118,11 +120,11 @@ export const ReviewReplySection: React.FC<{
               ? ` · ${t("Edited")} ${editedLabel}`
               : ""}
           </p>
-        </div>
+        </DetailSectionCard>
       )}
 
       {!canEdit ? (
-        <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]">
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]">
           <Lock className="h-3.5 w-3.5 shrink-0" />
           <span>{t("You don't have permission to reply to reviews.")}</span>
         </div>
@@ -198,7 +200,7 @@ export const ReviewReplySection: React.FC<{
           {t("This reply will be visible on the storefront once the review is approved.")}
         </p>
       )}
-    </div>
+    </section>
   );
 };
 

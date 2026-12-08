@@ -2,6 +2,7 @@
 
 import React from "react";
 import { StatusPill } from "@/components/models/CreateTable";
+import { DetailSectionTitle } from "@/components/models/DetailSection";
 import { useLanguage } from "@/services/i18n";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,7 +53,7 @@ export function directSubcategories(parentId: string, items: Row[]): Subcategory
 }
 
 const ROW_CLASS =
-  "flex w-full items-center gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] p-1.5";
+  "flex w-full items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-2";
 
 /** Read-only subcategory rows: thumbnail, name, products count and
  *  status. With `onOpen` each row is a button (the detail panel
@@ -137,15 +138,13 @@ export function CategorySubcategoriesSection({
   const rows = directSubcategories(parentId, items);
 
   return (
-    <div className="pt-2 border-t border-[var(--border)]">
-      <span className="text-[10px] font-bold text-[var(--text-muted)] block mb-1 uppercase tracking-wider">
-        {t("Sub Categories")}
-      </span>
+    <section>
+      <DetailSectionTitle>{t("Sub Categories")}</DetailSectionTitle>
       {rows.length > 0 ? (
         <CategorySubcategoryList rows={rows} onOpen={onOpen} />
       ) : (
         <p className="text-[11px] text-[var(--text-muted)]">{t("No subcategories")}</p>
       )}
-    </div>
+    </section>
   );
 }

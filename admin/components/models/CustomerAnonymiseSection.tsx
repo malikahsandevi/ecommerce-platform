@@ -12,13 +12,8 @@ import {
   type AnonymisePreview,
 } from "@/services/resourceRegistry";
 import { useLanguage } from "@/services/i18n";
+import { DetailSectionTitle } from "@/components/models/DetailSection";
 import type { Customer } from "@/config/customerConfig";
-
-const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-    {children}
-  </span>
-);
 
 /**
  * The customer detail's Anonymise action (Phase 14) — the erasure
@@ -47,9 +42,9 @@ export const CustomerAnonymiseSection: React.FC<{
 
   if (customer.anonymised) {
     return (
-      <div className="pt-1">
-        <SectionTitle>{t("Privacy")}</SectionTitle>
-        <div className="flex items-start gap-2 rounded border border-[var(--border)] bg-[var(--background)] p-2">
+      <section>
+        <DetailSectionTitle>{t("Privacy")}</DetailSectionTitle>
+        <div className="flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5">
           <ShieldAlert size={14} className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
           <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
             {t(
@@ -62,7 +57,7 @@ export const CustomerAnonymiseSection: React.FC<{
             )}
           </p>
         </div>
-      </div>
+      </section>
     );
   }
 
@@ -128,8 +123,8 @@ export const CustomerAnonymiseSection: React.FC<{
   };
 
   return (
-    <div className="pt-1">
-      <SectionTitle>{t("Privacy")}</SectionTitle>
+    <section>
+      <DetailSectionTitle>{t("Privacy")}</DetailSectionTitle>
       <p className="mb-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
         {t(
           "If this customer asks for their data to be erased, anonymising removes their personal data while keeping the shop's financial records.",
@@ -150,7 +145,7 @@ export const CustomerAnonymiseSection: React.FC<{
           {t("Requires the Customers delete permission.")}
         </p>
       )}
-    </div>
+    </section>
   );
 };
 

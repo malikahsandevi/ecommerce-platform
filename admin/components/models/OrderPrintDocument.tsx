@@ -14,6 +14,10 @@ import {
   type StoreInfo,
 } from "@/services/storeInfo";
 import type { Order, OrderAddress } from "@/config/orderConfig";
+import {
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 
 export type PrintKind = "invoice" | "packing";
 
@@ -292,10 +296,8 @@ export const OrderPrintSection: React.FC<{ order: Order }> = ({ order }) => {
   }, [kind]);
 
   return (
-    <div>
-      <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-        {t("Print")}
-      </span>
+    <section>
+      <DetailSectionTitle>{t("Print")}</DetailSectionTitle>
       <div className="flex gap-2">
         <Button
           variant="secondary"
@@ -323,6 +325,6 @@ export const OrderPrintSection: React.FC<{ order: Order }> = ({ order }) => {
           </div>,
           document.body,
         )}
-    </div>
+    </section>
   );
 };

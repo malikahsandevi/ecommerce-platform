@@ -15,6 +15,11 @@ import { AvatarViewerTrigger } from "@/components/ui/AvatarViewer";
 import { formatMoney, useStoreCurrency } from "@/services/currency";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
+import {
+  DetailInfoCell,
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 
 export interface DetailSpecification {
   key: string;
@@ -226,6 +231,17 @@ export function DetailPanel<T extends DetailPanelData>({
 
   if (!selectedItem) return null;
 
+  // Header identity, shared by the band's media tile: people
+  // records show the round avatar (photo or initials); everything
+  // else shows the record's image as a small rounded thumb, or an
+  // initial tile when the record has no image at all.
+  const headerInitial = (
+    selectedItem.avatarName || selectedItem.title || "N"
+  )
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200"
@@ -248,103 +264,77 @@ export function DetailPanel<T extends DetailPanelData>({
         className="bg-[var(--surface)] rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col border border-[var(--border)] outline-none"
         onClick={(event) => event.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)] shrink-0">
-          <h3 className="font-bold text-[var(--text)] text-sm">
-            {t(panelTitle)}
-          </h3>
-          {onClose && (
-            <button
-              onClick={onClose}
-              aria-label={t("Close")}
-              className="close-x text-[var(--text-muted)] cursor-pointer p-1 rounded-lg"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+        {/* ── Identity header band (the User Details language) ── */}
+        <div className="shrink-0 border-b border-[var(--border)] bg-[var(--background)] px-5 py-4">
+          <div className="flex items-start gap-3.5">
+            {isAvatar ? (
+              showAvatarImage ? (
+                <AvatarViewerTrigger
+                  src={currentImage as string}
+                  alt={selectedItem.title}
+                  sizeClass="w-12 h-12"
+                  roundedClass="rounded-full"
+                  className="shrink-0 border border-[var(--border)]"
+                  onError={() => setFailedAvatarUrl(currentImage ?? null)}
+                />
+              ) : (
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] text-sm font-bold text-[var(--primary-dark)]">
+                  {selectedItem.avatarName
+                    ? personInitials(selectedItem.avatarName)
+                    : headerInitial}
+                </span>
+              )
+            ) : selectedItem.image ? (
+              <img
+                src={currentImage}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-12 w-12 shrink-0 rounded-xl border border-[var(--border)] object-cover"
+              />
+            ) : (
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--primary-soft)] text-sm font-bold text-[var(--primary-dark)]">
+                {headerInitial}
+              </span>
+            )}
 
-        {/* Scrollable body */}
-        <div className="px-4 py-3 overflow-y-auto flex flex-col space-y-3 flex-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-[var(--surface)] [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-thumb]:rounded-full">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            {/* Media & Key Header Stats */}
-            <div className="w-full sm:w-5/12 space-y-2 shrink-0 bg-[var(--background)] rounded-2xl p-2 self-start">
-              {selectedItem.image && !isAvatar && (
-                <div className="h-44 sm:h-48 flex items-center justify-center overflow-hidden border border-[var(--border)] bg-[var(--surface)] rounded-2xl">
-                  <img
-                    src={currentImage}
-                    alt={selectedItem.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-              )}
-
-              {selectedItem.gallery && selectedItem.gallery.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto px-[3px] pt-[2px] pb-[8px] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-[var(--surface)] [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-thumb]:rounded-full">
-                  {selectedItem.gallery.map((img, idx) => (
-                    <img
-                      key={idx}
-                      src={img}
-                      loading="lazy"
-                      decoding="async"
-                      onClick={() => setActiveImage(img)}
-                      className={`w-10 h-10 shrink-0 rounded-lg object-cover border cursor-pointer transition-all ${
-                        currentImage === img
-                          ? "border-[var(--primary)] ring-2 ring-[var(--primary-light)]"
-                          : "border-[var(--border)] hover:border-[var(--text-muted)]"
-                      }`}
-                      alt=""
-                    />
-                  ))}
-                </div>
-              )}
-
-              {/* Title, SKU & Status */}
-              <div className="flex items-start justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {isAvatar &&
-                    (showAvatarImage ? (
-                      <AvatarViewerTrigger
-                        src={currentImage as string}
-                        alt={selectedItem.title}
-                        sizeClass="w-10 h-10"
-                        roundedClass="rounded-full"
-                        className="border border-[var(--border)]"
-                        onError={() => setFailedAvatarUrl(currentImage ?? null)}
-                      />
-                    ) : (
-                      <span className="w-10 h-10 shrink-0 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center text-sm font-bold">
-                        {selectedItem.avatarName
-                          ? personInitials(selectedItem.avatarName)
-                          : (selectedItem.title.trim().charAt(0) || "N").toUpperCase()}
-                      </span>
-                    ))}
-                  <div className="min-w-0">
-                  <h4
-                    className="font-bold text-[var(--text)] text-sm truncate"
-                    title={selectedItem.title}
-                  >
-                    {selectedItem.title}
-                  </h4>
-                  <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-2">
-                    <span>{t("ID: #{id}").replace("{id}", String(selectedItem.publicId || selectedItem.code || selectedItem.id))}</span>
-                    {selectedItem.sku && (
-                      <>
-                        <span>•</span>
-                        <span className="truncate" title={selectedItem.sku}>
-                          {t("SKU: {sku}").replace("{sku}", selectedItem.sku as string)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  </div>
-                </div>
-
+            <div className="min-w-0 flex-1">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {t(panelTitle)}
+              </span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h3
+                  className="truncate text-base font-bold text-[var(--text)]"
+                  title={selectedItem.title}
+                >
+                  {selectedItem.title}
+                </h3>
                 {selectedItem.status && (
-                  <span className="shrink-0">
-                    <StatusPill status={selectedItem.status} />
+                  <StatusPill status={selectedItem.status} />
+                )}
+              </div>
+              {selectedItem.shortDescription && (
+                <p
+                  className="mt-0.5 truncate text-xs text-[var(--text-muted)]"
+                  title={selectedItem.shortDescription}
+                >
+                  {selectedItem.shortDescription}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                  {t("ID: #{id}").replace(
+                    "{id}",
+                    String(
+                      selectedItem.publicId ||
+                        selectedItem.code ||
+                        selectedItem.id,
+                    ),
+                  )}
+                </span>
+                {selectedItem.sku && (
+                  <span className="inline-flex items-center rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary-dark)]">
+                    {t("SKU: {sku}").replace("{sku}", selectedItem.sku)}
                   </span>
                 )}
               </div>
@@ -353,172 +343,210 @@ export function DetailPanel<T extends DetailPanelData>({
               {(selectedItem.salePrice !== undefined ||
                 selectedItem.price !== undefined ||
                 selectedItem.rating !== undefined) && (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    {selectedItem.salePrice !== undefined && (
-                      <span className="text-xl font-extrabold text-[var(--primary)]">
-                        {formatMoney(selectedItem.salePrice, 2)}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {selectedItem.salePrice !== undefined && (
+                    <span className="text-lg font-extrabold leading-none text-[var(--primary)]">
+                      {formatMoney(selectedItem.salePrice, 2)}
+                    </span>
+                  )}
+                  {selectedItem.price !== undefined &&
+                    selectedItem.price > 0 && (
+                      <span className="text-[11px] text-[var(--text-muted)] line-through">
+                        {formatMoney(selectedItem.price, 2)}
                       </span>
                     )}
-
-                    {selectedItem.price !== undefined &&
-                      selectedItem.price > 0 && (
-                        <span className="text-[var(--text-muted)] line-through text-[10px]">
-                          {formatMoney(selectedItem.price, 2)}
-                        </span>
-                      )}
-
-                    {selectedItem.discount ? (
-                      <span className="bg-red-500/10 text-red-500 border border-red-500/20 text-[9px] font-bold px-1.5 py-0.5 rounded">
-                        -{selectedItem.discount}%
-                      </span>
-                    ) : null}
-                  </div>
-
+                  {selectedItem.discount ? (
+                    <span className="rounded border border-red-500/20 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-bold text-red-500">
+                      -{selectedItem.discount}%
+                    </span>
+                  ) : null}
                   {selectedItem.rating !== undefined && (
-                    <span className="flex items-center gap-1 font-semibold text-[var(--text)] text-xs">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span className="ml-auto flex items-center gap-1 text-xs font-semibold text-[var(--text)]">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                       {selectedItem.rating} ({selectedItem.reviewsCount || 0})
                     </span>
                   )}
                 </div>
               )}
-
-              {/* Short Description */}
-              {selectedItem.shortDescription && (
-                <div className="bg-[var(--surface)] p-2 rounded-lg border border-[var(--border)]">
-                  <span className="text-[10px] font-bold text-[var(--text-muted)] block mb-0.5 uppercase tracking-wider">
-                    {t("Summary")}
-                  </span>
-                  <p
-                    className="text-xs text-[var(--text)] line-clamp-2 cursor-help"
-                    title={selectedItem.shortDescription}
-                  >
-                    {selectedItem.shortDescription}
-                  </p>
-                </div>
-              )}
             </div>
 
-            {/* Attributes & Specifications Section */}
-            <div className="w-full sm:w-7/12 space-y-3 min-w-0">
-              {selectedItem.attributes &&
-                Object.keys(selectedItem.attributes).length > 0 && (
-                  <>
-                    <span className="text-[10px] font-bold text-[var(--text-muted)] block mb-1 uppercase tracking-wider border-t border-[var(--border)] pt-2 sm:border-transparent sm:pt-0">
-                      {t("Basic Info")}
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      {Object.entries(selectedItem.attributes).map(
-                        ([attrKey, attrVal]) => (
-                          <div
-                            key={attrKey}
-                            className="flex justify-between gap-3 bg-[var(--background)] p-1.5 rounded border border-[var(--border)]"
-                          >
-                            <span className="text-[var(--text-muted)] capitalize">
-                              {t(attrKey.replace(/([A-Z])/g, " $1"))}
-                            </span>
-                            <span className="flex min-w-0 items-center justify-end gap-1">
-                              <span
-                                className="font-semibold text-[var(--text)] text-right truncate max-w-[140px]"
-                                title={String(attrVal ?? "-")}
-                              >
-                                {typeof attrVal === "boolean"
-                                  ? attrVal
-                                    ? t("Yes")
-                                    : t("No")
-                                  : displayAttributeValue(attrKey, attrVal)}
-                              </span>
-                              {selectedItem.copyableAttributes?.[attrKey] ? (
-                                <CopyValueButton
-                                  text={
-                                    selectedItem.copyableAttributes[attrKey]
-                                  }
-                                  label={attrKey}
-                                />
-                              ) : null}
-                            </span>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  </>
-                )}
-
-              {/* Tags */}
-              {selectedItem.tags && selectedItem.tags.length > 0 && (
-                <div className="flex justify-between items-start gap-2 pt-1">
-                  <span className="text-[var(--text-muted)] shrink-0 text-xs">
-                    {t("Tags")}
-                  </span>
-                  <div className="flex flex-wrap gap-1 justify-end max-w-[220px]">
-                    {selectedItem.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        title={tag}
-                        className="bg-[var(--background)] text-[var(--text)] px-1.5 py-0.5 rounded text-[10px] font-semibold border border-[var(--border)] truncate max-w-[100px]"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Specifications */}
-              {selectedItem.specifications &&
-                selectedItem.specifications.length > 0 && (
-                  <div className="pt-2 border-t border-[var(--border)]">
-                    <span className="text-[10px] font-bold text-[var(--text-muted)] block mb-1 uppercase tracking-wider">
-                      {t("Specifications")}
-                    </span>
-                    <div className="space-y-1">
-                      {selectedItem.specifications.map((spec, idx) => (
-                        <div
-                          key={idx}
-                          className="flex justify-between gap-2 text-[11px] bg-[var(--background)] px-2 py-1 rounded border border-[var(--border)]"
-                        >
-                          <span
-                            className="font-medium text-[var(--text-muted)] truncate max-w-[120px]"
-                            title={spec.key}
-                          >
-                            {spec.key}
-                          </span>
-                          <span
-                            className="font-bold text-[var(--text)] truncate max-w-[140px]"
-                            title={spec.value}
-                          >
-                            {spec.value}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-              {/* Full Description */}
-              {selectedItem.description && (
-                <div className="pt-2 border-t border-[var(--border)]">
-                  <span className="text-[10px] font-bold text-[var(--text-muted)] block mb-0.5 uppercase tracking-wider">
-                    {t("Description")}
-                  </span>
-                  <p
-                    className="text-[11px] text-[var(--text)] leading-relaxed line-clamp-3 cursor-help bg-[var(--background)] p-2 rounded border border-[var(--border)]"
-                    title={selectedItem.description}
-                  >
-                    {selectedItem.description}
-                  </p>
-                </div>
-              )}
-            </div>
+            {onClose && (
+              <button
+                onClick={onClose}
+                aria-label={t("Close")}
+                className="close-x shrink-0 cursor-pointer rounded-lg p-1 text-[var(--text-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* ── Scrollable body ─────────────────────────────────── */}
+        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-track]:bg-[var(--surface)]">
+          {/* Gallery — the record's image, large, with its
+              thumbnail strip (banner records only; people records
+              carry their photo in the header band instead). */}
+          {!isAvatar &&
+            (currentImage ||
+              (selectedItem.gallery && selectedItem.gallery.length > 0)) && (
+              <section>
+                <DetailSectionTitle>{t("Gallery")}</DetailSectionTitle>
+                <DetailSectionCard className="p-3">
+                  {currentImage && (
+                    <div className="flex h-56 items-center justify-center overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+                      <img
+                        src={currentImage}
+                        alt={selectedItem.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                  )}
+                  {selectedItem.gallery &&
+                    selectedItem.gallery.length > 0 && (
+                      <div className="mt-2.5 flex items-center gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-track]:bg-transparent">
+                        {selectedItem.gallery.map((img, idx) => (
+                          <img
+                            key={idx}
+                            src={img}
+                            loading="lazy"
+                            decoding="async"
+                            onClick={() => setActiveImage(img)}
+                            className={`h-11 w-11 shrink-0 cursor-pointer rounded-lg border object-cover transition-all ${
+                              currentImage === img
+                                ? "border-[var(--primary)] ring-2 ring-[var(--primary-light)]"
+                                : "border-[var(--border)] hover:border-[var(--text-muted)]"
+                            }`}
+                            alt=""
+                          />
+                        ))}
+                      </div>
+                    )}
+                </DetailSectionCard>
+              </section>
+            )}
+
+          {/* Summary — the record's one-line summary, in full. */}
+          {selectedItem.shortDescription && (
+            <section>
+              <DetailSectionTitle>{t("Summary")}</DetailSectionTitle>
+              <DetailSectionCard className="p-4">
+                <p className="text-xs leading-relaxed text-[var(--text)]">
+                  {selectedItem.shortDescription}
+                </p>
+              </DetailSectionCard>
+            </section>
+          )}
+
+          {/* Basic Info — label-over-value cells with hairlines. */}
+          {selectedItem.attributes &&
+            Object.keys(selectedItem.attributes).length > 0 && (
+              <section>
+                <DetailSectionTitle>{t("Basic Info")}</DetailSectionTitle>
+                <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                  {Object.entries(selectedItem.attributes).map(
+                    ([attrKey, attrVal]) => {
+                      const text =
+                        typeof attrVal === "boolean"
+                          ? attrVal
+                            ? t("Yes")
+                            : t("No")
+                          : displayAttributeValue(attrKey, attrVal);
+                      const copyText =
+                        selectedItem.copyableAttributes?.[attrKey];
+                      return (
+                        <DetailInfoCell
+                          key={attrKey}
+                          label={t(attrKey.replace(/([A-Z])/g, " $1"))}
+                          span={text.length > 40}
+                        >
+                          {copyText ? (
+                            <span className="mt-0.5 flex min-w-0 items-center gap-1">
+                              <span
+                                className="truncate text-[13px] font-semibold text-[var(--text)]"
+                                title={text}
+                              >
+                                {text}
+                              </span>
+                              <CopyValueButton
+                                text={copyText}
+                                label={attrKey}
+                              />
+                            </span>
+                          ) : (
+                            <span
+                              className="mt-0.5 block truncate text-[13px] font-semibold text-[var(--text)]"
+                              title={text}
+                            >
+                              {text}
+                            </span>
+                          )}
+                        </DetailInfoCell>
+                      );
+                    },
+                  )}
+                </div>
+              </section>
+            )}
+
+          {/* Tags */}
+          {selectedItem.tags && selectedItem.tags.length > 0 && (
+            <section>
+              <DetailSectionTitle>{t("Tags")}</DetailSectionTitle>
+              <div className="flex flex-wrap gap-1.5">
+                {selectedItem.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    title={tag}
+                    className="inline-flex items-center rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary-dark)]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Specifications — the same label-over-value grid. */}
+          {selectedItem.specifications &&
+            selectedItem.specifications.length > 0 && (
+              <section>
+                <DetailSectionTitle>
+                  {t("Specifications")}
+                </DetailSectionTitle>
+                <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+                  {selectedItem.specifications.map((spec, idx) => (
+                    <DetailInfoCell
+                      key={idx}
+                      label={spec.key}
+                      value={spec.value}
+                      span={spec.value.length > 40}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+          {/* Description — in full; the body scrolls. */}
+          {selectedItem.description && (
+            <section>
+              <DetailSectionTitle>{t("Description")}</DetailSectionTitle>
+              <DetailSectionCard className="p-4">
+                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--text)]">
+                  {selectedItem.description}
+                </p>
+              </DetailSectionCard>
+            </section>
+          )}
 
           {/* Caller-supplied extra sections (e.g. customer profile) */}
           {extraSections}
         </div>
 
-        {/* Action Buttons */}
-        <div className="px-4 py-3 border-t border-[var(--border)] flex flex-col sm:flex-row items-center gap-3 bg-[var(--surface)] shrink-0">
+        {/* ── Footer actions ──────────────────────────────────── */}
+        <div className="flex shrink-0 flex-col items-center gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 sm:flex-row">
           {renderCustomActions ? (
             renderCustomActions(selectedItem)
           ) : (

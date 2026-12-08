@@ -12,12 +12,10 @@ import {
   ProfileCardsPopup,
   type ProfilePopupKind,
 } from "@/components/models/ProfileCardsPopup";
-
-const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <span className="mb-1 block border-t border-[var(--border)] pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-    {children}
-  </span>
-);
+import {
+  DetailSectionTitle,
+  DetailSkeletonRows,
+} from "@/components/models/DetailSection";
 
 const EmptyLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p className="text-[11px] text-[var(--text-muted)]">{children}</p>
@@ -32,7 +30,7 @@ const EntryRow: React.FC<{
   <button
     type="button"
     onClick={onClick}
-    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-2 text-left transition-colors hover:border-[var(--primary)]"
+    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-left transition-colors hover:border-[var(--primary)]"
   >
     <span className="text-[11px] font-medium text-[var(--text)]">{label}</span>
     <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold text-[var(--text)]">
@@ -80,18 +78,34 @@ export const CustomerProfileSections: React.FC<{ customerId: string }> = ({
 
   if (failed) {
     return (
-      <div className="pt-1">
-        <SectionTitle>{t("Shopping Profile")}</SectionTitle>
+      <section>
+        <DetailSectionTitle>{t("Shopping Profile")}</DetailSectionTitle>
         <EmptyLine>{t("The shopping profile could not be loaded.")}</EmptyLine>
-      </div>
+      </section>
     );
   }
   if (!profile) {
     return (
-      <div className="pt-1">
-        <SectionTitle>{t("Shopping Profile")}</SectionTitle>
-        <EmptyLine>{t("Loading shopping profile…")}</EmptyLine>
-      </div>
+      <section>
+        <DetailSectionTitle>{t("Shopping Profile")}</DetailSectionTitle>
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-2 gap-2"
+        >
+          {[0, 1, 2, 3].map((cell) => (
+            <div
+              key={cell}
+              className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
+            >
+              <div className="h-2 w-16 animate-pulse rounded bg-[var(--border)]" />
+              <div className="mt-2 h-3.5 w-10 animate-pulse rounded bg-[var(--border)]" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-3">
+          <DetailSkeletonRows rows={2} />
+        </div>
+      </section>
     );
   }
 
@@ -129,9 +143,9 @@ export const CustomerProfileSections: React.FC<{ customerId: string }> = ({
   ];
 
   return (
-    <div className="space-y-3 pt-1">
-      <div>
-        <SectionTitle>{t("Shopping Profile")}</SectionTitle>
+    <div className="space-y-6">
+      <section>
+        <DetailSectionTitle>{t("Shopping Profile")}</DetailSectionTitle>
         <div className="grid grid-cols-2 gap-2 text-xs">
           {statTiles.map((tile) =>
             tile.kind ? (
@@ -139,38 +153,38 @@ export const CustomerProfileSections: React.FC<{ customerId: string }> = ({
                 key={tile.label}
                 type="button"
                 onClick={() => setPopup(tile.kind!)}
-                className="cursor-pointer rounded border border-[var(--border)] bg-[var(--background)] p-1.5 text-left transition-colors hover:border-[var(--primary)]"
+                className="cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 text-left transition-colors hover:border-[var(--primary)]"
               >
-                <span className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {t(tile.label)}
                   <ChevronRight size={11} />
                 </span>
-                <span className="font-bold text-[var(--text)]">{tile.value}</span>
+                <span className="mt-1 block text-sm font-bold text-[var(--text)]">{tile.value}</span>
               </button>
             ) : (
               <div
                 key={tile.label}
-                className="rounded border border-[var(--border)] bg-[var(--background)] p-1.5"
+                className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
               >
-                <span className="block text-[10px] text-[var(--text-muted)]">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {t(tile.label)}
                 </span>
-                <span className="font-bold text-[var(--text)]">{tile.value}</span>
+                <span className="mt-1 block text-sm font-bold text-[var(--text)]">{tile.value}</span>
               </div>
             ),
           )}
         </div>
-      </div>
+      </section>
 
       {entries.map((entry) => (
-        <div key={entry.kind}>
-          <SectionTitle>{t(entry.label)}</SectionTitle>
+        <section key={entry.kind}>
+          <DetailSectionTitle>{t(entry.label)}</DetailSectionTitle>
           <EntryRow
             label={t(entry.label)}
             count={entry.count}
             onClick={() => setPopup(entry.kind)}
           />
-        </div>
+        </section>
       ))}
 
       {popup && (

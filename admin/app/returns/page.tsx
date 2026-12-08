@@ -24,6 +24,11 @@ import { useLanguage } from "@/services/i18n";
 import { useStoreTimeZone } from "@/services/storeTime";
 import { formatMoney, useStoreCurrency } from "@/services/currency";
 import { toast } from "@/components/ui/Toast";
+import {
+  DetailInfoCell,
+  DetailSectionCard,
+  DetailSectionTitle,
+} from "@/components/models/DetailSection";
 
 interface ReturnItem {
   name: string;
@@ -299,61 +304,117 @@ export default function ReturnsPage() {
             backdropPressRef.current = false;
           }}
         >
-        <div className="bg-[var(--surface)] rounded-2xl shadow-2xl border border-[var(--border)] p-4 flex flex-col gap-4 w-full max-w-4xl max-h-[92vh] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h3 className="text-sm font-bold">
-              {t("Return")} {selected.code || ""} — {selected.orderNumber}
-            </h3>
-            <span className="flex items-center gap-2">
-              <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 text-xs font-semibold">{t(titleCase(selected.status))}</span>
+        <div className="bg-[var(--surface)] rounded-2xl shadow-2xl border border-[var(--border)] flex flex-col w-full max-w-4xl max-h-[92vh] overflow-hidden" onClick={(event) => event.stopPropagation()}>
+          {/* Identity header band (the User Details language) */}
+          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--background)] px-5 py-4">
+            <div className="flex items-start gap-3.5">
+              {selected.customer ? (
+                <PersonAvatar
+                  src={selected.customer.avatar}
+                  name={selected.customer.name || selected.customer.email || "?"}
+                  sizeClass="w-12 h-12"
+                />
+              ) : (
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary-dark)]">
+                  <Undo2 className="h-5 w-5" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {t("Returns")}
+                </span>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <h3 className="truncate text-base font-bold text-[var(--text)]" title={`${t("Return")} ${selected.code || ""}`}>
+                    {t("Return")} {selected.code || ""}
+                  </h3>
+                  <span className="inline-flex rounded-full bg-[var(--primary-soft)] text-[var(--primary)] px-2.5 py-1 text-xs font-semibold">{t(titleCase(selected.status))}</span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={selected.orderNumber}>
+                  {t("Order")} {selected.orderNumber}
+                </p>
+                {selected.code && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                      {t("ID: #{id}").replace("{id}", selected.code)}
+                    </span>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={closeDetail}
                 aria-label={t("Close")}
-                className="close-x text-[var(--text-muted)] cursor-pointer p-1 rounded-lg"
+                className="close-x shrink-0 text-[var(--text-muted)] cursor-pointer p-1 rounded-lg"
               >
                 <X className="w-4 h-4" />
               </button>
-            </span>
+            </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 text-xs">
-            <div>
-              <p className="font-semibold mb-2">{t("Items returned")}</p>
-              <ul className="flex flex-col gap-1.5">
+          <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--primary)] [&::-webkit-scrollbar-track]:bg-[var(--surface)]">
+          <section>
+            <DetailSectionTitle>{t("Items returned")}</DetailSectionTitle>
+            <DetailSectionCard className="p-4">
+              <ul className="flex flex-col divide-y divide-[var(--border)]">
                 {selected.items.map((item, i) => (
-                  <li key={i} className="flex justify-between gap-3">
-                    <span>{item.name}{item.variant ? ` — ${item.variant}` : ""} × {item.quantity}</span>
-                    <span className="font-semibold">{formatMoney(item.price * item.quantity)}</span>
+                  <li key={i} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 text-xs">
+                    <span className="min-w-0 truncate text-[var(--text)]" title={`${item.name}${item.variant ? ` — ${item.variant}` : ""} × ${item.quantity}`}>{item.name}{item.variant ? ` — ${item.variant}` : ""} × {item.quantity}</span>
+                    <span className="shrink-0 font-semibold text-[var(--text)]">{formatMoney(item.price * item.quantity)}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 flex justify-between border-t border-[var(--border)] pt-2">
-                <span>{t("Refund amount")}</span>
-                <span className="font-bold">{formatMoney(selected.refundAmount)}</span>
+              <p className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-xs">
+                <span className="text-[var(--text-muted)]">{t("Refund amount")}</span>
+                <span className="text-sm font-bold text-[var(--text)]">{formatMoney(selected.refundAmount)}</span>
               </p>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <p><span className="font-semibold">{t("Reason")}:</span> {t(selected.reason)}</p>
-              {selected.note && <p><span className="font-semibold">{t("Customer note")}:</span> {selected.note}</p>}
-              {selected.adminNote && <p><span className="font-semibold">{t("Staff note")}:</span> {selected.adminNote}</p>}
-              {selected.customer?.email && <p><span className="font-semibold">{t("Customer")}:</span> {selected.customer.name} ({selected.customer.email})</p>}
-              {selected.restockedAt && <p><span className="font-semibold">{t("Restocked")}:</span> {formatWhen(selected.restockedAt)}</p>}
+            </DetailSectionCard>
+          </section>
+
+          <section>
+            <DetailSectionTitle>{t("Details")}</DetailSectionTitle>
+            <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+              <DetailInfoCell label={t("Reason")} value={t(selected.reason)} />
+              {selected.customer?.email && (
+                <DetailInfoCell
+                  label={t("Customer")}
+                  value={`${selected.customer.name} (${selected.customer.email})`}
+                  span
+                />
+              )}
+              {selected.note && (
+                <DetailInfoCell label={t("Customer note")} span>
+                  <span className="mt-0.5 block whitespace-pre-wrap text-[13px] font-semibold text-[var(--text)]">
+                    {selected.note}
+                  </span>
+                </DetailInfoCell>
+              )}
+              {selected.adminNote && (
+                <DetailInfoCell label={t("Staff note")} span>
+                  <span className="mt-0.5 block whitespace-pre-wrap text-[13px] font-semibold text-[var(--text)]">
+                    {selected.adminNote}
+                  </span>
+                </DetailInfoCell>
+              )}
+              {selected.restockedAt && (
+                <DetailInfoCell label={t("Restocked")} value={formatWhen(selected.restockedAt)} />
+              )}
               {selected.status === "completed" && (
-                <p>
-                  <span className="font-semibold">{t("Refund")}:</span>{" "}
-                  {selected.refundMethod === "stripe" ? t("Refunded through Stripe.")
-                    : selected.refundMethod === "stripe-manual" ? t("Refunded manually in Stripe (recorded note).")
-                    : selected.refundMethod === "internal" ? t("Refund recorded internally.")
-                    : t("No refund was due — the order was not paid.")}
-                  {selected.refundNote ? ` ${selected.refundNote}` : ""}
-                </p>
+                <DetailInfoCell label={t("Refund")} span>
+                  <span className="mt-0.5 block whitespace-pre-wrap text-[13px] font-semibold text-[var(--text)]">
+                    {selected.refundMethod === "stripe" ? t("Refunded through Stripe.")
+                      : selected.refundMethod === "stripe-manual" ? t("Refunded manually in Stripe (recorded note).")
+                      : selected.refundMethod === "internal" ? t("Refund recorded internally.")
+                      : t("No refund was due — the order was not paid.")}
+                    {selected.refundNote ? ` ${selected.refundNote}` : ""}
+                  </span>
+                </DetailInfoCell>
               )}
             </div>
-          </div>
+          </section>
 
           {["requested", "approved", "received"].includes(selected.status) && (
-            <div className="flex flex-col gap-3 border-t border-[var(--border)] pt-4">
+            <section>
+            <DetailSectionCard className="flex flex-col gap-3 p-4">
               {!canEdit && (
                 <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                   <Lock className="w-3.5 h-3.5" /> {t("You don't have permission to process returns.")}
@@ -402,8 +463,10 @@ export default function ReturnsPage() {
               {selected.status === "received" && (
                 <p className="text-[11px] text-[var(--text-muted)]">{t("Stripe refunds are full-order only: use Refund via Stripe only when the whole order is being returned; for a partial return, refund in Stripe yourself and record it in the manual refund note.")}</p>
               )}
-            </div>
+            </DetailSectionCard>
+            </section>
           )}
+          </div>
         </div>
         </div>
       )}
