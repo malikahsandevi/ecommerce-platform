@@ -297,6 +297,11 @@ export function UserDetailPanel({
                         : t("This user signs in with their password alone.")}
                     </p>
                   )}
+                  {isStaff && !enrolled && (
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {t("Two-factor authentication can be set up from the Security tab.")}
+                    </p>
+                  )}
                 </div>
                 {isStaff && (
                   <span
