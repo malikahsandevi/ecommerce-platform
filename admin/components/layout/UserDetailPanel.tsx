@@ -5,7 +5,6 @@ import { Pencil, ShieldCheck, ShieldOff, Trash2, X } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { StatusPill } from "@/components/models/CreateTable";
 import { AvatarViewerTrigger } from "@/components/ui/AvatarViewer";
-import { SettingsToggle } from "@/components/layout/SettingsControls";
 import { personInitials, personPhotoSrc } from "@/components/ui/PersonAvatar";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
@@ -14,37 +13,17 @@ import type {
   UserActivitySummary,
 } from "@/services/settingsService";
 
-/** One module row of the role's permission summary: the module name
- *  plus the actions the role may perform in it (already translated by
- *  the caller where the strings are dictionary keys). */
-export interface UserDetailPermission {
-  module: string;
-  actions: string[];
-}
-
 export interface UserDetailPanelProps {
   user: SettingsUser;
   displayName: string;
   activity: UserActivitySummary | null;
   activityLoading: boolean;
   activityFailed: boolean;
-  /** "full" = Super Admin line; "list" = per-module rows; "none" =
-   *  the role grants nothing; "unavailable" = matrix failed to load. */
-  permissionState: "full" | "list" | "none" | "unavailable";
-  permissions: UserDetailPermission[];
   /** Edit/Delete enabled (Super Admin, or the account's own owner). */
   canAct: boolean;
-  isSuperAdmin: boolean;
-  /** The open account is the signed-in user's own account. */
-  isSelf: boolean;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  /** Remove this account's 2FA enrolment (gated flow in the parent). */
-  onResetTwoFactor: () => void;
-  /** Flip this account's own 2FA requirement (gated flow in the
-   *  parent: confirm + per-save password check, then the endpoint). */
-  onSetTwoFactorRequired: (required: boolean) => void;
   formatDate: (value?: string | null) => string;
   formatDateTime: (value?: string | null) => string;
 }
@@ -119,11 +98,13 @@ function ActivitySkeleton() {
 /**
  * The User Details popup (Settings → Users & Roles, row click) —
  * redesigned 2026-12-08 at the owner's order: a proper identity
- * header band, an even label/value grid, the account's own
- * two-factor controls in their own section, the role's permissions
- * as module rows with action chips, and the recent activity as a
- * real list with a designed loading state. Every fact the previous
- * (generic DetailPanel) rendering showed is still here.
+ * header band, an even label/value grid, the account's two-factor
+ * state as a display-only field, and the recent activity as a
+ * real list with a designed loading state. This popup only SHOWS
+ * the account's facts — every change (including the 2FA settings)
+ * happens in the Edit User form, and the role's permissions are
+ * managed in the Role Permissions matrix below on the same page,
+ * so neither is repeated here.
  *
  * Popup behaviour follows the house rules, same as DetailPanel:
  * the counted scroll lock holds the page behind, Escape closes,
@@ -136,16 +117,10 @@ export function UserDetailPanel({
   activity,
   activityLoading,
   activityFailed,
-  permissionState,
-  permissions,
   canAct,
-  isSuperAdmin,
-  isSelf,
   onClose,
   onEdit,
   onDelete,
-  onResetTwoFactor,
-  onSetTwoFactorRequired,
   formatDate,
   formatDateTime,
 }: UserDetailPanelProps) {
@@ -295,10 +270,11 @@ export function UserDetailPanel({
             </div>
           </section>
 
-          {/* The account's own two-factor authentication: state,
-              the per-account requirement switch and the enrolment
-              removal live together here, with the account's data —
-              there is no store-wide switch. */}
+          {/* The account's two-factor authentication, shown as a
+              display field only (owner's order, 2026-12-08): this
+              popup shows whether 2FA is applied to the account —
+              it changes nothing. The requirement switch and the
+              enrolment removal live in the Edit User form. */}
           <section>
             <SectionTitle>{t("Two-Factor Authentication")}</SectionTitle>
             <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
@@ -334,96 +310,7 @@ export function UserDetailPanel({
                   </span>
                 )}
               </div>
-
-              {isStaff && (
-                <>
-                  <div className="mt-3.5 flex items-center justify-between gap-4 border-t border-[var(--border)] pt-3.5">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[var(--text)]">
-                        {t("Require 2FA for this user")}
-                      </p>
-                      {!isSuperAdmin && (
-                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                          {t("Only a Super Admin can change this.")}
-                        </p>
-                      )}
-                    </div>
-                    <span
-                      className={
-                        isSuperAdmin
-                          ? undefined
-                          : "pointer-events-none opacity-50"
-                      }
-                    >
-                      <SettingsToggle
-                        label="Require 2FA for this user"
-                        enabled={required}
-                        onChange={(next) => onSetTwoFactorRequired(next)}
-                      />
-                    </span>
-                  </div>
-
-                  {/* Removing the enrolment (Super Admin only):
-                      shown where there is an enrolment to clear, and
-                      never for your own account — a self-reset from
-                      inside a session is refused by the API too. */}
-                  {enrolled && !isSelf && (
-                    <div className="mt-3.5 border-t border-[var(--border)] pt-3.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={ShieldOff}
-                        disabled={!isSuperAdmin}
-                        onClick={onResetTwoFactor}
-                      >
-                        {t("Turn off 2FA for this user")}
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
             </div>
-          </section>
-
-          {/* What the account's role lets it do — read from the
-              same permissions matrix the Role Permissions panel
-              edits. */}
-          <section>
-            <SectionTitle>{t("What they can do")}</SectionTitle>
-            {permissionState === "full" ? (
-              <p className="text-xs text-[var(--text)]">
-                {t("Full access to all modules.")}
-              </p>
-            ) : permissionState === "list" ? (
-              <ul className="divide-y divide-[var(--border)]">
-                {permissions.map((permission) => (
-                  <li
-                    key={permission.module}
-                    className="flex items-start gap-3 py-2 first:pt-0 last:pb-0"
-                  >
-                    <span className="w-32 shrink-0 pt-0.5 text-xs font-semibold text-[var(--text)]">
-                      {t(permission.module)}
-                    </span>
-                    <span className="flex min-w-0 flex-wrap gap-1">
-                      {permission.actions.map((action) => (
-                        <span
-                          key={action}
-                          className="rounded-md border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]"
-                        >
-                          {t(action)}
-                        </span>
-                      ))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-[var(--text-muted)]">
-                {permissionState === "none"
-                  ? t("This role has no permissions granted.")
-                  : t("Permission details could not be loaded.")}
-              </p>
-            )}
           </section>
 
           {/* Their recorded work: totals + the latest entries the

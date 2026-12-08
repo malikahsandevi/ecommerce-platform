@@ -19,10 +19,7 @@ import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
-import {
-  UserDetailPanel,
-  type UserDetailPermission,
-} from "@/components/layout/UserDetailPanel";
+import { UserDetailPanel } from "@/components/layout/UserDetailPanel";
 import { apiClient, extractApiError, sanitizeApiMessage } from "@/services/api";
 import {
   CURRENCY_OPTIONS,
@@ -829,17 +826,12 @@ function UsersPanel({
   // listed users are merged in as well, so an assigned role always
   // stays selectable.
   const [knownRoles, setKnownRoles] = useState<string[]>(USER_ROLE_OPTIONS);
-  // The full permissions payload rides along with the roles load: the
-  // user detail popup reads the matrix from it for its "what they can
-  // do" summary (the same data the Role Permissions panel below edits).
-  const [permissionsData, setPermissionsData] = useState<RolePermissionsData | null>(null);
   useEffect(() => {
     let cancelled = false;
     settingsService
       .getPermissions()
       .then((perms) => {
         if (cancelled) return;
-        setPermissionsData(perms);
         if (Array.isArray(perms.roles) && perms.roles.length > 0) {
           setKnownRoles(perms.roles);
         }
@@ -1005,10 +997,10 @@ function UsersPanel({
 
   // ── User detail popup ──────────────────────────────────────────────
   // Clicking a row opens the User Details popup for that account:
-  // the profile facts from the row itself, the role's permission
-  // summary from the permissions payload, and the account's recorded
-  // work from GET /users/:id/activity (fetched per open — totals plus
-  // the latest entries recorded under their name).
+  // display-only — the profile facts from the row itself and the
+  // account's recorded work from GET /users/:id/activity (fetched
+  // per open — totals plus the latest entries recorded under their
+  // name). Changes happen in the Edit User form, not here.
   const [detailUser, setDetailUser] = useState<SettingsUser | null>(null);
   const [detailActivity, setDetailActivity] = useState<UserActivitySummary | null>(null);
   const [detailActivityLoading, setDetailActivityLoading] = useState(false);
@@ -1052,51 +1044,16 @@ function UsersPanel({
       ? `${new Date(value).toLocaleDateString()} ${new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
       : "—";
 
-  // The role's readable permission summary, structured for the
-  // detail popup's module rows: one entry per module the role can
-  // touch, from the same matrix the Role Permissions panel edits.
-  // Super Admin bypasses the matrix entirely (full access).
-  const detailPermissions: UserDetailPermission[] = (() => {
-    if (!detailUser) return [];
-    const role = detailUser.role || "";
-    if (role === "Super Admin" || !permissionsData) return [];
-    const rows: UserDetailPermission[] = [];
-    for (const module of permissionsData.modules) {
-      const granted = (permissionsData.moduleActions[module] || []).filter((action) => {
-        // Export ticks stored for non-export roles are meaningless —
-        // the API refuses them before the matrix is consulted (the
-        // same rule the matrix editor renders by).
-        if (action === "export" && !EXPORT_ROLES.includes(role)) return false;
-        return Boolean(permissionsData.matrix[role]?.[module]?.[action]);
-      });
-      if (granted.length > 0) rows.push({ module, actions: granted });
-    }
-    return rows;
-  })();
-
-  const detailPermissionState: "full" | "list" | "none" | "unavailable" =
-    detailUser?.role === "Super Admin"
-      ? "full"
-      : !permissionsData
-        ? "unavailable"
-        : detailPermissions.length > 0
-          ? "list"
-          : "none";
-
   const detailCanAct = detailUser
     ? isSuperAdmin ||
       (Boolean(sessionUserId) && String(sessionUserId) === String(detailUser._id))
     : false;
 
-  const detailIsSelf = detailUser
-    ? Boolean(sessionUserId) &&
-      String(sessionUserId) === String(detailUser._id)
-    : false;
-
-  // Detail popup actions: each closes the popup first, then runs
-  // the same page-level flow the previous rendering used (the edit
-  // form, the delete confirm, and the gated per-user 2FA flows —
-  // confirm dialog + the Settings Lock per-save password check).
+  // Detail popup actions: the popup itself is display-only (the
+  // 2FA settings live in the Edit User form, the permissions in
+  // the Role Permissions matrix below) — its only actions close
+  // the popup first, then run the page-level edit form or the
+  // delete confirm.
   const handleDetailEdit = () => {
     if (!detailUser) return;
     const user = detailUser;
@@ -1109,18 +1066,18 @@ function UsersPanel({
     closeUserDetail();
     onDeleteUser(id);
   };
-  const handleDetailResetTwoFactor = () => {
-    if (!detailUser) return;
-    const id = detailUser._id;
-    closeUserDetail();
-    onResetUserTwoFactor(id);
-  };
-  const handleDetailSetTwoFactorRequired = (required: boolean) => {
-    if (!detailUser) return;
-    const id = detailUser._id;
-    closeUserDetail();
-    onSetUserTwoFactorRequired(id, required);
-  };
+
+  // The account being edited, read live from the list (not the
+  // snapshot the form opened with): after the enrolment removal
+  // below runs, the page refreshes the row and the form's 2FA
+  // block follows it.
+  const editingLiveUser = editingUser
+    ? users.find((user) => user._id === editingUser._id) || editingUser
+    : null;
+  const editingIsSelf = editingUser
+    ? Boolean(sessionUserId) &&
+      String(sessionUserId) === String(editingUser._id)
+    : false;
 
   return (
     <>
@@ -1323,26 +1280,49 @@ function UsersPanel({
                 no store-wide switch. Super Admin only (the API
                 enforces the same); other roles see it disabled.
                 Changing it applies through the dedicated endpoint
-                behind its own security check after this form saves. */}
-            <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] p-4">
-              <div>
-                <h4 className="text-sm font-medium text-[var(--text)]">
-                  {t("Two-Factor Authentication")}
-                </h4>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {editTwoFactorRequired
-                    ? t("This user must enter an authenticator code when signing in.")
-                    : t("This user signs in with their password alone.")}
-                  {!isSuperAdmin && <> {t("Only a Super Admin can change this.")}</>}
-                </p>
+                behind its own security check after this form saves.
+                The enrolment removal lives in this block too (it
+                used to sit in the User Details popup, which is
+                display-only now): the page handler runs the same
+                confirm + Settings Lock password check as the row
+                action, then the reset endpoint. Shown only where
+                there is an enrolment to clear, and never for your
+                own account — a self-reset from inside a session is
+                refused by the API too. */}
+            <div className="mt-4 rounded-lg border border-[var(--border)] p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h4 className="text-sm font-medium text-[var(--text)]">
+                    {t("Two-Factor Authentication")}
+                  </h4>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {editTwoFactorRequired
+                      ? t("This user must enter an authenticator code when signing in.")
+                      : t("This user signs in with their password alone.")}
+                    {!isSuperAdmin && <> {t("Only a Super Admin can change this.")}</>}
+                  </p>
+                </div>
+                <span className={isSuperAdmin ? undefined : "pointer-events-none opacity-50"}>
+                  <SettingsToggle
+                    label="Require 2FA for this user"
+                    enabled={editTwoFactorRequired}
+                    onChange={setEditTwoFactorRequired}
+                  />
+                </span>
               </div>
-              <span className={isSuperAdmin ? undefined : "pointer-events-none opacity-50"}>
-                <SettingsToggle
-                  label="Require 2FA for this user"
-                  enabled={editTwoFactorRequired}
-                  onChange={setEditTwoFactorRequired}
-                />
-              </span>
+              {editingLiveUser?.twoFactorEnabled && !editingIsSelf && (
+                <div className="mt-3.5 border-t border-[var(--border)] pt-3.5">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={ShieldOff}
+                    disabled={!isSuperAdmin || savingEdit}
+                    onClick={() => onResetUserTwoFactor(editingLiveUser._id)}
+                  >
+                    {t("Turn off 2FA for this user")}
+                  </Button>
+                </div>
+              )}
             </div>
 
             {editError && (
@@ -1558,16 +1538,10 @@ function UsersPanel({
         activity={detailActivity}
         activityLoading={detailActivityLoading}
         activityFailed={detailActivityFailed}
-        permissionState={detailPermissionState}
-        permissions={detailPermissions}
         canAct={detailCanAct}
-        isSuperAdmin={isSuperAdmin}
-        isSelf={detailIsSelf}
         onClose={closeUserDetail}
         onEdit={handleDetailEdit}
         onDelete={handleDetailDelete}
-        onResetTwoFactor={handleDetailResetTwoFactor}
-        onSetTwoFactorRequired={handleDetailSetTwoFactorRequired}
         formatDate={formatDetailDate}
         formatDateTime={formatDetailDateTime}
       />
