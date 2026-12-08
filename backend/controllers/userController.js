@@ -498,19 +498,27 @@ const deleteUser = async (req, res) => {
     }
 };
 
-// @desc    Reset a staff account's two-factor authentication
+// @desc    Delete a staff account's two-factor authentication setup
 // @route   POST /api/users/:id/reset-2fa
 // @access  Super Admin only (the route enforces the role, and the
 //          Settings Lock save gate verifies the caller's own password
-//          for this save — a 2FA reset is a Settings → Users & Roles
-//          write like any other staff administration). Clearing the
-//          secret + flag means the account enrols again at its next
-//          sign-in WHILE its own twoFactorRequired flag is on:
-//          mandatory enrolment happens in the login flow itself, so
-//          a reset can never leave an account without 2FA for longer
-//          than until its next login. An account whose own
-//          requirement is OFF simply signs in with its password
-//          until a Super Admin turns its requirement back on.
+//          for this save — a 2FA delete is a Settings → Users & Roles
+//          write like any other staff administration). This is the
+//          DELETE (owner's words: "delete mean hata do, khatam") —
+//          the lost-phone / deleted-authenticator-app recovery: the
+//          secret and recovery codes are wiped for good, and the
+//          account enrols fresh at its next sign-in WHILE its own
+//          twoFactorRequired flag is on (mandatory enrolment happens
+//          in the login flow itself, so a delete can never leave an
+//          account without 2FA for longer than until its next
+//          login). An account whose own requirement is OFF simply
+//          signs in with its password until a Super Admin turns its
+//          requirement back on. Deleting your OWN setup is allowed
+//          through this same gated flow (owner's order, 2026-12-08):
+//          the Super Admin is the only person who can recover a lost
+//          authenticator, including his own — the panel adds an
+//          extra explicit warning confirm for the self case, and
+//          the recovery-code sign-in remains the other route back.
 const resetUserTwoFactor = async (req, res) => {
     try {
         const target = await User.findOne({ _id: req.params.id, ...NOT_DELETED }).select('+twoFactorSecret');
@@ -518,35 +526,27 @@ const resetUserTwoFactor = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
         // Customer accounts never sign in to the panel and hold no
-        // panel 2FA — there is nothing to reset on them.
+        // panel 2FA — there is nothing to delete on them.
         if (target.role === 'Customer') {
             return res.status(400).json({
                 message: 'Customer accounts do not use two-factor authentication.'
             });
         }
-        // No self-reset from inside a session: your own 2FA is managed
-        // by signing in (a reset here would let a hijacked session
-        // strip its own second factor with no code at all).
-        if (String(req.user?._id) === String(target._id)) {
-            return res.status(400).json({
-                message: "You can't reset your own two-factor authentication."
-            });
-        }
 
         target.twoFactorEnabled = false;
         target.twoFactorSecret = null;
-        // Recovery codes die with the reset (GAP B) — they belong to
-        // the old enrolment; the member gets a fresh set when they
-        // enrol again at their next sign-in.
+        // Recovery codes die with the delete (GAP B) — they belong
+        // to the old enrolment; the member gets a fresh set when
+        // they enrol again at their next sign-in.
         target.twoFactorRecoveryCodes = [];
         await target.save();
 
-        // A 2FA reset is a security-relevant staff administration —
+        // A 2FA delete is a security-relevant staff administration —
         // it is written to the ActivityLog like the per-user
         // requirement changes below (owner's order, 2026-12-08).
         await logActivity(
             'STATUS_CHANGE',
-            `${req.user.email} turned off two-factor authentication for ${target.email} (authenticator and recovery codes cleared)`,
+            `${req.user.email} deleted the two-factor setup for ${target.email} (authenticator and recovery codes cleared)`,
             { customerId: target._id },
             actorExtra(req, 'Users', 'user', target._id),
         );
@@ -571,10 +571,8 @@ const resetUserTwoFactor = async (req, res) => {
 //          password (enrolled or not, no forced enrolment); ON: the
 //          code step / forced enrolment returns for this account at
 //          its next sign-in. The account's enrolment itself is never
-//          touched here — clearing it is the reset's job. A Super
-//          Admin may set their OWN flag through this same gated flow
-//          (unlike the reset, which refuses self-service from inside
-//          a session).
+//          touched here — deleting it is the reset's job. A Super
+//          Admin may set their OWN flag through this same gated flow.
 const setUserTwoFactorRequired = async (req, res) => {
     try {
         const { required } = req.body || {};

@@ -131,7 +131,6 @@ export function SettingsPanel({
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
-  onSetUserTwoFactorRequired,
   onIntegrationsSync,
 }: {
   activeMenu: string;
@@ -145,7 +144,6 @@ export function SettingsPanel({
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
-  onSetUserTwoFactorRequired: (id: string, required: boolean) => void;
 }) {
   const { user } = useAdminAuth();
   const { t } = useLanguage();
@@ -243,7 +241,6 @@ export function SettingsPanel({
           onUpdateUser={onUpdateUser}
           onCreateUser={onCreateUser}
           onResetUserTwoFactor={onResetUserTwoFactor}
-          onSetUserTwoFactorRequired={onSetUserTwoFactorRequired}
         />
       );
     case "Deleted Items":
@@ -684,7 +681,6 @@ function UsersPanel({
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
-  onSetUserTwoFactorRequired,
 }: {
   users: SettingsUser[];
   onDeleteUser: (id: string) => void;
@@ -692,7 +688,6 @@ function UsersPanel({
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
-  onSetUserTwoFactorRequired: (id: string, required: boolean) => void;
 }) {
   const { t } = useLanguage();
   const { user: sessionUser, hasPermission } = useAdminAuth();
@@ -888,10 +883,10 @@ function UsersPanel({
   });
   // This account's own 2FA requirement (owner's order, 2026-12-08):
   // the toggle lives with the account's data in this form — there is
-  // no store-wide switch. It does NOT ride the profile save (the API
+  // no store-wide switch. It does NOT ride the profile PUT (the API
   // strips it there); when it changed, the page handler applies it
-  // through the dedicated endpoint behind its own confirm + Settings
-  // Lock password check, like the 2FA reset.
+  // through the dedicated endpoint inside the SAME save, with the
+  // same Settings Lock password that save already verified.
   const [editTwoFactorRequired, setEditTwoFactorRequired] = useState(true);
   const [editError, setEditError] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
@@ -962,6 +957,15 @@ function UsersPanel({
     setSavingEdit(true);
     setEditError("");
     try {
+      // A flipped 2FA requirement rides THIS save (owner's fix,
+      // 2026-12-08): the page handler applies it through the
+      // dedicated endpoint with the same per-save password it
+      // verifies for the profile — one Save, one password check,
+      // no second dialog sequence afterwards. If that application
+      // fails, the handler throws and the error shows HERE, in the
+      // still-open form, instead of the change vanishing silently.
+      const requirementChanged =
+        editTwoFactorRequired !== (editingUser.twoFactorRequired !== false);
       await onUpdateUser(editingUser._id, {
         firstName: editForm.firstName.trim(),
         lastName: editForm.lastName.trim(),
@@ -971,17 +975,9 @@ function UsersPanel({
         ...(wantsPasswordChange
           ? { password: newPassword, currentPassword, confirmPassword }
           : {}),
+        ...(requirementChanged ? { twoFactorRequired: editTwoFactorRequired } : {}),
       });
-      const savedUser = editingUser;
-      const requirementChanged =
-        editTwoFactorRequired !== (savedUser.twoFactorRequired !== false);
       setEditingUser(null);
-      // The 2FA requirement changed with this save: apply it through
-      // its own gated flow (the page handler runs the confirm + the
-      // Settings Lock password check, then the dedicated endpoint).
-      if (requirementChanged) {
-        onSetUserTwoFactorRequired(savedUser._id, editTwoFactorRequired);
-      }
     } catch (updateError) {
       // A cancelled security check leaves the form open and unsaved,
       // with no error shown.
@@ -1074,10 +1070,6 @@ function UsersPanel({
   const editingLiveUser = editingUser
     ? users.find((user) => user._id === editingUser._id) || editingUser
     : null;
-  const editingIsSelf = editingUser
-    ? Boolean(sessionUserId) &&
-      String(sessionUserId) === String(editingUser._id)
-    : false;
 
   return (
     <>
@@ -1224,7 +1216,13 @@ function UsersPanel({
                 <SettingsInput
                   label="Current Password"
                   type="password"
-                  autoComplete="current-password"
+                  // NOT "current-password": this field must hold the
+                  // EDITED account's password, and a browser that
+                  // helpfully fills the signed-in admin's own saved
+                  // password here silently engages the password trio
+                  // and refuses the whole save (the 2FA switch
+                  // included) — autofill stays off across Settings.
+                  autoComplete="off"
                   placeholder="Enter the current password"
                   value={editPasswords.currentPassword}
                   onChange={(event) => setEditPasswords({ ...editPasswords, currentPassword: event.target.value })}
@@ -1274,21 +1272,22 @@ function UsersPanel({
               />
             </div>
 
-            {/* This account's own 2FA requirement (owner's order,
+            {/* This account's own 2FA controls (owner's order,
                 2026-12-08): every staff account carries its own
                 switch, set here with the account's data — there is
                 no store-wide switch. Super Admin only (the API
                 enforces the same); other roles see it disabled.
-                Changing it applies through the dedicated endpoint
-                behind its own security check after this form saves.
-                The enrolment removal lives in this block too (it
-                used to sit in the User Details popup, which is
-                display-only now): the page handler runs the same
-                confirm + Settings Lock password check as the row
-                action, then the reset endpoint. Shown only where
-                there is an enrolment to clear, and never for your
-                own account — a self-reset from inside a session is
-                refused by the API too. */}
+                The switch is the TEMPORARY off: flipping it applies
+                inside this form's own save, through the dedicated
+                endpoint with the same Settings Lock password.
+                The DELETE lives in this block too (it used to sit
+                in the User Details popup, which is display-only
+                now): the page handler runs the confirm + Settings
+                Lock password check, then the reset endpoint. Shown
+                only where there is an enrolment to delete —
+                including your own account: a Super Admin deleting
+                his own setup gets one extra warning confirm there,
+                because his is the lost-authenticator recovery too. */}
             <div className="mt-4 rounded-lg border border-[var(--border)] p-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
@@ -1297,8 +1296,8 @@ function UsersPanel({
                   </h4>
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
                     {editTwoFactorRequired
-                      ? t("This user must enter an authenticator code when signing in.")
-                      : t("This user signs in with their password alone.")}
+                      ? t("Required: this user must enter an authenticator code when signing in.")
+                      : t("Temporarily off: this user signs in with their password alone. Their authenticator setup is kept — switching this back on restores the code step at once, with no new setup.")}
                     {!isSuperAdmin && <> {t("Only a Super Admin can change this.")}</>}
                   </p>
                 </div>
@@ -1310,16 +1309,20 @@ function UsersPanel({
                   />
                 </span>
               </div>
-              {editingLiveUser?.twoFactorEnabled && !editingIsSelf && (
+              {editingLiveUser?.twoFactorEnabled && (
                 <div className="mt-3.5 border-t border-[var(--border)] pt-3.5">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {t("Lost phone or deleted authenticator app? Delete the setup for good instead: the authenticator and recovery codes are wiped, and if 2FA is required above, this user sets it up fresh at their next sign-in. A temporary off (the switch above) is the reversible choice.")}
+                  </p>
                   <Button
+                    className="mt-2.5"
                     variant="secondary"
                     size="sm"
                     icon={ShieldOff}
                     disabled={!isSuperAdmin || savingEdit}
                     onClick={() => onResetUserTwoFactor(editingLiveUser._id)}
                   >
-                    {t("Turn off 2FA for this user")}
+                    {t("Delete 2FA setup for this user")}
                   </Button>
                 </div>
               )}
@@ -1484,21 +1487,23 @@ function UsersPanel({
                   >
                     <Pencil size={16} />
                   </button>
-                  {/* Reset 2FA (Super Admin only): rendered only
-                      where there is something to reset — a staff
+                  {/* Delete 2FA setup (Super Admin only): rendered
+                      only where there is a setup to delete — a staff
                       account whose 2FA is on. Customers never hold
                       panel 2FA, and an account without it enrols at
-                      sign-in anyway. Disabled on your own row: a
-                      self-reset from inside a session is not offered
-                      (the API refuses it too). The page handler runs
-                      the confirm dialog + the Settings Lock per-save
-                      password check, like every Users & Roles write. */}
+                      sign-in anyway. Offered on your own row too:
+                      the Super Admin is the only recovery for a lost
+                      authenticator, his own included — the page
+                      handler adds an extra warning confirm for the
+                      self case. The handler runs the confirm dialog
+                      + the Settings Lock per-save password check,
+                      like every Users & Roles write. */}
                   {user.role !== "Customer" && user.twoFactorEnabled && (
                     <button
                       type="button"
-                      aria-label={t("Reset two-factor authentication for {email}").replace("{email}", user.email)}
-                      title={t("Reset 2FA")}
-                      disabled={!isSuperAdmin || isOwnRow}
+                      aria-label={t("Delete the two-factor setup for {email}").replace("{email}", user.email)}
+                      title={t("Delete 2FA setup")}
+                      disabled={!isSuperAdmin}
                       onClick={() => onResetUserTwoFactor(user._id)}
                       className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors duration-200 hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] group-hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
                     >

@@ -298,21 +298,42 @@ export default function SettingsPage() {
 
   const resetUserTwoFactor = async (id: string) => {
     const target = users.find((user) => user._id === id);
+    const targetEmail = target?.email || "this user";
+    const sessionId = (user as { id?: string } | null)?.id;
+    const isSelf =
+      Boolean(target) &&
+      ((sessionId && String(target?._id) === String(sessionId)) ||
+        (user?.email && target?.email === user.email));
+    // Deleting your OWN setup gets one extra, explicit warning first
+    // (owner's order, 2026-12-08): the Super Admin is the only person
+    // who can recover a lost authenticator — including his own — and
+    // he walks in knowing a fresh setup waits at his next sign-in
+    // while his requirement is on.
+    if (isSelf) {
+      const warned = await confirmDialog({
+        title: t("Delete your OWN two-factor setup?"),
+        message: t(
+          "This is your own account. Deleting the setup wipes your authenticator and recovery codes for good. While two-factor authentication is required for your account, you must set it up again at your next sign-in — have an authenticator app ready when you do.",
+        ),
+        confirmLabel: t("Continue"),
+        variant: "danger",
+      });
+      if (!warned) return;
+    }
     const confirmed = await confirmDialog({
-      title: t("Reset two-factor authentication?"),
+      title: t("Delete this user's two-factor setup?"),
       message: t(
-        "This clears the authenticator setup for {email}. While two-factor authentication is required, they will set it up again at their next sign-in.",
-      ).replace("{email}", target?.email || "this user"),
-      confirmLabel: t("Reset 2FA"),
+        "This permanently deletes the authenticator setup and recovery codes for {email} — the fix for a lost phone or a deleted authenticator app. The saved setup cannot be brought back. If two-factor authentication is required for them, they will set it up fresh at their next sign-in.",
+      ).replace("{email}", targetEmail),
+      confirmLabel: t("Delete 2FA setup"),
       variant: "danger",
     });
     if (!confirmed) return;
-    // Settings Lock: the reset is a Settings save — it verifies the
-    // admin's own password after the confirmation, like every other
-    // Users & Roles write.
+    // Settings Lock: the delete is a Settings save — it verifies the
+    // admin's own password after the danger confirmation.
     const securityPassword = await securityCheckDialog({
-      message: t("Enter your own account password to reset two-factor authentication for this user."),
-      confirmLabel: t("Verify & Reset"),
+      message: t("Enter your own account password to delete two-factor authentication for this user."),
+      confirmLabel: t("Verify & Delete"),
     });
     if (!securityPassword) return;
     try {
@@ -320,51 +341,9 @@ export default function SettingsPage() {
       setUsers((currentUsers) =>
         currentUsers.map((user) => (user._id === id ? { ...user, ...updated } : user)),
       );
-      toast.success(t("Two-factor authentication has been reset for this user."));
+      toast.success(t("Two-factor setup deleted for this user."));
     } catch (resetError) {
       toast.error(extractApiError(resetError));
-    }
-  };
-
-  // Per-user 2FA requirement (owner's order, 2026-12-08): every
-  // staff account carries its own on/off, set with the account's
-  // data — there is no store-wide switch. Same shape as the reset:
-  // confirm, then the Settings Lock per-save password check, then
-  // the dedicated endpoint. Applies at the account's next sign-in.
-  const setUserTwoFactorRequired = async (id: string, required: boolean) => {
-    const target = users.find((user) => user._id === id);
-    const confirmed = await confirmDialog({
-      title: required
-        ? t("Require two-factor authentication?")
-        : t("Stop requiring two-factor authentication?"),
-      message: required
-        ? t(
-            "{email} will have to enter an authenticator code when signing in — and set one up first if they have not yet.",
-          ).replace("{email}", target?.email || "this user")
-        : t(
-            "{email} will sign in with their password alone. Their authenticator setup is kept, so requiring it again restores the code step at once.",
-          ).replace("{email}", target?.email || "this user"),
-      confirmLabel: required ? t("Require 2FA") : t("Don't require 2FA"),
-      variant: required ? "primary" : "danger",
-    });
-    if (!confirmed) return;
-    const securityPassword = await securityCheckDialog({
-      message: t("Enter your own account password to change two-factor authentication for this user."),
-      confirmLabel: t("Verify & Save"),
-    });
-    if (!securityPassword) return;
-    try {
-      const updated = await settingsService.setUserTwoFactorRequired(id, required, securityPassword);
-      setUsers((currentUsers) =>
-        currentUsers.map((user) => (user._id === id ? { ...user, ...updated } : user)),
-      );
-      toast.success(
-        required
-          ? t("Two-factor authentication is now required for this user.")
-          : t("Two-factor authentication is no longer required for this user."),
-      );
-    } catch (setError) {
-      toast.error(extractApiError(setError));
     }
   };
 
@@ -411,11 +390,51 @@ export default function SettingsPage() {
       message: t("Enter your own account password to save this user."),
     });
     if (!securityPassword) throw new SecurityCheckCancelledError();
+    // The Edit User form's 2FA requirement toggle rides THIS save
+    // (owner's fix, 2026-12-08): it used to be applied by a second,
+    // separate confirm + password sequence that only started after
+    // this save had already closed the form with a success toast —
+    // cancelling or missing either extra dialog silently dropped
+    // the change, so the switch looked saved but never applied. Now
+    // the one password already verified for this save also covers
+    // the requirement change, applied through its dedicated endpoint
+    // immediately after the profile save. The flag itself never
+    // rides the profile PUT (the API strips it there).
+    const { twoFactorRequired, ...profileValues } = values;
     try {
-      const updated = await settingsService.updateUser(id, values, securityPassword);
+      const updated = await settingsService.updateUser(id, profileValues, securityPassword);
       setUsers((currentUsers) =>
         currentUsers.map((user) => (user._id === id ? { ...user, ...updated } : user)),
       );
+      if (
+        twoFactorRequired !== undefined &&
+        twoFactorRequired !== (updated.twoFactorRequired !== false)
+      ) {
+        try {
+          const flagged = await settingsService.setUserTwoFactorRequired(
+            id,
+            twoFactorRequired,
+            securityPassword,
+          );
+          setUsers((currentUsers) =>
+            currentUsers.map((user) => (user._id === id ? { ...user, ...flagged } : user)),
+          );
+        } catch (flagError) {
+          // The profile part IS saved — say exactly what failed so
+          // the form can show it and the admin can simply save
+          // again, instead of the change vanishing silently.
+          const flagMessage = (flagError as { response?: { data?: { message?: string } } })
+            ?.response?.data?.message;
+          throw new Error(
+            t(
+              "The user was saved, but the two-factor change could not be applied{detail}. Check the Two-Factor Authentication switch and save again.",
+            ).replace(
+              "{detail}",
+              flagMessage ? `: ${sanitizeApiMessage(flagMessage)}` : "",
+            ),
+          );
+        }
+      }
       toast.success(t("User updated."));
     } catch (updateError) {
       // Rethrow with the API's message — the panel shows it in place
@@ -597,9 +616,6 @@ export default function SettingsPage() {
             onUpdateUser={updateUser}
             onCreateUser={createUser}
             onResetUserTwoFactor={(id) => void resetUserTwoFactor(id)}
-            onSetUserTwoFactorRequired={(id, required) =>
-              void setUserTwoFactorRequired(id, required)
-            }
             onIntegrationsSync={(integrations) =>
               setSettings((current) => ({ ...current, integrations }))
             }

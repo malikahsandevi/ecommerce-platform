@@ -110,7 +110,7 @@ export interface SettingsUser {
   role?: string;
   isActive?: boolean;
   createdAt?: string;
-  /** Panel 2FA state (staff accounts) — drives the Reset 2FA row action. */
+  /** Panel 2FA state (staff accounts) — drives the Delete 2FA setup actions. */
   twoFactorEnabled?: boolean;
   /** This account's own 2FA requirement (staff accounts) — when false,
    *  this account alone signs in with its password. Absent = required
@@ -192,6 +192,12 @@ export interface UpdateUserValues {
   confirmPassword?: string;
   role?: string;
   isActive?: boolean;
+  /** The Edit User form's per-account 2FA requirement toggle. It
+   *  does NOT ride the profile PUT (the API strips it there by
+   *  design): the page applies it through the dedicated endpoint
+   *  with the SAME per-save security password, inside the same save,
+   *  so one Save Changes + one password check covers both. */
+  twoFactorRequired?: boolean;
 }
 
 export const settingsService = {
@@ -298,11 +304,12 @@ export const settingsService = {
     });
   },
 
-  /** Resets a staff account's two-factor authentication (Super Admin
-   *  only — the API answers 403 otherwise). A Settings save, so the
-   *  per-save security password rides in the body like the other user
-   *  writes; the API verifies and strips it before anything changes.
-   *  The account enrols again at its next sign-in. */
+  /** Deletes a staff account's two-factor setup (Super Admin only —
+   *  the API answers 403 otherwise). A Settings save, so the per-save
+   *  security password rides in the body like the other user writes;
+   *  the API verifies and strips it before anything changes. The
+   *  wipe is permanent: if 2FA is required for the account, it sets
+   *  up fresh at its next sign-in. */
   async resetUserTwoFactor(id: string, securityPassword?: string): Promise<SettingsUser> {
     const { data } = await apiClient.post<SettingsUser>(`/users/${id}/reset-2fa`, {
       ...(securityPassword ? { securityPassword } : {}),
