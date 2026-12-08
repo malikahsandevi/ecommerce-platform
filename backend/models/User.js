@@ -93,6 +93,15 @@ const userSchema = new mongoose.Schema(
 
     // Security Settings (Two-Factor Auth)
     twoFactorEnabled: { type: Boolean, default: false },
+    // Per-user 2FA REQUIREMENT (owner's order, 2026-12-08): every
+    // staff account carries its own switch — when true (the default,
+    // so existing accounts keep today's behaviour) the login flow
+    // demands the TOTP step / forced enrolment for THIS account;
+    // when false, THIS account alone signs in with its password.
+    // Changed only through POST /api/users/:id/two-factor-required
+    // (Super Admin + per-save password check); the generic profile
+    // update strips it.
+    twoFactorRequired: { type: Boolean, default: true },
     // TOTP secret (base32). select:false — it must never ride along in a
     // normal query/response; auth flows opt in with .select('+twoFactorSecret').
     // A secret can exist while enabled is still false (enrolment started,

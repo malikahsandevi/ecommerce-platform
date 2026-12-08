@@ -9,6 +9,7 @@ const {
     updateUser,
     deleteUser,
     resetUserTwoFactor,
+    setUserTwoFactorRequired,
     getUserProfile
 } = require('../controllers/userController');
 const { makeDeleteImpactHandler, makeCascadeDeleteHandler } = require('../controllers/deleteImpactController');
@@ -134,6 +135,26 @@ router.post(
     guardResetTwoFactor,
     requireSettingsSavePassword,
     resetUserTwoFactor
+);
+
+// Set a staff account's own two-factor REQUIREMENT on/off (Settings →
+// Users & Roles — the flag lives with the account's data; there is no
+// store-wide switch). Same gates as the reset above: Super Admin role
+// + the Settings Lock per-save password verification.
+const guardTwoFactorRequired = (req, res, next) => {
+    if (req.user.role !== 'Super Admin') {
+        return res.status(403).json({
+            message: 'Only a Super Admin can change two-factor authentication requirements.',
+        });
+    }
+    return next();
+};
+
+router.post(
+    '/:id/two-factor-required',
+    guardTwoFactorRequired,
+    requireSettingsSavePassword,
+    setUserTwoFactorRequired
 );
 
 // Customer anonymisation (Phase 14): erasure of a customer's personal

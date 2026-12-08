@@ -392,20 +392,15 @@ const settingSchema = new mongoose.Schema(
         skipped: { type: Number, default: 0 },
       },
     },
-    // 10. Security — staff two-factor enforcement (owner's order,
-    // 2026-12-08). 2FA used to be mandatory for every staff account
-    // with NO off switch: enrolment was forced at login and an
-    // enrolled account always owed a TOTP code. This flag is the
-    // control the owner asked for, managed from Settings → Users &
-    // Roles (NOT the Security tab) by a Super Admin only, through
-    // the dedicated /settings/two-factor endpoints. DEFAULT TRUE =
-    // the behaviour the store has always run: enforcement on. False
-    // = staff sign in with their password alone (no TOTP step, no
-    // forced enrolment); enrolments are NOT deleted — turning it
-    // back on restores the full flow for everyone exactly as before.
-    // Read fresh from this document on every staff login (no cache),
-    // so a change takes effect at the very next sign-in. Storefront
-    // customer auth never reads this flag.
+    // 10. Security — RETIRED store-wide two-factor flag (owner's
+    // order, 2026-12-08). This document briefly carried a global
+    // twoFactorRequired switch; the owner replaced it the same day
+    // with a PER-USER requirement on each staff account
+    // (User.twoFactorRequired, managed with the account's data in
+    // Settings → Users & Roles). The field below is kept in the
+    // schema so existing documents stay valid, but NOTHING reads it
+    // any more — the login flow consults only the signing-in
+    // account's own flag.
     security: {
       twoFactorRequired: { type: Boolean, default: true },
     },

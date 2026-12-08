@@ -285,6 +285,7 @@ const updateUser = async (req, res) => {
         delete updateData.deletedLinks;
         delete updateData.twoFactorSecret;
         delete updateData.twoFactorEnabled;
+        delete updateData.twoFactorRequired;
         delete updateData.passwordResetTokenHash;
         delete updateData.passwordResetExpires;
         delete updateData.twoFactorRecoveryCodes;
@@ -504,12 +505,12 @@ const deleteUser = async (req, res) => {
 //          for this save — a 2FA reset is a Settings → Users & Roles
 //          write like any other staff administration). Clearing the
 //          secret + flag means the account enrols again at its next
-//          sign-in WHILE enforcement is on: mandatory enrolment
-//          happens in the login flow itself, so a reset can never
-//          leave an account without 2FA for longer than until its
-//          next login. While the store-wide switch (Settings →
-//          Users & Roles) is OFF, the account simply signs in with
-//          its password until enforcement returns.
+//          sign-in WHILE its own twoFactorRequired flag is on:
+//          mandatory enrolment happens in the login flow itself, so
+//          a reset can never leave an account without 2FA for longer
+//          than until its next login. An account whose own
+//          requirement is OFF simply signs in with its password
+//          until a Super Admin turns its requirement back on.
 const resetUserTwoFactor = async (req, res) => {
     try {
         const target = await User.findOne({ _id: req.params.id, ...NOT_DELETED }).select('+twoFactorSecret');
@@ -541,11 +542,65 @@ const resetUserTwoFactor = async (req, res) => {
         await target.save();
 
         // A 2FA reset is a security-relevant staff administration —
-        // it is written to the ActivityLog like the enforcement
-        // switch's changes (owner's order, 2026-12-08).
+        // it is written to the ActivityLog like the per-user
+        // requirement changes below (owner's order, 2026-12-08).
         await logActivity(
             'STATUS_CHANGE',
             `${req.user.email} turned off two-factor authentication for ${target.email} (authenticator and recovery codes cleared)`,
+            { customerId: target._id },
+            actorExtra(req, 'Users', 'user', target._id),
+        );
+
+        const user = await User.findById(target._id).select('-password');
+        await User.withCodes(user);
+        res.json(user);
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
+// @desc    Set a staff account's own two-factor REQUIREMENT on/off
+// @route   POST /api/users/:id/two-factor-required
+// @access  Super Admin only (the route enforces the role, and the
+//          Settings Lock save gate verifies the caller's own password
+//          for this save — the flag lives with the account's data in
+//          Settings → Users & Roles, so changing it is a staff
+//          administration write like the reset above). This is the
+//          ONLY way the flag changes: the generic profile update
+//          strips it. OFF: this account alone signs in with its
+//          password (enrolled or not, no forced enrolment); ON: the
+//          code step / forced enrolment returns for this account at
+//          its next sign-in. The account's enrolment itself is never
+//          touched here — clearing it is the reset's job. A Super
+//          Admin may set their OWN flag through this same gated flow
+//          (unlike the reset, which refuses self-service from inside
+//          a session).
+const setUserTwoFactorRequired = async (req, res) => {
+    try {
+        const { required } = req.body || {};
+        if (typeof required !== 'boolean') {
+            return res.status(400).json({
+                message: 'Say whether two-factor authentication is required for this user (true or false).'
+            });
+        }
+        const target = await User.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!target) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        // Customer accounts never sign in to the panel and hold no
+        // panel 2FA — there is no requirement to set on them.
+        if (target.role === 'Customer') {
+            return res.status(400).json({
+                message: 'Customer accounts do not use two-factor authentication.'
+            });
+        }
+
+        target.twoFactorRequired = required;
+        await target.save();
+
+        await logActivity(
+            'STATUS_CHANGE',
+            `${req.user.email} turned the two-factor requirement ${required ? 'ON' : 'OFF'} for ${target.email}`,
             { customerId: target._id },
             actorExtra(req, 'Users', 'user', target._id),
         );
@@ -718,6 +773,7 @@ module.exports = {
     updateUser,
     deleteUser,
     resetUserTwoFactor,
+    setUserTwoFactorRequired,
     getUserProfile
 };
 

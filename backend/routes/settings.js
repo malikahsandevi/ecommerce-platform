@@ -6,7 +6,6 @@ const { getSettings, getShellBootstrap, updateSettings, verifySettingsPassword, 
 const { createBackup, restoreBackup, downloadSafetyBackup } = require('../controllers/backupController');
 const { getBackupSchedule, updateBackupSchedule, generateCronSecret, downloadAutoBackup } = require('../controllers/autoBackupController');
 const { getOrderExpiry, updateOrderExpiry } = require('../controllers/orderExpiryController');
-const { getTwoFactorSettings, updateTwoFactorSettings } = require('../controllers/twoFactorSettingsController');
 const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
 const { requirePermission } = require('../middleware/permissions');
@@ -71,15 +70,6 @@ router.get('/backup/auto/:id', requirePermission('Settings', 'edit'), requireSup
 // Methods tab and it arms an unattended canceller).
 router.get('/order-expiry', requirePermission('Settings', 'view'), requireSuperAdmin, requireSettingsUnlock, getOrderExpiry);
 router.put('/order-expiry', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateOrderExpiry);
-
-// Staff two-factor enforcement (owner's order, 2026-12-08): the
-// on/off switch for mandatory staff 2FA, managed from
-// Settings → Users & Roles. Same gates as the order-expiry control —
-// the read sits behind the entry lock, the write is a per-save-
-// password Settings save, Super Admin only. Declared before '/:id'
-// so "two-factor" is not read as a settings id.
-router.get('/two-factor', requirePermission('Settings', 'view'), requireSuperAdmin, requireSettingsUnlock, getTwoFactorSettings);
-router.put('/two-factor', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateTwoFactorSettings);
 
 // Universal Driver execution route (to trigger dynamic integrations).
 // NOT a save and NOT password-gated: it executes the saved entry — or

@@ -326,6 +326,48 @@ export default function SettingsPage() {
     }
   };
 
+  // Per-user 2FA requirement (owner's order, 2026-12-08): every
+  // staff account carries its own on/off, set with the account's
+  // data — there is no store-wide switch. Same shape as the reset:
+  // confirm, then the Settings Lock per-save password check, then
+  // the dedicated endpoint. Applies at the account's next sign-in.
+  const setUserTwoFactorRequired = async (id: string, required: boolean) => {
+    const target = users.find((user) => user._id === id);
+    const confirmed = await confirmDialog({
+      title: required
+        ? t("Require two-factor authentication?")
+        : t("Stop requiring two-factor authentication?"),
+      message: required
+        ? t(
+            "{email} will have to enter an authenticator code when signing in — and set one up first if they have not yet.",
+          ).replace("{email}", target?.email || "this user")
+        : t(
+            "{email} will sign in with their password alone. Their authenticator setup is kept, so requiring it again restores the code step at once.",
+          ).replace("{email}", target?.email || "this user"),
+      confirmLabel: required ? t("Require 2FA") : t("Don't require 2FA"),
+      variant: required ? "primary" : "danger",
+    });
+    if (!confirmed) return;
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to change two-factor authentication for this user."),
+      confirmLabel: t("Verify & Save"),
+    });
+    if (!securityPassword) return;
+    try {
+      const updated = await settingsService.setUserTwoFactorRequired(id, required, securityPassword);
+      setUsers((currentUsers) =>
+        currentUsers.map((user) => (user._id === id ? { ...user, ...updated } : user)),
+      );
+      toast.success(
+        required
+          ? t("Two-factor authentication is now required for this user.")
+          : t("Two-factor authentication is no longer required for this user."),
+      );
+    } catch (setError) {
+      toast.error(extractApiError(setError));
+    }
+  };
+
   const createUser = async (values: {
     firstName: string;
     lastName: string;
@@ -555,6 +597,9 @@ export default function SettingsPage() {
             onUpdateUser={updateUser}
             onCreateUser={createUser}
             onResetUserTwoFactor={(id) => void resetUserTwoFactor(id)}
+            onSetUserTwoFactorRequired={(id, required) =>
+              void setUserTwoFactorRequired(id, required)
+            }
             onIntegrationsSync={(integrations) =>
               setSettings((current) => ({ ...current, integrations }))
             }

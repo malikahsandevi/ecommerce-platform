@@ -112,6 +112,10 @@ export interface SettingsUser {
   createdAt?: string;
   /** Panel 2FA state (staff accounts) — drives the Reset 2FA row action. */
   twoFactorEnabled?: boolean;
+  /** This account's own 2FA requirement (staff accounts) — when false,
+   *  this account alone signs in with its password. Absent = required
+   *  (the API default). Drives the Edit User toggle + detail panel. */
+  twoFactorRequired?: boolean;
 }
 
 /** One entry of a user's recorded activity (GET /users/:id/activity). */
@@ -301,6 +305,24 @@ export const settingsService = {
    *  The account enrols again at its next sign-in. */
   async resetUserTwoFactor(id: string, securityPassword?: string): Promise<SettingsUser> {
     const { data } = await apiClient.post<SettingsUser>(`/users/${id}/reset-2fa`, {
+      ...(securityPassword ? { securityPassword } : {}),
+    });
+    return data;
+  },
+
+  /** Sets a staff account's own two-factor REQUIREMENT on/off (Super
+   *  Admin only — the API answers 403 otherwise). The flag lives with
+   *  the account's data; there is no store-wide switch. A Settings
+   *  save, so the per-save security password rides in the body like
+   *  the other user writes. Applies at the account's next sign-in;
+   *  the enrolment itself is untouched (clearing it is the reset). */
+  async setUserTwoFactorRequired(
+    id: string,
+    required: boolean,
+    securityPassword?: string,
+  ): Promise<SettingsUser> {
+    const { data } = await apiClient.post<SettingsUser>(`/users/${id}/two-factor-required`, {
+      required,
       ...(securityPassword ? { securityPassword } : {}),
     });
     return data;
@@ -567,28 +589,6 @@ export const settingsService = {
     return data;
   },
 
-  /** Staff two-factor enforcement (owner's order, 2026-12-08) — the
-   *  on/off switch rendered in Settings → Users & Roles: whether
-   *  staff logins must pass the second factor. Behind the Settings
-   *  entry lock like every full Settings read, Super Admin only. */
-  async getTwoFactorSettings(): Promise<TwoFactorSettingsState> {
-    const { data } = await apiClient.get<TwoFactorSettingsState>("/settings/two-factor");
-    return data;
-  },
-
-  /** Two-factor enforcement — save the switch (Settings save:
-   *  per-save password check, Super Admin only). Returns the fresh
-   *  state; the change applies at the very next staff sign-in. */
-  async updateTwoFactorSettings(
-    required: boolean,
-    securityPassword: string,
-  ): Promise<TwoFactorSettingsState> {
-    const { data } = await apiClient.put<TwoFactorSettingsState>("/settings/two-factor", {
-      required,
-      securityPassword,
-    });
-    return data;
-  },
 };
 
 /** Unpaid-order expiry state served by GET /settings/order-expiry. */
@@ -602,11 +602,6 @@ export interface OrderExpiryState {
     cancelled: number;
     skipped: number;
   } | null;
-}
-
-/** Staff two-factor enforcement state served by GET /settings/two-factor. */
-export interface TwoFactorSettingsState {
-  required: boolean;
 }
 
 /** Automatic-backup schedule state served by GET /settings/backup/schedule. */

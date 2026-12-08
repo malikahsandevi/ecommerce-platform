@@ -69,7 +69,6 @@ import { LANGUAGE_OPTIONS, applyLanguage, useLanguage } from "@/services/i18n";
 import ThemePalettePicker from "./ThemePalettePicker";
 import BackupPanel from "./BackupPanel";
 import OrderExpiryPanel from "./OrderExpiryPanel";
-import TwoFactorPanel from "./TwoFactorPanel";
 import ShippingCentrePanel from "./ShippingCentrePanel";
 
 type ObjectData = Record<string, unknown>;
@@ -132,6 +131,7 @@ export function SettingsPanel({
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
+  onSetUserTwoFactorRequired,
   onIntegrationsSync,
 }: {
   activeMenu: string;
@@ -145,6 +145,7 @@ export function SettingsPanel({
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
+  onSetUserTwoFactorRequired: (id: string, required: boolean) => void;
 }) {
   const { user } = useAdminAuth();
   const { t } = useLanguage();
@@ -242,6 +243,7 @@ export function SettingsPanel({
           onUpdateUser={onUpdateUser}
           onCreateUser={onCreateUser}
           onResetUserTwoFactor={onResetUserTwoFactor}
+          onSetUserTwoFactorRequired={onSetUserTwoFactorRequired}
         />
       );
     case "Deleted Items":
@@ -682,6 +684,7 @@ function UsersPanel({
   onUpdateUser,
   onCreateUser,
   onResetUserTwoFactor,
+  onSetUserTwoFactorRequired,
 }: {
   users: SettingsUser[];
   onDeleteUser: (id: string) => void;
@@ -689,6 +692,7 @@ function UsersPanel({
   onUpdateUser: (id: string, values: UpdateUserValues) => Promise<void>;
   onCreateUser: (values: NewUserValues) => Promise<void>;
   onResetUserTwoFactor: (id: string) => void;
+  onSetUserTwoFactorRequired: (id: string, required: boolean) => void;
 }) {
   const { t } = useLanguage();
   const { user: sessionUser, hasPermission } = useAdminAuth();
@@ -887,6 +891,13 @@ function UsersPanel({
     newPassword: "",
     confirmPassword: "",
   });
+  // This account's own 2FA requirement (owner's order, 2026-12-08):
+  // the toggle lives with the account's data in this form — there is
+  // no store-wide switch. It does NOT ride the profile save (the API
+  // strips it there); when it changed, the page handler applies it
+  // through the dedicated endpoint behind its own confirm + Settings
+  // Lock password check, like the 2FA reset.
+  const [editTwoFactorRequired, setEditTwoFactorRequired] = useState(true);
   const [editError, setEditError] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -909,6 +920,8 @@ function UsersPanel({
       isActive: user.isActive !== false,
     });
     setEditPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
+    // Absent flag = required (the API default for every account).
+    setEditTwoFactorRequired(user.twoFactorRequired !== false);
     setEditError("");
     setEditingUser(user);
   };
@@ -964,7 +977,16 @@ function UsersPanel({
           ? { password: newPassword, currentPassword, confirmPassword }
           : {}),
       });
+      const savedUser = editingUser;
+      const requirementChanged =
+        editTwoFactorRequired !== (savedUser.twoFactorRequired !== false);
       setEditingUser(null);
+      // The 2FA requirement changed with this save: apply it through
+      // its own gated flow (the page handler runs the confirm + the
+      // Settings Lock password check, then the dedicated endpoint).
+      if (requirementChanged) {
+        onSetUserTwoFactorRequired(savedUser._id, editTwoFactorRequired);
+      }
     } catch (updateError) {
       // A cancelled security check leaves the form open and unsaved,
       // with no error shown.
@@ -1078,7 +1100,7 @@ function UsersPanel({
               ? formatDetailDateTime(detailActivity.lastLoginAt)
               : t("Never")
             : "—",
-          "Two-Factor Auth": detailUser.twoFactorEnabled ? t("Enrolled") : t("Not enrolled"),
+          "Two-Factor Auth": `${detailUser.twoFactorEnabled ? t("Enrolled") : t("Not enrolled")} · ${t("Required")}: ${detailUser.twoFactorRequired === false ? t("Off") : t("On")}`,
         },
       }
     : null;
@@ -1281,6 +1303,34 @@ function UsersPanel({
                 ]}
                 onChange={(value) => setEditForm({ ...editForm, isActive: value === "active" })}
               />
+            </div>
+
+            {/* This account's own 2FA requirement (owner's order,
+                2026-12-08): every staff account carries its own
+                switch, set here with the account's data — there is
+                no store-wide switch. Super Admin only (the API
+                enforces the same); other roles see it disabled.
+                Changing it applies through the dedicated endpoint
+                behind its own security check after this form saves. */}
+            <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] p-4">
+              <div>
+                <h4 className="text-sm font-medium text-[var(--text)]">
+                  {t("Two-Factor Authentication")}
+                </h4>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {editTwoFactorRequired
+                    ? t("This user must enter an authenticator code when signing in.")
+                    : t("This user signs in with their password alone.")}
+                  {!isSuperAdmin && <> {t("Only a Super Admin can change this.")}</>}
+                </p>
+              </div>
+              <span className={isSuperAdmin ? undefined : "pointer-events-none opacity-50"}>
+                <SettingsToggle
+                  label="Require 2FA for this user"
+                  enabled={editTwoFactorRequired}
+                  onChange={setEditTwoFactorRequired}
+                />
+              </span>
             </div>
 
             {editError && (
@@ -1510,6 +1560,33 @@ function UsersPanel({
             >
               {t("Edit User")}
             </Button>
+            {/* This account's own 2FA requirement (Super Admin
+                only): the on/off that lives with the user's data,
+                beside the enrolment reset below — there is no
+                store-wide switch. The page handler runs the confirm
+                dialog + the Settings Lock per-save password check,
+                then the dedicated endpoint. Unlike the reset,
+                setting your OWN requirement is allowed through this
+                gated flow. */}
+            {detailUser.role !== "Customer" && (
+              <Button
+                variant="secondary"
+                size="md"
+                icon={detailUser.twoFactorRequired === false ? ShieldCheck : ShieldOff}
+                fullWidth
+                disabled={!isSuperAdmin}
+                onClick={() => {
+                  const id = detailUser._id;
+                  const required = detailUser.twoFactorRequired === false;
+                  closeUserDetail();
+                  onSetUserTwoFactorRequired(id, required);
+                }}
+              >
+                {detailUser.twoFactorRequired === false
+                  ? t("Require 2FA for this user")
+                  : t("Don't require 2FA for this user")}
+              </Button>
+            )}
             {/* Turn off 2FA for this user (Super Admin only): the
                 per-user half of the 2FA controls — shown where there
                 is an enrolment to clear (staff account, 2FA on, not
@@ -1643,16 +1720,6 @@ function UsersPanel({
         }
       />
     )}
-
-    {/* Two-factor enforcement switch (owner's order, 2026-12-08):
-        the store-wide on/off for mandatory staff 2FA lives in THIS
-        section — it governs staff sign-ins, like everything else
-        here — not on the Security tab. Super-Admin-only; the panel
-        itself renders the standing permission notice for other
-        roles. */}
-    <div className="mt-3">
-      <TwoFactorPanel />
-    </div>
 
     <RolePermissionsPanel onRolesLoaded={setKnownRoles} />
     </>
