@@ -178,11 +178,14 @@ export default async function RootLayout({
                 // orange login + startup blink). Only the cookie
                 // mirror runs, so the fallback path converges too;
                 // the runtime re-assert rewrites the stores from the
-                // rendered theme after hydration.
+                // rendered theme after hydration. (If the server set
+                // a palette but rendered no mode, the mode still
+                // resolves from this device, exactly as before.)
                 const ssrAuthoritative = document.documentElement.getAttribute("data-ssr-theme") === "1";
+                const ssrRenderedTheme = document.documentElement.getAttribute("data-theme");
                 let resolved;
-                if (ssrAuthoritative) {
-                  resolved = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+                if (ssrAuthoritative && (ssrRenderedTheme === "dark" || ssrRenderedTheme === "light")) {
+                  resolved = ssrRenderedTheme;
                   // Converge the palette COOKIE onto the palette the
                   // server resolved (data-palette): the cookie is the
                   // layout's own fallback paint source, so a stale one
