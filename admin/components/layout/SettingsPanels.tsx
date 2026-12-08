@@ -19,7 +19,10 @@ import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
-import { DetailPanel, type DetailPanelData } from "@/components/models/DetailPanel";
+import {
+  UserDetailPanel,
+  type UserDetailPermission,
+} from "@/components/layout/UserDetailPanel";
 import { apiClient, extractApiError, sanitizeApiMessage } from "@/services/api";
 import {
   CURRENCY_OPTIONS,
@@ -1001,7 +1004,7 @@ function UsersPanel({
   };
 
   // ── User detail popup ──────────────────────────────────────────────
-  // Clicking a row opens the house DetailPanel popup for that account:
+  // Clicking a row opens the User Details popup for that account:
   // the profile facts from the row itself, the role's permission
   // summary from the permissions payload, and the account's recorded
   // work from GET /users/:id/activity (fetched per open — totals plus
@@ -1049,15 +1052,15 @@ function UsersPanel({
       ? `${new Date(value).toLocaleDateString()} ${new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
       : "—";
 
-  // The role's readable permission summary: one line per module the
-  // role can touch, from the same matrix the Role Permissions panel
-  // edits. Super Admin bypasses the matrix entirely (full access).
-  const detailPermissionLines: string[] = (() => {
+  // The role's readable permission summary, structured for the
+  // detail popup's module rows: one entry per module the role can
+  // touch, from the same matrix the Role Permissions panel edits.
+  // Super Admin bypasses the matrix entirely (full access).
+  const detailPermissions: UserDetailPermission[] = (() => {
     if (!detailUser) return [];
     const role = detailUser.role || "";
-    if (role === "Super Admin") return [t("Full access to all modules.")];
-    if (!permissionsData) return [];
-    const lines: string[] = [];
+    if (role === "Super Admin" || !permissionsData) return [];
+    const rows: UserDetailPermission[] = [];
     for (const module of permissionsData.modules) {
       const granted = (permissionsData.moduleActions[module] || []).filter((action) => {
         // Export ticks stored for non-export roles are meaningless —
@@ -1066,49 +1069,58 @@ function UsersPanel({
         if (action === "export" && !EXPORT_ROLES.includes(role)) return false;
         return Boolean(permissionsData.matrix[role]?.[module]?.[action]);
       });
-      if (granted.length > 0) {
-        lines.push(
-          `${t(module)} — ${granted.map((action) => t(action)).join(", ")}`,
-        );
-      }
+      if (granted.length > 0) rows.push({ module, actions: granted });
     }
-    return lines;
+    return rows;
   })();
 
-  const detailPanelData: DetailPanelData | null = detailUser
-    ? {
-        id: detailUser._id,
-        code: detailUser.code,
-        title: detailDisplayName,
-        status: detailUser.isActive === false ? "inactive" : "active",
-        image:
-          detailUser.avatar && detailUser.avatar !== "default-avatar.png"
-            ? detailUser.avatar
-            : undefined,
-        imageVariant: "avatar",
-        avatarName: detailDisplayName,
-        shortDescription: detailUser.email,
-        attributes: {
-          Email: detailUser.email,
-          Username: detailUser.username || "—",
-          Phone: detailUser.phone || "—",
-          Role: detailUser.role || "—",
-          "Account Status": detailUser.isActive === false ? "Inactive" : "Active",
-          "Member Since": formatDetailDate(detailUser.createdAt),
-          "Last Login": detailActivity
-            ? detailActivity.lastLoginAt
-              ? formatDetailDateTime(detailActivity.lastLoginAt)
-              : t("Never")
-            : "—",
-          "Two-Factor Auth": `${detailUser.twoFactorEnabled ? t("Enrolled") : t("Not enrolled")} · ${t("Required")}: ${detailUser.twoFactorRequired === false ? t("Off") : t("On")}`,
-        },
-      }
-    : null;
+  const detailPermissionState: "full" | "list" | "none" | "unavailable" =
+    detailUser?.role === "Super Admin"
+      ? "full"
+      : !permissionsData
+        ? "unavailable"
+        : detailPermissions.length > 0
+          ? "list"
+          : "none";
 
   const detailCanAct = detailUser
     ? isSuperAdmin ||
       (Boolean(sessionUserId) && String(sessionUserId) === String(detailUser._id))
     : false;
+
+  const detailIsSelf = detailUser
+    ? Boolean(sessionUserId) &&
+      String(sessionUserId) === String(detailUser._id)
+    : false;
+
+  // Detail popup actions: each closes the popup first, then runs
+  // the same page-level flow the previous rendering used (the edit
+  // form, the delete confirm, and the gated per-user 2FA flows —
+  // confirm dialog + the Settings Lock per-save password check).
+  const handleDetailEdit = () => {
+    if (!detailUser) return;
+    const user = detailUser;
+    closeUserDetail();
+    openEditForm(user);
+  };
+  const handleDetailDelete = () => {
+    if (!detailUser) return;
+    const id = detailUser._id;
+    closeUserDetail();
+    onDeleteUser(id);
+  };
+  const handleDetailResetTwoFactor = () => {
+    if (!detailUser) return;
+    const id = detailUser._id;
+    closeUserDetail();
+    onResetUserTwoFactor(id);
+  };
+  const handleDetailSetTwoFactorRequired = (required: boolean) => {
+    if (!detailUser) return;
+    const id = detailUser._id;
+    closeUserDetail();
+    onSetUserTwoFactorRequired(id, required);
+  };
 
   return (
     <>
@@ -1539,188 +1551,27 @@ function UsersPanel({
       </div>
     </SettingsCard>
 
-    {detailPanelData && detailUser && (
-      <DetailPanel
-        selectedItem={detailPanelData}
-        panelTitle={t("User Details")}
+    {detailUser && (
+      <UserDetailPanel
+        user={detailUser}
+        displayName={detailDisplayName}
+        activity={detailActivity}
+        activityLoading={detailActivityLoading}
+        activityFailed={detailActivityFailed}
+        permissionState={detailPermissionState}
+        permissions={detailPermissions}
+        canAct={detailCanAct}
+        isSuperAdmin={isSuperAdmin}
+        isSelf={detailIsSelf}
         onClose={closeUserDetail}
-        renderCustomActions={() => (
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              icon={Pencil}
-              fullWidth
-              disabled={!detailCanAct}
-              onClick={() => {
-                const user = detailUser;
-                closeUserDetail();
-                openEditForm(user);
-              }}
-            >
-              {t("Edit User")}
-            </Button>
-            {/* This account's own 2FA requirement (Super Admin
-                only): the on/off that lives with the user's data,
-                beside the enrolment reset below — there is no
-                store-wide switch. The page handler runs the confirm
-                dialog + the Settings Lock per-save password check,
-                then the dedicated endpoint. Unlike the reset,
-                setting your OWN requirement is allowed through this
-                gated flow. */}
-            {detailUser.role !== "Customer" && (
-              <Button
-                variant="secondary"
-                size="md"
-                icon={detailUser.twoFactorRequired === false ? ShieldCheck : ShieldOff}
-                fullWidth
-                disabled={!isSuperAdmin}
-                onClick={() => {
-                  const id = detailUser._id;
-                  const required = detailUser.twoFactorRequired === false;
-                  closeUserDetail();
-                  onSetUserTwoFactorRequired(id, required);
-                }}
-              >
-                {detailUser.twoFactorRequired === false
-                  ? t("Require 2FA for this user")
-                  : t("Don't require 2FA for this user")}
-              </Button>
-            )}
-            {/* Turn off 2FA for this user (Super Admin only): the
-                per-user half of the 2FA controls — shown where there
-                is an enrolment to clear (staff account, 2FA on, not
-                your own account: a self-reset from inside a session
-                is refused by the API too). The page handler runs the
-                confirm dialog + the Settings Lock per-save password
-                check, exactly like the row action. */}
-            {detailUser.role !== "Customer" &&
-              detailUser.twoFactorEnabled &&
-              !(
-                Boolean(sessionUserId) &&
-                String(sessionUserId) === String(detailUser._id)
-              ) && (
-                <Button
-                  variant="secondary"
-                  size="md"
-                  icon={ShieldOff}
-                  fullWidth
-                  disabled={!isSuperAdmin}
-                  onClick={() => {
-                    const id = detailUser._id;
-                    closeUserDetail();
-                    onResetUserTwoFactor(id);
-                  }}
-                >
-                  {t("Turn off 2FA for this user")}
-                </Button>
-              )}
-            <Button
-              variant="danger"
-              size="md"
-              icon={Trash2}
-              fullWidth
-              disabled={!detailCanAct}
-              onClick={() => {
-                const id = detailUser._id;
-                closeUserDetail();
-                onDeleteUser(id);
-              }}
-            >
-              {t("Delete User")}
-            </Button>
-          </>
-        )}
-        extraSections={
-          <div className="space-y-3">
-            {/* What this account's role lets it do — read from the
-                same permissions matrix the panel below edits. */}
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3">
-              <span className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {t("What they can do")}
-              </span>
-              {detailPermissionLines.length > 0 ? (
-                <ul className="space-y-1 text-xs text-[var(--text)]">
-                  {detailPermissionLines.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-[var(--text-muted)]">
-                  {permissionsData
-                    ? t("This role has no permissions granted.")
-                    : t("Permission details could not be loaded.")}
-                </p>
-              )}
-            </div>
-
-            {/* Their recorded work: totals + the latest entries the
-                activity log holds under their name. */}
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3">
-              <span className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {t("Recent Activity")}
-              </span>
-              {detailActivityLoading ? (
-                <p className="text-xs text-[var(--text-muted)]">{t("Loading…")}</p>
-              ) : detailActivityFailed ? (
-                <p className="text-xs text-[var(--text-muted)]">
-                  {t("Activity could not be loaded.")}
-                </p>
-              ) : detailActivity ? (
-                <>
-                  <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text)]">
-                    <span>
-                      {t("Total recorded actions")}:{" "}
-                      <strong>{detailActivity.totalActions}</strong>
-                    </span>
-                    <span>
-                      {t("Last 30 days")}:{" "}
-                      <strong>{detailActivity.actionsLast30Days}</strong>
-                    </span>
-                    <span>
-                      {t("Last activity")}:{" "}
-                      <strong>
-                        {detailActivity.lastActivityAt
-                          ? formatDetailDateTime(detailActivity.lastActivityAt)
-                          : t("Never")}
-                      </strong>
-                    </span>
-                  </div>
-                  {detailActivity.recent.length > 0 ? (
-                    <ul className="space-y-1.5">
-                      {detailActivity.recent.map((entry, index) => (
-                        <li
-                          key={`${entry.createdAt}-${index}`}
-                          className="flex items-baseline justify-between gap-3 text-xs"
-                        >
-                          <span className="min-w-0 text-[var(--text)]">
-                            <span className="mr-1.5 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
-                              {t(entry.module)}
-                            </span>
-                            {entry.description}
-                          </span>
-                          <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
-                            {formatDetailDateTime(entry.createdAt)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {t("No recorded activity for this user yet.")}
-                    </p>
-                  )}
-                  <p className="mt-2 text-[10px] text-[var(--text-muted)]">
-                    {t("Counts cover only the actions recorded under this user's name; older entries without a recorded actor are not included.")}
-                  </p>
-                </>
-              ) : null}
-            </div>
-          </div>
-        }
+        onEdit={handleDetailEdit}
+        onDelete={handleDetailDelete}
+        onResetTwoFactor={handleDetailResetTwoFactor}
+        onSetTwoFactorRequired={handleDetailSetTwoFactorRequired}
+        formatDate={formatDetailDate}
+        formatDateTime={formatDetailDateTime}
       />
     )}
-
     <RolePermissionsPanel onRolesLoaded={setKnownRoles} />
     </>
   );
