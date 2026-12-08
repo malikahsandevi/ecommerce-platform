@@ -36,7 +36,44 @@ export default async function RootLayout({
   // cookie → no attribute; the pre-paint script resolves the theme from
   // localStorage / the OS preference before first paint instead.
   const themeCookie = (await cookies()).get("theme")?.value;
-  const ssrTheme = themeCookie === "dark" || themeCookie === "light" ? themeCookie : undefined;
+  const cookieTheme = themeCookie === "dark" || themeCookie === "light" ? themeCookie : undefined;
+
+  // THE SET THEME, FROM THE SOURCE OF TRUTH. The Setting document is
+  // the universal theme (kept palette + mode) for every browser and
+  // device, but until now it reached a page only through the device
+  // stores (the cookies/localStorage below) or the AUTH-GATED
+  // appearance fetch after sign-in — so a device whose stores were
+  // missing or stale painted the stylesheet's default orange on the
+  // login + 2FA screens, then swapped to the set theme once the fetch
+  // landed (Ahsan's orange-popup + startup-blink report). The public
+  // theme endpoint (the same one the storefront reads) resolves the
+  // document's palette + mode with no auth, so the layout reads it
+  // here, at request time: when the document actually carries a set
+  // theme, ITS values paint the first frame on every device, and the
+  // page is marked data-ssr-theme so the pre-paint script and the
+  // shell's re-assert converge the device stores onto it instead of
+  // painting over it. Any failure (backend down/slow) falls back to
+  // the cookie behaviour exactly as before.
+  let docPaletteId: string | null = null;
+  let docMode: "dark" | "light" | null = null;
+  try {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+    const themeRes = await fetch(`${apiBase}/storefront/theme`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (themeRes.ok) {
+      const data = await themeRes.json();
+      if (data?.kept === true && paletteById(typeof data?.palette === "string" ? data.palette : null)) {
+        docPaletteId = data.palette as string;
+      }
+      if (data?.mode === "dark" || data?.mode === "light") docMode = data.mode;
+    }
+  } catch {
+    /* backend unreachable — the device-store fallbacks below apply */
+  }
+  const ssrAuthoritative = docPaletteId !== null || docMode !== null;
+  const ssrTheme = docMode ?? cookieTheme;
 
   // The saved UI language, mirrored into a cookie by applyLanguage(),
   // so the first paint already carries the right lang attribute. The
@@ -56,20 +93,23 @@ export default async function RootLayout({
   const languageCookie = (await cookies()).get("language")?.value;
   const ssrLang = (languageCookie && LANGUAGE_CODES[languageCookie]) || "en";
 
-  // The KEPT theme palette, mirrored into cookies by persistPalette,
-  // rendered as inline CSS variables on <html> by the SERVER — so the
-  // kept palette is in the very first painted frame (Ahsan's defect:
-  // a refresh flashed the default orange first, then the kept blue
-  // painted over it). The variables used to reach the page only via
-  // the pre-paint script / the settings fetch, both of which can land
-  // after the first frame on a cold load. The script below still
-  // re-derives them from localStorage before paint (it wins whenever
-  // the cookie and the device store disagree), and the derivations
-  // use the theme cookie's theme (falling back to dark; the script
-  // corrects a wrong-theme derivation pre-paint).
+  // The KEPT theme palette, rendered as inline CSS variables on
+  // <html> by the SERVER — so the kept palette is in the very first
+  // painted frame (Ahsan's defect: a refresh flashed the default
+  // orange first, then the kept blue painted over it). Resolution:
+  // the DOCUMENT's palette (fetched above) wins — it is the source of
+  // truth, and the device cookie is only its cache; the cookie (and
+  // the legacy admin-color hex under it) still paints whenever the
+  // document carries no set palette or the fetch failed. The script
+  // below re-derives the variables from localStorage before paint on
+  // the non-authoritative path (it wins whenever the cookie and the
+  // device store disagree), and the derivations use the resolved
+  // theme (falling back to dark; the script corrects a wrong-theme
+  // derivation pre-paint).
   const cookieStore = await cookies();
   const paletteCookie = cookieStore.get("admin-palette")?.value;
-  const ssrPalette = paletteById(paletteCookie ? decodeURIComponent(paletteCookie) : null);
+  const cookiePalette = paletteById(paletteCookie ? decodeURIComponent(paletteCookie) : null);
+  const ssrPalette = (docPaletteId ? paletteById(docPaletteId) : null) ?? cookiePalette;
   const legacyColorCookie = cookieStore.get("admin-color")?.value;
   const ssrLegacyColor =
     !ssrPalette && legacyColorCookie && /^#[0-9a-fA-F]{6}$/.test(decodeURIComponent(legacyColorCookie))
@@ -114,6 +154,8 @@ export default async function RootLayout({
     <html
       lang={ssrLang}
       data-theme={ssrTheme}
+      data-ssr-theme={ssrAuthoritative ? "1" : undefined}
+      data-palette={ssrPaletteSeedId ?? undefined}
       style={ssrStyle as React.CSSProperties | undefined}
       suppressHydrationWarning
     >
@@ -128,11 +170,35 @@ export default async function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `
               try {
-                const theme = localStorage.getItem("theme");
-                const resolved = theme === "dark" || theme === "light"
-                  ? theme
-                  : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-                document.documentElement.setAttribute("data-theme", resolved);
+                // When the server painted the SET theme from the
+                // settings document (data-ssr-theme), the rendered
+                // data-theme + palette variables ARE the set theme:
+                // the device stores must not paint over them (they
+                // may be missing or stale — that mismatch was the
+                // orange login + startup blink). Only the cookie
+                // mirror runs, so the fallback path converges too;
+                // the runtime re-assert rewrites the stores from the
+                // rendered theme after hydration.
+                const ssrAuthoritative = document.documentElement.getAttribute("data-ssr-theme") === "1";
+                let resolved;
+                if (ssrAuthoritative) {
+                  resolved = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+                  // Converge the palette COOKIE onto the palette the
+                  // server resolved (data-palette): the cookie is the
+                  // layout's own fallback paint source, so a stale one
+                  // would repaint the old palette on any later load
+                  // whose document read fails.
+                  const ssrPalette = document.documentElement.getAttribute("data-palette");
+                  if (ssrPalette) {
+                    document.cookie = "admin-palette=" + encodeURIComponent(ssrPalette) + "; path=/; max-age=31536000; SameSite=Lax";
+                  }
+                } else {
+                  const theme = localStorage.getItem("theme");
+                  resolved = theme === "dark" || theme === "light"
+                    ? theme
+                    : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+                  document.documentElement.setAttribute("data-theme", resolved);
+                }
                 document.cookie = "theme=" + resolved + "; path=/; max-age=31536000; SameSite=Lax";
                 const LANG_CODES = { English: "en", Urdu: "ur", Arabic: "ar", Hindi: "hi", Bengali: "bn", Spanish: "es", French: "fr", German: "de", Turkish: "tr", "Chinese (Simplified)": "zh" };
                 const savedLang = localStorage.getItem("admin-language");
@@ -159,9 +225,11 @@ export default async function RootLayout({
                 // carries a set per theme mode; paint the RESOLVED
                 // theme's set. A legacy flat object (the old dark
                 // set stored by earlier versions) is used as stored.
-                const setP = paletteColors && paletteColors.dark
+                const setP = !ssrAuthoritative && paletteColors && paletteColors.dark
                   ? (resolved === "dark" ? paletteColors.dark : paletteColors.light)
-                  : paletteColors;
+                  : !ssrAuthoritative
+                    ? paletteColors
+                    : null;
                 if (setP && /^#[0-9a-fA-F]{6}$/.test(setP.primary || "")) {
                   paletteApplied = true;
                   document.cookie = "admin-palette=" + (localStorage.getItem("admin-palette") || "") + "; path=/; max-age=31536000; SameSite=Lax";
@@ -199,7 +267,7 @@ export default async function RootLayout({
                 // Admin Panel Color hex gets the --primary* family
                 // from it (the runtime migrates it to a palette).
                 const savedColor = localStorage.getItem("admin-color");
-                if (!paletteApplied && savedColor && /^#[0-9a-fA-F]{6}$/.test(savedColor)) {
+                if (!ssrAuthoritative && !paletteApplied && savedColor && /^#[0-9a-fA-F]{6}$/.test(savedColor)) {
                   document.cookie = "admin-color=" + savedColor + "; path=/; max-age=31536000; SameSite=Lax";
                   const rgb = [parseInt(savedColor.slice(1, 3), 16), parseInt(savedColor.slice(3, 5), 16), parseInt(savedColor.slice(5, 7), 16)];
                   const mixTo = (target, amt) => rgb.map((v, i) => Math.round(v + (target[i] - v) * amt));

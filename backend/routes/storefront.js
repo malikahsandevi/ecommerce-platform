@@ -1,6 +1,6 @@
 const express = require('express');
 const Setting = require('../models/Setting');
-const { paletteById, resolvePaletteId } = require('../config/palettes');
+const { paletteById, paletteByPrimary, resolvePaletteId } = require('../config/palettes');
 const { protect } = require('../middleware/auth');
 const { orderLimiter, paymentLimiter, guestTrackLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
@@ -51,11 +51,46 @@ const router = express.Router();
 // storefront/admin hexes migrate by primary-color match; otherwise
 // the default palette. Nothing else about the settings document is
 // exposed — palette ids and brand colors are not sensitive.
+// The response also carries the admin's universal theme MODE
+// (resolved exactly like the panel's applyAppearance: the `mode`
+// field wins, the legacy `theme` select maps Dark/Light, System and
+// unset resolve to null). The admin's root layout reads this endpoint
+// SERVER-side so the set palette + mode are the first painted frame
+// on every device — the login screens included — instead of only
+// reaching the panel through the auth-gated appearance fetch after
+// sign-in (the orange login popup + startup blink defect). A
+// dark/light preference is not sensitive either.
 router.get('/theme', async (req, res) => {
     try {
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('appearance').lean();
-        const palette = paletteById(resolvePaletteId(settings?.appearance));
-        res.json({ palette: palette.id, colors: { ...palette.dark }, colorsLight: { ...palette.light } });
+        const resolvedPaletteId = resolvePaletteId(settings?.appearance);
+        const palette = paletteById(resolvedPaletteId);
+        const appearance = settings?.appearance;
+        const mode =
+            appearance?.mode === 'dark' || appearance?.mode === 'light'
+                ? appearance.mode
+                : appearance?.theme === 'Dark'
+                  ? 'dark'
+                  : appearance?.theme === 'Light'
+                    ? 'light'
+                    : null;
+        res.json({
+            palette: palette.id,
+            colors: { ...palette.dark },
+            colorsLight: { ...palette.light },
+            mode,
+            // Whether the palette came from stored settings (a kept
+            // palette id or a legacy hex) rather than the default —
+            // the admin layout only lets the document's palette paint
+            // over a device's own stores when something was actually
+            // set, so a never-configured store renders exactly as
+            // before. (resolvePaletteId itself falls back to the
+            // default id, so "kept" is judged from the raw fields.)
+            kept:
+                (typeof appearance?.palette === 'string' && !!paletteById(appearance.palette)) ||
+                !!paletteByPrimary(appearance?.adminColor) ||
+                !!paletteByPrimary(appearance?.storefrontColor),
+        });
     } catch (error) {
         sendError(res, error, 500);
     }

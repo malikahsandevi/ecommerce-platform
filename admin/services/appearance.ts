@@ -71,10 +71,14 @@ export function persistTheme(theme: DeviceTheme): void {
     document.cookie = `theme=${theme}; path=/; max-age=31536000; SameSite=Lax`;
     // The palette's color SET depends on the theme (each palette
     // carries a dark set and a light set) — re-apply for the new
-    // theme. A running palette PREVIEW wins over the kept palette:
-    // toggling the theme mid-preview shows the previewed palette's
-    // variant for the new mode, not the kept palette.
-    applyPalette(getPalettePreview()?.previewId ?? getDevicePaletteId());
+    // theme. A running palette PREVIEW wins over the kept palette;
+    // otherwise the CURRENTLY APPLIED palette (the one the server
+    // painted from the settings document, or the last one applied
+    // this session) wins over the device store: re-deriving from a
+    // missing/stale device store here used to strip or swap the
+    // server-painted palette in a layout effect, before the
+    // appearance fetch could land — a first-paint blink of its own.
+    applyPalette(getPalettePreview()?.previewId ?? getAppliedPaletteId() ?? getDevicePaletteId());
   } catch {
     /* theme is cosmetic — never let it break the panel */
   }
@@ -124,13 +128,31 @@ export function getDevicePaletteId(): string | null {
 
 /** The device's current primary color — the kept palette's primary,
  *  or the legacy stored hex. Kept for the dashboard chart ramps,
- *  which read a single base color imperatively. */
+ *  which read a single base color imperatively. The APPLIED palette
+ *  (server-painted from the document) wins over the device store,
+ *  like everywhere else. */
 export function getDeviceAdminColor(): string | null {
-  const palette = paletteById(getDevicePaletteId());
+  const palette = paletteById(getAppliedPaletteId() ?? getDevicePaletteId());
   if (palette) return palette.dark.primary;
   try {
     const stored = localStorage.getItem(ADMIN_COLOR_KEY);
     return stored && isValidHexColor(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The palette CURRENTLY APPLIED to <html> — the root layout stamps
+ *  it as the data-palette attribute when it server-paints the set
+ *  palette, and applyPalette keeps the attribute in step with every
+ *  application. It is the client's record of "the palette that is
+ *  actually on screen", independent of what this device's stores
+ *  happen to hold. */
+export function getAppliedPaletteId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const applied = document.documentElement.getAttribute('data-palette');
+    return applied && paletteById(applied) ? applied : null;
   } catch {
     return null;
   }
@@ -147,8 +169,10 @@ export function applyPalette(paletteId: string | null): void {
     const palette = paletteById(paletteId);
     if (!palette) {
       for (const name of PALETTE_VARS) root.style.removeProperty(name);
+      root.removeAttribute('data-palette');
       return;
     }
+    root.setAttribute('data-palette', palette.id);
     const theme: DeviceTheme = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
     const vars = paletteVars(palette, theme);
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
@@ -354,15 +378,20 @@ export const PaletteSeedContext = createContext<string | null>(null);
 export const SidebarSeedContext = createContext<boolean | null>(null);
 
 /** The panel's CURRENT palette: the PREVIEWED one while a preview
- *  runs, otherwise the kept one (or the default). Resolved through
- *  this one function everywhere — initial state included — because
- *  a component that mounts mid-preview (the admin navigates to the
- *  Dashboard to judge the colors) missed the preview's start event
- *  and must still come up in the previewed palette, not the kept
- *  one stored on the device. */
+ *  runs, otherwise the APPLIED one (what the server painted from the
+ *  settings document / the last application this session), otherwise
+ *  the kept one (or the default). Resolved through this one function
+ *  everywhere — initial state included — because a component that
+ *  mounts mid-preview (the admin navigates to the Dashboard to judge
+ *  the colors) missed the preview's start event and must still come
+ *  up in the previewed palette, not the kept one stored on the
+ *  device. Preferring the applied palette over the device store is
+ *  also what stops JS-coloured elements (stat icons, chart ramps)
+ *  from snapping to a stale device palette on hydration while the
+ *  CSS variables already show the set one. */
 function resolveCurrentPalette(): PaletteDef {
   return (
-    paletteById(getPalettePreview()?.previewId ?? getDevicePaletteId()) ??
+    paletteById(getPalettePreview()?.previewId ?? getAppliedPaletteId() ?? getDevicePaletteId()) ??
     defaultPalette()
   );
 }
@@ -389,14 +418,32 @@ export function useAdminColor(): string {
 }
 
 /**
- * Re-asserts the cached device theme onto <html>. Used as a safety
- * net after hydration, before the appearance fetch lands: it keeps
- * the pre-paint theme in place for the first frames. The fetch that
- * follows converges the panel on the Setting doc's universal
- * palette + mode — the doc wins (see fetchAndApplyAppearance).
+ * Re-asserts the set theme onto <html>. Used as a safety net after
+ * hydration, before the appearance fetch lands: it keeps the
+ * first-paint theme in place for the first frames. When the server
+ * painted the theme FROM THE SETTINGS DOCUMENT (data-ssr-theme),
+ * the rendered attribute is the set theme — the device stores are
+ * converged onto IT (persistTheme rewrites them), never the other
+ * way round: re-asserting a stale device mode over the server paint
+ * was a startup blink. On the non-authoritative path (no set theme
+ * in the document, or the layout's read failed) the cached device
+ * theme is re-asserted as before. The fetch that follows converges
+ * the panel on the Setting doc's universal palette + mode — the doc
+ * wins (see fetchAndApplyAppearance).
  */
 export function reassertDeviceTheme(): void {
   if (typeof window === 'undefined') return;
+  try {
+    if (document.documentElement.getAttribute('data-ssr-theme') === '1') {
+      const rendered = document.documentElement.getAttribute('data-theme');
+      if (rendered === 'dark' || rendered === 'light') {
+        persistTheme(rendered);
+        return;
+      }
+    }
+  } catch {
+    /* fall through to the device re-assert */
+  }
   const deviceTheme = getDeviceTheme();
   if (deviceTheme) persistTheme(deviceTheme);
 }
