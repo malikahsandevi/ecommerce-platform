@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 /**
@@ -186,6 +187,12 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   }, [open, value]);
 
   const backdrop = useBackdropClose(onClose, open);
+
+  // The custom-range picker is a centred modal dialog (dark
+  // backdrop, aria-modal), so the shared popup rule applies: the
+  // page behind locks its scroll while it is open. (The small
+  // preset menu that leads here stays a plain dropdown — no lock.)
+  useScrollLock(open);
 
   const pickingTo = Boolean(selFrom && !selTo);
 

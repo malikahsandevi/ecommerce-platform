@@ -17,6 +17,7 @@ import { PersonAvatar } from "@/components/ui/PersonAvatar";
 import { RowCheckbox } from "@/components/ui/RowCheckbox";
 import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
 import { DetailPanel, type DetailPanelData } from "@/components/models/DetailPanel";
 import { apiClient, extractApiError, sanitizeApiMessage } from "@/services/api";
@@ -757,6 +758,8 @@ function UsersPanel({
     () => setShowAddForm(false),
     showAddForm && !creating,
   );
+  // Scroll lock (shared popup rule) while the Add User popup is up.
+  useScrollLock(showAddForm);
 
   const openAddForm = () => {
     setForm({ firstName: "", lastName: "", email: "", password: "", confirmPassword: "", role: "Manager", isActive: true });
@@ -890,6 +893,8 @@ function UsersPanel({
     () => setEditingUser(null),
     Boolean(editingUser) && !savingEdit,
   );
+  // Scroll lock (shared popup rule) while the Edit User popup is up.
+  useScrollLock(Boolean(editingUser));
 
   const openEditForm = (user: SettingsUser) => {
     setEditForm({
@@ -1848,6 +1853,8 @@ function RolePermissionsPanel({
     () => setShowAddRole(false),
     showAddRole && !creatingRole,
   );
+  // Scroll lock (shared popup rule) while the Add Role popup is up.
+  useScrollLock(showAddRole);
 
   const openAddRole = () => {
     setRoleName("");

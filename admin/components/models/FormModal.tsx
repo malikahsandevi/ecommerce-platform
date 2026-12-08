@@ -19,6 +19,7 @@ import Button from "@/components/ui/Button";
 import { StepperButtons, steppedValue } from "@/components/ui/NumberStepper";
 import MediaPickerModal from "@/components/models/MediaPickerModal";
 import ImageCropper from "@/components/models/ImageCropper";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import ProductMediaManager, {
   GalleryImage,
 } from "@/components/models/ProductMediaManager";
@@ -290,6 +291,11 @@ export const FormModal: React.FC<FormModalProps> = ({
       setIsSubmitting(false);
     }
   }, [isOpen]);
+
+  // Scroll lock (shared popup rule): the page behind never scrolls
+  // while a form is open; the counted lock keeps it locked while
+  // the cropper/picker stacked above this form are open too.
+  useScrollLock(isOpen);
 
   // Esc follows the same stacking: cropper first, then the picker,
   // then the form itself.

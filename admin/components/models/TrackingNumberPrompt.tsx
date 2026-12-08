@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { PackageCheck } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { SettingsInput } from "@/components/layout/SettingsControls";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 /**
@@ -48,6 +49,10 @@ export const TrackingNumberPromptHost: React.FC = () => {
   }, []);
 
   const current = queue[0] ?? null;
+
+  // Scroll lock (shared popup rule), counted so it composes with
+  // the popup this prompt stacks over.
+  useScrollLock(Boolean(current));
 
   const finish = useCallback((value: string | null) => {
     setQueue((pending) => {

@@ -18,6 +18,7 @@ import { PersonAvatar } from "@/components/ui/PersonAvatar";
 import FilterBar, { FilterConfigItem } from "@/components/models/FilterBar";
 import { Pagination } from "@/components/models/Pagination";
 import { apiClient, extractApiError } from "@/services/api";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useAdminAuth } from "@/services/authContext";
 import { useLanguage } from "@/services/i18n";
 import { useStoreTimeZone } from "@/services/storeTime";
@@ -141,6 +142,9 @@ export default function ReturnsPage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedId, closeDetail]);
+
+  // Scroll lock (shared popup rule) while the detail popup is open.
+  useScrollLock(Boolean(selectedId));
 
   const formatWhen = (iso?: string): string => {
     if (!iso) return "—";

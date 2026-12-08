@@ -4,6 +4,7 @@ import { describeAuthError, useAdminAuth } from "@/services/authContext";
 import { apiClient } from "@/services/api";
 import { useLanguage } from "@/services/i18n";
 import PasswordInput from "@/components/ui/PasswordInput";
+import { useScrollLock } from "@/hooks/useScrollLock";
 
 interface AdminLoginPopupProps {
   isOpen: boolean;
@@ -40,6 +41,12 @@ export const AdminLoginPopup: React.FC<AdminLoginPopupProps> = ({
   const [setupData, setSetupData] = useState<{ secret: string; qrCode: string } | null>(null);
   const [setupLoading, setSetupLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // The login popup is the auth gate: its full-screen overlay makes
+  // the page behind unreachable, and the shared scroll lock keeps
+  // that page from scrolling while sign-in (incl. the 2FA steps) is
+  // up. It is intentionally NOT backdrop-dismissible.
+  useScrollLock(isOpen);
 
   if (!isOpen) return null;
 

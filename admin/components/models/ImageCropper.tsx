@@ -5,6 +5,7 @@ import { Loader2, Pencil, X, ZoomIn } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { mediaService } from "@/services/resourceRegistry";
 import { extractApiError } from "@/services/api";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 export interface ImageCropperProps {
@@ -115,6 +116,10 @@ export const ImageCropper: React.FC<ImageCropperProps> = ({
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [isOpen]);
+
+  // Scroll lock (shared popup rule) — counted, so closing the
+  // cropper stacked over a form leaves the form's lock in place.
+  useScrollLock(isOpen && Boolean(imageUrl));
 
   if (!isOpen || !imageUrl) return null;
 

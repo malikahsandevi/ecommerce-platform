@@ -7,6 +7,7 @@ import { effectiveMediaAlt, mediaService } from "@/services/resourceRegistry";
 import { extractApiError } from "@/services/api";
 import type { MediaItem } from "@/config/mediaConfig";
 import type { GalleryImage } from "@/components/models/ProductMediaManager";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 export interface MediaPickerModalProps {
@@ -107,6 +108,10 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
 
     return () => clearTimeout(timer);
   }, [isOpen, query]);
+
+  // Scroll lock (shared popup rule) — counted, so closing the
+  // picker stacked over a form leaves the form's lock in place.
+  useScrollLock(isOpen);
 
   if (!isOpen) return null;
 

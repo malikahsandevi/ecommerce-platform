@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 import Button from "@/components/ui/Button";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 /**
@@ -148,6 +149,11 @@ export const ConfirmDialogHost: React.FC = () => {
 
   const current = queue[0] ?? null;
   const currentChoice = current ? null : (choiceQueue[0] ?? null);
+
+  // The page behind locks its scroll while a dialog is up (shared
+  // popup rule); the counted lock survives dialogs stacked over
+  // other popups and releases when the last one closes.
+  useScrollLock(Boolean(current || currentChoice));
 
   // Async detail lines (loadDetails): fetch when a request carrying
   // a loader becomes the visible one. Any failure resolves to "no

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eye, X } from "lucide-react";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 /**
@@ -151,20 +152,20 @@ export const AvatarViewerTrigger: React.FC<AvatarViewerTriggerProps> = ({
     }, MORPH_MS + 40);
   }, [later, measureTrigger]);
 
-  // Esc closes; body scroll is locked while the viewer is up.
+  // Esc closes while the viewer is up.
   useEffect(() => {
     if (!anim) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeViewer();
     };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [anim, closeViewer]);
+
+  // Scroll lock via the shared counted lock (this viewer usually
+  // stacks over the DetailPanel — its own naive overflow save/restore
+  // used to unlock the page out from under the panel).
+  useScrollLock(Boolean(anim));
 
   if (failed && fallbackLabel !== undefined) {
     return (

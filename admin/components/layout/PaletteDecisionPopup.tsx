@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import { toast } from "@/components/ui/Toast";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { extractApiError } from "@/services/api";
 import { useAdminAuth } from "@/services/authContext";
 import { useLanguage } from "@/services/i18n";
@@ -63,6 +64,9 @@ export default function PaletteDecisionPopup() {
   }, [deciding]);
 
   const backdrop = useBackdropClose(() => revertRef.current(), deciding && !keeping);
+
+  // Scroll lock (shared popup rule) while the decision is up.
+  useScrollLock(deciding);
 
   const handleKeep = async () => {
     if (keeping || !previewRef.current) return;

@@ -9,6 +9,7 @@ import type {
   ProfileProduct,
 } from "@/services/resourceRegistry";
 import { formatMoney, useStoreCurrency } from "@/services/currency";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 type TranslateFn = (key: string) => string;
@@ -310,6 +311,9 @@ export const ProfileCardsPopup: React.FC<{
 }> = ({ kind, profile, onClose }) => {
   const { t } = useLanguage();
   useStoreCurrency();
+  // Scroll lock (shared popup rule) for as long as this popup is
+  // mounted — it only ever renders while open.
+  useScrollLock();
   const backdropPressRef = useRef(false);
   const view = kindView(kind, profile, t);
 

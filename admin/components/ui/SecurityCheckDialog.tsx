@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { SettingsInput } from "@/components/layout/SettingsControls";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 /**
@@ -78,6 +79,11 @@ export const SecurityCheckDialogHost: React.FC = () => {
   }, []);
 
   const current = queue[0] ?? null;
+
+  // Scroll lock (shared popup rule) — this dialog usually stacks
+  // over a settings form, so the counted lock must hold until BOTH
+  // are closed.
+  useScrollLock(Boolean(current));
 
   const finish = useCallback((value: string | null) => {
     setQueue((pending) => {

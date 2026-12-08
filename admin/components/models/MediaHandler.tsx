@@ -20,6 +20,7 @@ import {
 import Button from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { mediaService, purposeFromAssetUrl } from "@/services/resourceRegistry";
 import { useLanguage } from "@/services/i18n";
 
@@ -308,6 +309,10 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   // click) — same press-starts-and-ends-on-the-overlay pattern as the
   // other modals; closing is a cancel, identical to the X button.
   const backdrop = useBackdropClose(onClose, isOpen);
+
+  // Scroll lock (shared popup rule): the page behind never scrolls
+  // while the media panel is open.
+  useScrollLock(isOpen);
 
   useEffect(() => {
     if (isOpen) {

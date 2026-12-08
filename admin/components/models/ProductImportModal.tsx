@@ -5,6 +5,8 @@ import { Download, FileUp, Lock, Upload, X } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { apiClient, extractApiError } from "@/services/api";
 import { toast } from "@/components/ui/Toast";
+import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 interface ImportIssue {
@@ -48,6 +50,12 @@ export const ProductImportModal: React.FC<{
   const [fileName, setFileName] = useState("");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<ImportReport | null>(null);
+
+  // Shared popup rule: the page behind locks its scroll, and a
+  // backdrop press (or Escape) closes — a close is a cancel, and it
+  // stays disabled while an import is in flight.
+  useScrollLock(open);
+  const backdrop = useBackdropClose(onClose, open && !busy);
 
   if (!open) return null;
 
@@ -127,7 +135,10 @@ export const ProductImportModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200"
+      {...backdrop}
+    >
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl bg-[var(--surface)] text-[var(--text)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <h2 className="text-base font-semibold">{t("Import Products")}</h2>

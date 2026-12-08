@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 import {
   toIsoDay,
@@ -71,6 +72,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   }, [open, value]);
 
   const backdrop = useBackdropClose(onClose, open);
+
+  // This picker is a centred modal dialog (dark backdrop, aria-modal),
+  // so the shared popup rule applies: the page behind locks its
+  // scroll while it is open.
+  useScrollLock(open);
 
   const handleDayClick = (iso: string) => {
     setSel(iso);

@@ -13,6 +13,7 @@ import Button from "@/components/ui/Button";
 import { StatusPill } from "@/components/models/CreateTable";
 import { AvatarViewerTrigger } from "@/components/ui/AvatarViewer";
 import { formatMoney, useStoreCurrency } from "@/services/currency";
+import { useScrollLock } from "@/hooks/useScrollLock";
 import { useLanguage } from "@/services/i18n";
 
 export interface DetailSpecification {
@@ -203,6 +204,10 @@ export function DetailPanel<T extends DetailPanelData>({
   const panelRef = useRef<HTMLDivElement>(null);
   const backdropPressRef = useRef(false);
   const selectedId = selectedItem?.id ?? null;
+
+  // Scroll lock (shared popup rule): the page behind stays put
+  // while the panel is open; only the panel's own body scrolls.
+  useScrollLock(selectedId !== null);
 
   useEffect(() => {
     if (selectedId === null || !onClose) return;

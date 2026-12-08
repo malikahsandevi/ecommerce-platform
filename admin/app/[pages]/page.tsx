@@ -512,6 +512,14 @@ const PageLayout: React.FC = () => {
 
   // --- view state ---------------------------------------------------------
   const [selectedRawRow, setSelectedRawRow] = useState<Row | null>(null);
+  // Whether the DetailPanel is actually SHOWN. The selection alone
+  // cannot decide this: the edit form's save flow reads the selected
+  // row too, so opening Edit from a row used to render the details
+  // panel BEHIND the form — two popups stacked by accident, and one
+  // backdrop click then closed only the form, leaving the panel up.
+  // Row clicks (and openRecord handoffs) show the panel; every
+  // edit-form entry point hides it; the panel's own Edit keeps it.
+  const [detailPanelOpen, setDetailPanelOpen] = useState(false);
   // Notification click-through search: the term a TopBar feed click
   // asked this page to pre-apply to the FilterBar search box (nonce =
   // the click's timestamp, so repeat clicks re-apply). Null when the
@@ -775,6 +783,7 @@ const PageLayout: React.FC = () => {
   // Reset the view whenever the route changes.
   useEffect(() => {
     setSelectedRawRow(null);
+    setDetailPanelOpen(false);
     setCurrentPage(1);
     setCategoryTab("main");
     setSortState(null);
@@ -896,7 +905,7 @@ const PageLayout: React.FC = () => {
   }, [items, tableMapper, currencyCode]);
 
   const selectedDetailData = useMemo(() => {
-    if (!selectedRawRow) return null;
+    if (!selectedRawRow || !detailPanelOpen) return null;
     if (detailMapper) return detailMapper(selectedRawRow);
     return {
       id: selectedRawRow._id || selectedRawRow.id,
@@ -906,7 +915,7 @@ const PageLayout: React.FC = () => {
       attributes: selectedRawRow,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRawRow, detailMapper, currencyCode]);
+  }, [selectedRawRow, detailMapper, currencyCode, detailPanelOpen]);
 
   const btnlist: HeaderActionButton[] = useMemo(() => {
     if (!currentConfig.buttons) return [];
@@ -1442,6 +1451,7 @@ const PageLayout: React.FC = () => {
         (item) => (item._id || item.id) === (mappedRow._id || mappedRow.id),
       );
       setSelectedRawRow(raw || mappedRow);
+      setDetailPanelOpen(true);
     },
     [items],
   );
@@ -1453,6 +1463,7 @@ const PageLayout: React.FC = () => {
           (item) => (item._id || item.id) === (mappedRow._id || mappedRow.id),
         ) || mappedRow;
       setSelectedRawRow(raw);
+      setDetailPanelOpen(false);
       setFormMode("edit");
       setFormData(buildInitialFormValues(raw));
       setIsModalOpen(true);
@@ -1941,6 +1952,7 @@ const PageLayout: React.FC = () => {
       // page — fetch it by id and open the same edit form.
       fetchHandoffRow(`openEntity:${target}`, target, (fetched) => {
         setSelectedRawRow(fetched);
+        setDetailPanelOpen(false);
         setFormMode("edit");
         setFormData(buildInitialFormValues(fetched));
         setIsModalOpen(true);
@@ -1948,6 +1960,7 @@ const PageLayout: React.FC = () => {
       return;
     }
     setSelectedRawRow(row);
+    setDetailPanelOpen(false);
     setFormMode("edit");
     setFormData(buildInitialFormValues(row));
     setIsModalOpen(true);
@@ -1975,12 +1988,14 @@ const PageLayout: React.FC = () => {
       // Server pagination (Phase 15): same by-id fallback as above.
       fetchHandoffRow(`openMedia:${target}`, target, (fetched) => {
         setSelectedRawRow(fetched);
+        setDetailPanelOpen(false);
         setFormMode("edit");
         setIsModalOpen(true);
       });
       return;
     }
     setSelectedRawRow(row);
+    setDetailPanelOpen(false);
     setFormMode("edit");
     setIsModalOpen(true);
   }, [isMediaPage, items, fetchHandoffRow]);
@@ -2109,6 +2124,7 @@ const PageLayout: React.FC = () => {
         if (rowId) {
           fetchHandoffRow(`createNewReturn:${rowId}`, rowId, (fetched) => {
             setSelectedRawRow(fetched);
+            setDetailPanelOpen(false);
             setFormMode("edit");
             setFormData({ ...(flow.formData || {}), ...patch });
             setIsModalOpen(true);
@@ -2117,6 +2133,7 @@ const PageLayout: React.FC = () => {
         return;
       }
       setSelectedRawRow(row);
+      setDetailPanelOpen(false);
       setFormMode("edit");
     } else {
       setFormMode("add");
@@ -2215,6 +2232,7 @@ const PageLayout: React.FC = () => {
             /* ignore */
           }
           setSelectedRawRow(fetched);
+          setDetailPanelOpen(true);
         });
         return;
       }
@@ -2224,6 +2242,7 @@ const PageLayout: React.FC = () => {
         /* ignore */
       }
       setSelectedRawRow(row);
+      setDetailPanelOpen(true);
     };
     tryOpenRecord();
     window.addEventListener("admin:open-record", tryOpenRecord);
@@ -2422,7 +2441,10 @@ const PageLayout: React.FC = () => {
         selectedItem={selectedDetailData as never}
         panelTitle={t("{route} Details").replace("{route}", t(Route))}
         emptyIcon={getPageIcon(Route)}
-        onClose={() => setSelectedRawRow(null)}
+        onClose={() => {
+          setDetailPanelOpen(false);
+          setSelectedRawRow(null);
+        }}
         onEdit={canEdit ? handleEditItem : undefined}
         onDelete={
           canDelete
@@ -2450,7 +2472,10 @@ const PageLayout: React.FC = () => {
                 const row = items.find(
                   (item) => String(item._id || item.id) === id,
                 );
-                if (row) setSelectedRawRow(row);
+                if (row) {
+                  setSelectedRawRow(row);
+                  setDetailPanelOpen(true);
+                }
               }}
             />
           ) : isCustomersPage && selectedRawRow ? (
