@@ -384,6 +384,85 @@ function productPriceIssues(data: Record<string, unknown> | null | undefined): s
   return issues;
 }
 
+/**
+ * Outside-click draft save (Ahsan's rule, 2026-12-09): clicking the
+ * backdrop of a create/edit form must not throw typed work away — a
+ * DIRTY form is saved in the record's OFF state instead (Products →
+ * Draft; records with an Active/Inactive switch → Inactive), while
+ * Cancel, ✕ and Esc keep discarding as before. Only the modules in
+ * this table take part: each entry names the field that gates the
+ * save (the record's name/title — no name, no record), the toast's
+ * main point, and how the off state is applied to the form data.
+ * Modules absent here have no draft/off state to land in (Orders —
+ * live transaction states only; Reviews — a customer's own statement
+ * with no draft bucket; Media — an upload pipeline, not a form), so
+ * their backdrop click keeps the plain discard.
+ */
+interface DraftSaveSpec {
+  nameField: string;
+  toastMessage: string;
+  applyOffState: (data: ItemFormData) => ItemFormData;
+}
+
+const DRAFT_SAVE_SPECS: Record<string, DraftSaveSpec> = {
+  products: {
+    nameField: "name",
+    toastMessage: "Saved as draft.",
+    // draftSave flags the API to relax a draft's hard-required fields
+    // (see productController) — the normal Save keeps full validation.
+    applyOffState: (data) => ({ ...data, status: "draft", draftSave: true }),
+  },
+  categories: {
+    nameField: "name",
+    toastMessage: "Saved as inactive.",
+    applyOffState: (data) => ({ ...data, status: "inactive" }),
+  },
+  brands: {
+    nameField: "name",
+    toastMessage: "Saved as inactive.",
+    applyOffState: (data) => ({ ...data, status: "inactive" }),
+  },
+  coupons: {
+    nameField: "code",
+    toastMessage: "Saved as inactive.",
+    applyOffState: (data) => ({ ...data, isActive: false }),
+  },
+  customers: {
+    nameField: "firstName",
+    toastMessage: "Saved as inactive.",
+    applyOffState: (data) => ({ ...data, status: "inactive" }),
+  },
+};
+
+/**
+ * Canonical shape for the dirty check: two form snapshots count as
+ * the same when their canonical forms match. Blank ("" / null /
+ * undefined) means "absent" at any depth, object keys are sorted,
+ * and numeric strings equal their numbers — so a form that was only
+ * opened (or whose fields merely re-rendered) never reads as dirty,
+ * while any real typing, picking or toggling does.
+ */
+function canonicalFormValue(value: unknown): unknown {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (Array.isArray(value)) return value.map(canonicalFormValue);
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const inner = canonicalFormValue((value as Record<string, unknown>)[key]);
+      if (inner !== undefined) out[key] = inner;
+    }
+    return out;
+  }
+  if (typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value))) {
+    return Number(value);
+  }
+  return value;
+}
+
+function formSnapshotsEqual(a: ItemFormData, b: ItemFormData): boolean {
+  return JSON.stringify(canonicalFormValue(a)) === JSON.stringify(canonicalFormValue(b));
+}
+
 /** URL segment → permission module (role matrix). */
 const MODULE_BY_SEGMENT: Record<string, string> = {
   products: "Products",
@@ -1592,6 +1671,87 @@ const PageLayout: React.FC = () => {
     [service, formMode, formData, selectedRawRow, Route, reload, isOrdersPage, isCategoriesPage, isProductsPage, categoryTab, router, t],
   );
 
+  // Outside-click draft save (see DRAFT_SAVE_SPECS): the FormModal's
+  // backdrop click lands here for the covered modules. A pristine
+  // form just closes; a dirty one is saved in its off state with a
+  // one-line toast; a dirty form that cannot be saved even as a
+  // draft (no name yet, or the API still refuses it) closes quietly
+  // — no error wall for a gesture that may have been accidental.
+  // Cancel, ✕ and Esc never come through here: they keep discarding.
+  const draftSaveSpec = isProductsPage
+    ? DRAFT_SAVE_SPECS.products
+    : isCategoriesPage
+      ? DRAFT_SAVE_SPECS.categories
+      : isCustomersPage
+        ? DRAFT_SAVE_SPECS.customers
+        : pathname.includes("/brands")
+          ? DRAFT_SAVE_SPECS.brands
+          : pathname.includes("/coupons")
+            ? DRAFT_SAVE_SPECS.coupons
+            : null;
+  const draftSavingRef = useRef(false);
+  const handleBackdropDismiss = useCallback(async () => {
+    if (!draftSaveSpec || !service || draftSavingRef.current) {
+      setIsModalOpen(false);
+      return;
+    }
+    const baseline = buildInitialFormValues(
+      formMode === "edit" ? (selectedRawRow ?? undefined) : undefined,
+    );
+    if (formSnapshotsEqual(formData, baseline)) {
+      setIsModalOpen(false);
+      return;
+    }
+    if (!String(formData[draftSaveSpec.nameField] ?? "").trim()) {
+      setIsModalOpen(false);
+      return;
+    }
+    draftSavingRef.current = true;
+    setIsSaving(true);
+    try {
+      let data = draftSaveSpec.applyOffState(formData);
+      // Mirror the normal save: a subcategory-context save keeps its
+      // parent requirement, so a parentless subcategory is refused
+      // here too and the click simply closes the form.
+      if (isCategoriesPage) {
+        const editing = formMode === "edit" ? selectedRawRow : null;
+        const subContext = editing
+          ? categoryRowParentId(editing) !== ""
+          : categoryTab === "sub";
+        if (subContext) {
+          data = { ...data, parentRequired: true };
+        }
+      }
+      if (formMode === "add") {
+        if (!service.create) throw new Error("create unsupported");
+        await service.create(data);
+      } else {
+        const id = selectedRawRow?._id || selectedRawRow?.id;
+        if (!service.update || !id) throw new Error("update unsupported");
+        await service.update(String(id), data);
+      }
+      toast.success(t(draftSaveSpec.toastMessage));
+      reload();
+    } catch {
+      /* cannot be saved even as a draft — close quietly, as decided */
+    } finally {
+      draftSavingRef.current = false;
+      setIsSaving(false);
+      setIsModalOpen(false);
+    }
+  }, [
+    draftSaveSpec,
+    service,
+    formData,
+    formMode,
+    selectedRawRow,
+    buildInitialFormValues,
+    isCategoriesPage,
+    categoryTab,
+    reload,
+    t,
+  ]);
+
   const handleDeleteItem = useCallback(
     async (id: string, label?: string) => {
       if (!service?.remove) {
@@ -2574,6 +2734,7 @@ const PageLayout: React.FC = () => {
         <FormModal
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
+          onBackdropClose={draftSaveSpec ? handleBackdropDismiss : undefined}
           formMode={formMode}
           itemTypeLabel={t(Route)}
           formData={formData}

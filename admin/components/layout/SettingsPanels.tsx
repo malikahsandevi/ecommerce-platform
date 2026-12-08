@@ -751,15 +751,74 @@ function UsersPanel({
   const [creating, setCreating] = useState(false);
 
   // Backdrop dismissal (Ahsan's rule: every popup closes on an outside
-  // click) — press-starts-and-ends-on-the-overlay pattern; closing is a
-  // cancel, and it stays disabled while a create is in flight (same as
-  // the Cancel button).
+  // click) — press-starts-and-ends-on-the-overlay pattern; it stays
+  // disabled while a create is in flight (same as the Cancel button).
+  // The CLICK carries the outside-click draft save (handleAddBackdrop
+  // below); Escape keeps the plain cancel.
   const addUserBackdrop = useBackdropClose(
     () => setShowAddForm(false),
     showAddForm && !creating,
+    () => void handleAddBackdropSave(),
   );
   // Scroll lock (shared popup rule) while the Add User popup is up.
   useScrollLock(showAddForm);
+
+  // Outside-click draft save (Ahsan's rule, 2026-12-09): a dirty Add
+  // User form closed from the backdrop saves the account INACTIVE
+  // instead of discarding it — but only when what was typed can form
+  // a valid account at all (first name, a valid email, a password of
+  // 6+ matching its confirmation — the same bar submitAddForm sets).
+  // A pristine form, or one that could never save, simply closes and
+  // no broken half-account is ever created. The save rides the
+  // ordinary gated path (the Settings Lock password prompt is part of
+  // every Settings save); cancelling that prompt leaves the form open
+  // and unsaved, exactly like cancelling a normal save.
+  const addFormDirty =
+    form.firstName !== "" ||
+    form.lastName !== "" ||
+    form.email !== "" ||
+    form.password !== "" ||
+    (form.confirmPassword || "") !== "" ||
+    form.role !== "Manager" ||
+    form.isActive !== true;
+  const handleAddBackdropSave = async () => {
+    if (!addFormDirty) {
+      setShowAddForm(false);
+      return;
+    }
+    const canFormAccount =
+      Boolean(form.firstName.trim()) &&
+      /^\S+@\S+\.\S+$/.test(form.email.trim()) &&
+      form.password.length >= 6 &&
+      form.password === (form.confirmPassword || "");
+    if (!canFormAccount) {
+      setShowAddForm(false);
+      return;
+    }
+    setCreating(true);
+    setFormError("");
+    try {
+      await onCreateUser({
+        ...form,
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        email: form.email.trim(),
+        isActive: false,
+        role: form.role,
+      });
+      setShowAddForm(false);
+    } catch (createError) {
+      // Security-check cancelled: stay open, nothing saved (the same
+      // contract as the Create button). A real failure after the
+      // password gate (e.g. a duplicate email): close quietly — the
+      // click may have been accidental.
+      if (!isSecurityCheckCancelled(createError)) {
+        setShowAddForm(false);
+      }
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const openAddForm = () => {
     setForm({ firstName: "", lastName: "", email: "", password: "", confirmPassword: "", role: "Manager", isActive: true });
@@ -898,15 +957,99 @@ function UsersPanel({
   const [editError, setEditError] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // The values the Edit User form opened with — the dirty baseline
+  // for the outside-click draft save below (openEditForm fills it).
+  const editSnapshotRef = useRef<{
+    form: NewUserValues;
+    twoFactorRequired: boolean;
+  } | null>(null);
+  const editFormDirty = (() => {
+    const snap = editSnapshotRef.current;
+    if (!editingUser || !snap) return false;
+    return (
+      editForm.firstName !== snap.form.firstName ||
+      editForm.lastName !== snap.form.lastName ||
+      editForm.email !== snap.form.email ||
+      editForm.role !== snap.form.role ||
+      editForm.isActive !== snap.form.isActive ||
+      editPasswords.currentPassword !== "" ||
+      editPasswords.newPassword !== "" ||
+      editPasswords.confirmPassword !== "" ||
+      editTwoFactorRequired !== snap.twoFactorRequired
+    );
+  })();
+
+  // Outside-click draft save (Ahsan's rule, 2026-12-09): a dirty Edit
+  // User form closed from the backdrop APPLIES its changes with the
+  // account switched INACTIVE, through the same gated save as the
+  // Save button (the Settings Lock prompt included). The validity bar
+  // is submitEditForm's, checked silently: a form that could never
+  // save just closes — the click may have been accidental. A real
+  // failure after the password gate shows in the form, as a normal
+  // save would; cancelling the gate leaves the form open, unsaved.
+  const handleEditBackdropSave = async () => {
+    if (!editingUser) return;
+    if (!editFormDirty) {
+      setEditingUser(null);
+      return;
+    }
+    const { currentPassword, newPassword, confirmPassword } = editPasswords;
+    const wantsPasswordChange = isSuperAdmin
+      ? Boolean(currentPassword || newPassword || confirmPassword)
+      : Boolean(newPassword || confirmPassword);
+    const valid =
+      Boolean(editForm.firstName.trim()) &&
+      /^\S+@\S+\.\S+$/.test(editForm.email.trim()) &&
+      (!wantsPasswordChange ||
+        ((isSuperAdmin ? Boolean(currentPassword) : true) &&
+          Boolean(newPassword) &&
+          Boolean(confirmPassword) &&
+          newPassword.length >= 6 &&
+          newPassword === confirmPassword));
+    if (!valid) {
+      setEditingUser(null);
+      return;
+    }
+    setSavingEdit(true);
+    setEditError("");
+    try {
+      const requirementChanged =
+        editTwoFactorRequired !== (editingUser.twoFactorRequired !== false);
+      await onUpdateUser(editingUser._id, {
+        firstName: editForm.firstName.trim(),
+        lastName: editForm.lastName.trim(),
+        email: editForm.email.trim(),
+        role: editForm.role,
+        isActive: false,
+        ...(wantsPasswordChange
+          ? isSuperAdmin
+            ? { password: newPassword, currentPassword, confirmPassword }
+            : { password: newPassword }
+          : {}),
+        ...(requirementChanged ? { twoFactorRequired: editTwoFactorRequired } : {}),
+      });
+      setEditingUser(null);
+    } catch (updateError) {
+      if (!isSecurityCheckCancelled(updateError)) {
+        setEditError(
+          updateError instanceof Error ? sanitizeApiMessage(updateError.message) : t("Unable to update user."),
+        );
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const editUserBackdrop = useBackdropClose(
     () => setEditingUser(null),
     Boolean(editingUser) && !savingEdit,
+    () => void handleEditBackdropSave(),
   );
   // Scroll lock (shared popup rule) while the Edit User popup is up.
   useScrollLock(Boolean(editingUser));
 
   const openEditForm = (user: SettingsUser) => {
-    setEditForm({
+    const initialForm: NewUserValues = {
       firstName: user.firstName || "",
       lastName: user.lastName || "",
       email: user.email || "",
@@ -915,10 +1058,15 @@ function UsersPanel({
       // staff role, never to Customer (not offered in this section).
       role: user.role && user.role !== "Customer" ? user.role : "Manager",
       isActive: user.isActive !== false,
-    });
+    };
+    setEditForm(initialForm);
     setEditPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
     // Absent flag = required (the API default for every account).
     setEditTwoFactorRequired(user.twoFactorRequired !== false);
+    editSnapshotRef.current = {
+      form: initialForm,
+      twoFactorRequired: user.twoFactorRequired !== false,
+    };
     setEditError("");
     setEditingUser(user);
   };

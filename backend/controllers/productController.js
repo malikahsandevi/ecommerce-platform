@@ -8,7 +8,7 @@ const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
 const { normalizeVariantData, derivePriceStock } = require('../utils/variants');
-const { resolveSlug } = require('../utils/slug');
+const { resolveSlug, slugify } = require('../utils/slug');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
 // Every catch answers through sendError (utils/apiError): a
@@ -45,6 +45,24 @@ const resolveReference = async (Model, value, label, required = false) => {
 
     if (!record) throw new Error(`${label} "${reference}" not found`);
     return record._id;
+};
+
+// A placeholder SKU for a draft saved before its real SKU was typed
+// (the outside-click draft save): derived from the product's name so
+// it stays recognisable in the list, suffixed until it is free. The
+// user replaces it with the real SKU when finishing the draft — the
+// normal save path never generates one.
+const generateDraftSku = async (name) => {
+    const stem = (slugify(name || 'product') || 'product')
+        .toUpperCase()
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24) || 'PRODUCT';
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const candidate = `${stem}-D${Math.floor(1000 + Math.random() * 9000)}${attempt ? `-${attempt}` : ''}`;
+        // eslint-disable-next-line no-await-in-loop
+        if (!(await Product.exists({ sku: candidate }))) return candidate;
+    }
+    return `${stem}-D${Date.now()}`;
 };
 
 const MAX_PRODUCT_IMAGES = 7;
@@ -136,8 +154,12 @@ const assertSubCategory = async (categoryId) => {
     }
 };
 
-const normalizeProductInput = async (data, { existingCategoryId = null, existingId = null, existingName = null } = {}) => {
+const normalizeProductInput = async (data, { existingCategoryId = null, existingId = null, existingName = null, draft = false, isUpdate = false } = {}) => {
     const normalized = { ...data };
+
+    // The draft-save flag (admin outside-click save) is an instruction
+    // for this layer, never a stored field.
+    delete normalized.draftSave;
 
     // The soft-delete stamps are server-owned (soft delete writes
     // them with the tombstone swap; the Deleted Items restore clears
@@ -159,13 +181,24 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
     delete normalized.reviewCount;
 
     if (data.category !== undefined) {
-        normalized.category = await resolveReference(Category, data.category, 'Category', true);
-        // The sub-category rule binds a CREATE outright, and an UPDATE
-        // only when the category actually changes: a product already
-        // sitting in a main category (grandfathered — it was filed
-        // before the rule) keeps saving its other fields untouched.
-        if (!existingCategoryId || String(normalized.category) !== String(existingCategoryId)) {
-            await assertSubCategory(normalized.category);
+        if (draft && (data.category === '' || data.category === null)) {
+            // A draft may be uncategorised for now (the schema allows
+            // a null category — the same state a category delete
+            // detaches a product into); the normal save still demands
+            // a real subcategory before the product can go live.
+            delete normalized.category;
+        } else {
+            normalized.category = await resolveReference(Category, data.category, 'Category', true);
+            // The sub-category rule binds a CREATE outright, and an UPDATE
+            // only when the category actually changes: a product already
+            // sitting in a main category (grandfathered — it was filed
+            // before the rule) keeps saving its other fields untouched.
+            // A DRAFT save skips the rule entirely: the product is not
+            // on the storefront, and the normal save enforces the rule
+            // before it can be published.
+            if (!draft && (!existingCategoryId || String(normalized.category) !== String(existingCategoryId))) {
+                await assertSubCategory(normalized.category);
+            }
         }
     }
     if (data.brand !== undefined) {
@@ -198,6 +231,30 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
             slug: normalized.slug,
             name: normalized.name,
         });
+    }
+
+    // Draft saves (the admin's outside-click save) are allowed to be
+    // incomplete — the record sits in Draft status, off the storefront,
+    // until it is finished through the normal save, which keeps full
+    // validation. Only the schema's hard-required fields are filled,
+    // and only when the form left them blank: a placeholder SKU, the
+    // name standing in for an unwritten description, a zero price.
+    // On an UPDATE a field the payload never mentions keeps its
+    // stored value — only a field that was carried in blank (cleared
+    // in the form) is refilled.
+    if (draft) {
+        if (!normalized.sku && (!isUpdate || 'sku' in data)) {
+            normalized.sku = await generateDraftSku(normalized.name);
+        }
+        if (!normalized.description && (!isUpdate || 'description' in data)) {
+            normalized.description = normalized.name || 'Draft product';
+        }
+        if (
+            (normalized.price === undefined || normalized.price === null || normalized.price === '') &&
+            (!isUpdate || 'price' in data)
+        ) {
+            normalized.price = 0;
+        }
     }
 
     normalizeGallery(data, normalized);
@@ -272,7 +329,7 @@ const getProductById = async (req, res) => {
 // @access  Admin
 const createProduct = async (req, res) => {
     try {
-        const product = new Product(await normalizeProductInput(req.body));
+        const product = new Product(await normalizeProductInput(req.body, { draft: req.body?.draftSave === true }));
 
         const createdProduct = await product.save();
         await logActivity('CREATE', `Product created: ${createdProduct.name}`, { productId: createdProduct._id }, actorExtra(req, 'Products', 'product', createdProduct._id));
@@ -295,6 +352,8 @@ const updateProduct = async (req, res) => {
                 existingCategoryId: before?.category ?? null,
                 existingId: req.params.id,
                 existingName: before?.name ?? null,
+                draft: req.body?.draftSave === true,
+                isUpdate: true,
             }),
             { new: true, runValidators: true }
         );

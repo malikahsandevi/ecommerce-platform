@@ -19,11 +19,23 @@ import { useEffect, useRef } from "react";
  * `enabled` gates both gestures (pass the popup's open state, and
  * false while a submit is busy so a mid-save popup can't be dismissed
  * out from under its own request).
+ *
+ * `onBackdropClick`, when given, replaces `onClose` for the outside
+ * CLICK only (Escape always stays `onClose`): the Users & Roles
+ * Add/Edit User popups use it for the outside-click draft save —
+ * a dirty form is saved inactive instead of discarded, while Esc
+ * and Cancel keep discarding exactly as before.
  */
-export function useBackdropClose(onClose: () => void, enabled = true) {
+export function useBackdropClose(
+  onClose: () => void,
+  enabled = true,
+  onBackdropClick?: () => void,
+) {
   const pressRef = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const backdropRef = useRef(onBackdropClick);
+  backdropRef.current = onBackdropClick;
 
   useEffect(() => {
     if (!enabled) return;
@@ -42,7 +54,8 @@ export function useBackdropClose(onClose: () => void, enabled = true) {
     },
     onClick: (event: React.MouseEvent) => {
       if (enabled && pressRef.current && event.target === event.currentTarget) {
-        onClose();
+        if (backdropRef.current) backdropRef.current();
+        else onClose();
       }
       pressRef.current = false;
     },

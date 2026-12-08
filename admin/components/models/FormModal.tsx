@@ -150,6 +150,15 @@ export interface ItemFormData {
 export interface FormModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Backdrop (outside) click handler. When provided, an outside click
+   * runs this INSTEAD of onClose — the [pages] shell uses it to save a
+   * dirty create/edit form as a draft/inactive record (Ahsan's rule:
+   * an outside click must not throw typed work away). Cancel, the ✕
+   * button and Esc keep calling onClose (deliberate discard) either
+   * way.
+   */
+  onBackdropClose?: () => void | Promise<void>;
   formMode: "add" | "edit";
   itemTypeLabel?: string;
   formData: ItemFormData;
@@ -211,6 +220,7 @@ function setNestedValue(obj: any, path: string, value: any): any {
 export const FormModal: React.FC<FormModalProps> = ({
   isOpen,
   onClose,
+  onBackdropClose,
   formMode,
   itemTypeLabel = "Item",
   formData,
@@ -1236,7 +1246,14 @@ export const FormModal: React.FC<FormModalProps> = ({
       }}
       onClick={(event) => {
         if (backdropPressRef.current && event.target === event.currentTarget) {
-          onClose();
+          // Outside click: when the page wired a backdrop handler
+          // (the draft/inactive save), it decides what closing means;
+          // without one, closing is the plain discard it always was.
+          if (onBackdropClose) {
+            void onBackdropClose();
+          } else {
+            onClose();
+          }
         }
         backdropPressRef.current = false;
       }}
