@@ -17,12 +17,14 @@ import { useLanguage } from "@/services/i18n";
 // notice for every other role, and the API refuses them anyway): a
 // backup is ONE downloadable file holding the whole store — settings
 // with every integration's stored configuration, roles & permissions,
-// and every business collection. Restoring REPLACES the current data
-// with the file's contents. Both operations are Settings saves under
-// the Lock: each runs the per-save security check, and the API
-// re-verifies the password server-side before generating or writing
-// anything. Passwords and two-factor secrets are NEVER in the file —
-// accounts travel as records only (see the restore card's copy).
+// and every business collection, so a restore brings the system back
+// running in exactly the backed-up state. Restoring REPLACES the
+// current data with the file's contents. Both operations are Settings
+// saves under the Lock: each runs the per-save security check, and
+// the API re-verifies the password server-side before generating or
+// writing anything. Account password hashes and two-factor secrets
+// ARE in the file — without them no account could sign in after a
+// restore onto an empty system (see the restore card's copy).
 
 const COUNT_LABELS: Array<[keyof BackupRestoreCounts, string]> = [
   ["settings", "Settings"],
@@ -35,7 +37,21 @@ const COUNT_LABELS: Array<[keyof BackupRestoreCounts, string]> = [
   ["users", "Users"],
   ["reviews", "Reviews"],
   ["media", "Media"],
+  ["returns", "Returns"],
+  ["activityLog", "Activity Log"],
+  ["credentials", "Credential Store"],
+  ["backupSnapshots", "Backup Snapshots"],
 ];
+
+/** Plain names for the restore result's notInBackup keys (sections an
+ *  older backup file does not contain and a restore therefore left
+ *  untouched). */
+const NOT_IN_BACKUP_LABELS: Record<string, string> = {
+  returns: "Returns",
+  activityLog: "Activity Log",
+  credentials: "Credential Store",
+  backupSnapshots: "Backup Snapshots",
+};
 
 interface LoadedBackup {
   fileName: string;
@@ -334,7 +350,7 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
     if (!securityPassword) return;
     setRestoring(true);
     try {
-      const { counts } = await settingsService.restoreBackup(loaded.payload, securityPassword);
+      const { counts, notInBackup } = await settingsService.restoreBackup(loaded.payload, securityPassword);
       const total = COUNT_LABELS.reduce(
         (sum, [key]) => sum + (typeof counts[key] === "number" ? Number(counts[key]) : 0),
         0,
@@ -345,6 +361,20 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
           String(total),
         ),
       );
+      // Honesty for older files: a section the file never contained
+      // was left exactly as it is — say which, instead of letting the
+      // success toast imply everything came from the file.
+      if (notInBackup && notInBackup.length > 0) {
+        const names = notInBackup
+          .map((key) => NOT_IN_BACKUP_LABELS[key] || key)
+          .join(", ");
+        toast.info(
+          t("Not in this backup file, so left unchanged: {names}.").replace(
+            "{names}",
+            names,
+          ),
+        );
+      }
       // The restore may have replaced the theme, language, currency
       // and every panel's data — reload so the whole admin re-reads
       // the restored state, exactly as it would on a fresh sign-in.
@@ -359,11 +389,11 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
     <div className="flex flex-col gap-3">
       <SettingsCard
         title="Create Backup"
-        description="Download one file with the whole store: every setting (including each integration's stored configuration), roles and permissions, products, categories, brands, coupons, orders, customers, reviews and media records."
+        description="Download one file with the whole store: every setting (including each integration's stored configuration), roles and permissions, products, categories, brands, coupons, orders, customers, reviews, media records, returns, the activity log and the stored backup snapshots — restoring it brings the system back running in exactly this state."
       >
         <p className="max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">
           {t(
-            "For safety, account passwords and two-factor secrets are never written into a backup file — accounts are backed up as records only. Integration settings are included in full, because a settings restore is impossible without them. Keep the downloaded file private.",
+            "The file includes account password hashes and two-factor secrets, so every account can sign in after a restore exactly as it can now — even onto an empty system. Integration settings are included in full, because a settings restore is impossible without them. Keep the downloaded file private: anyone holding it holds the store's keys.",
           )}
         </p>
         <div className="mt-6 flex justify-end border-t border-[var(--border)] pt-5">
@@ -543,7 +573,7 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
       >
         <p className="max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">
           {t(
-            "Accounts are restored as records: an account that still exists keeps its current password and two-factor setup, and an account that was deleted comes back needing a new password set by an admin before it can sign in. Accounts created after the backup was taken are removed by a restore — your own account is always kept.",
+            "Accounts come back exactly as they were when the backup was taken — same passwords and two-factor setup — so everyone can sign in again straight away. Accounts created after the backup was taken are removed by a restore — your own account is always kept. (A backup file from an older version, taken before accounts carried their sign-in details, restores accounts the old way: an account that still exists keeps its current password, and a deleted account comes back needing a new password set by an admin.)",
           )}
         </p>
         <p className="mt-3 max-w-2xl text-xs leading-relaxed text-[var(--text-muted)]">

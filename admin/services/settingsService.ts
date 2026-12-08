@@ -478,11 +478,11 @@ export const settingsService = {
   async restoreBackup(
     backup: unknown,
     securityPassword: string,
-  ): Promise<{ counts: BackupRestoreCounts }> {
-    const { data } = await apiClient.post<{ counts: BackupRestoreCounts }>(
-      "/settings/backup/restore",
-      { backup, securityPassword },
-    );
+  ): Promise<{ counts: BackupRestoreCounts; notInBackup?: string[] }> {
+    const { data } = await apiClient.post<{
+      counts: BackupRestoreCounts;
+      notInBackup?: string[];
+    }>("/settings/backup/restore", { backup, securityPassword });
     return data;
   },
 
@@ -636,4 +636,8 @@ export interface BackupRestoreCounts {
   usersKept?: number;
   reviews: number;
   media: number;
+  returns?: number;
+  activityLog?: number;
+  credentials?: number;
+  backupSnapshots?: number;
 }

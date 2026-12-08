@@ -98,6 +98,17 @@ something goes wrong. Audit evidence: [AUDIT_REPORT.md](AUDIT_REPORT.md)
 - Every restore first takes a **pre-restore safety snapshot** (newest
   3 kept) and **aborts if that snapshot fails** — a restore can always
   be undone.
+- A backup file is **complete**: it carries every collection (settings,
+  products, orders, returns, the activity log, stored snapshots, …)
+  AND the account credential material (password hashes, two-factor
+  secrets and recovery-code hashes), so a restore — even onto an
+  empty database — brings back a store its owner can actually sign
+  into and run. That makes the file as sensitive as the store's keys:
+  creating and restoring backups is Super-Admin-only behind the
+  per-save password check, and the file must be kept private. The one
+  deliberate exclusion is the transient login-throttle counters; a
+  restored system starts with clean throttles. Every restore is
+  written to the activity log.
 - Atlas keeps its own snapshots per its tier policy; the app-level
   backup is the one you can restore from the panel without Atlas
   access.

@@ -13,6 +13,7 @@ const RolePermission = require('./RolePermission');
 const Credential = require('./Credential');
 const AuthThrottle = require('./AuthThrottle');
 const BackupSnapshot = require('./BackupSnapshot');
+const Return = require('./Return');
 
 module.exports = {
   User,
@@ -28,5 +29,6 @@ module.exports = {
   RolePermission,
   Credential,
   AuthThrottle,
-  BackupSnapshot
+  BackupSnapshot,
+  Return
 };

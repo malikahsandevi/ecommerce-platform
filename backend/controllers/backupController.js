@@ -12,33 +12,56 @@ const {
     Review,
     Media,
     BackupSnapshot,
+    ActivityLog,
+    Credential,
+    Return,
 } = require('../models');
 const { refreshCredentials } = require('../utils/credentials');
 const { invalidatePermissionCache } = require('../utils/permissions');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { sendError } = require('../utils/apiError');
 
 // ── Backup & Recovery (Ahsan's order) ───────────────────────────────
-// A backup is ONE downloadable JSON file: every Settings document
-// (all panels + all integration entries with their stored config —
-// settings recovery is impossible without them), the role/permission
-// matrix, and the business collections. It is generated on the fly
-// and streamed as a download — never persisted on the server, never
-// written to the repo. Both endpoints sit behind the route's
-// Super-Admin gate AND the Settings Lock per-save password check
-// (routes/settings.js), because the file carries integration secrets.
+// A backup is ONE downloadable JSON file holding the COMPLETE system
+// state: every Settings document (all panels + all integration
+// entries with their stored config — settings recovery is impossible
+// without them), the role/permission matrix, every business
+// collection (products, categories, brands, coupons, orders, users,
+// reviews, media, returns, the activity log), the legacy credential
+// store, and the stored backup snapshots themselves — so restoring
+// the file brings the system back running in exactly the backed-up
+// state, even onto an empty database. It is generated on the fly and
+// streamed as a download — never persisted on the server (except as
+// gated BackupSnapshot payloads), never written to the repo. Both
+// endpoints sit behind the route's Super-Admin gate AND the Settings
+// Lock per-save password check (routes/settings.js), because the
+// file carries integration secrets.
 //
-// CREDENTIAL HONESTY: user password hashes and TOTP secrets are
-// EXCLUDED from the file — accounts travel as records only. On
-// restore, an account that still exists keeps its CURRENT credential
-// material (transplanted from the live database, never from the
-// file); an account that no longer exists is recreated with a random
-// unknown password (properly hashed) and 2FA off, so an admin must
-// set a new password before it can sign in again.
+// CREDENTIAL COMPLETENESS (owner's order 2026-12-07: "backup me sari
+// details hon ke system wapis uski state se run ho"): user records
+// travel WITH their credential material — password hash, TOTP
+// secret, recovery-code hashes, reset-token hash — selected
+// explicitly (all are select:false on the schema) and restored
+// verbatim, so an account can sign in after a restore exactly as it
+// could at backup time, 2FA included. That makes the file as
+// sensitive as the integration secrets it already carried; the gates
+// above are what protect it. The ONE deliberate exclusion from the
+// file is AuthThrottle: transient lockout counters that self-expire
+// within a day — a restored system correctly starts with clean
+// throttles rather than resurrecting spent locks.
+//
+// BACKWARD COMPATIBILITY: files written before returns / activityLog
+// / credentials / backupSnapshots joined the format (and before user
+// records carried credentials) still restore. A section a file does
+// not contain is left untouched and named in the restore result
+// (notInBackup); a user record without a password falls back to the
+// old transplant behaviour for that record only.
 const BACKUP_FORMAT = 'ecommerce-admin-backup';
 const BACKUP_VERSION = 1;
 
-// User fields that must never leave in a backup file, and never be
-// accepted back from one.
+// Credential fields stripped ONLY when a record is rebuilt from the
+// live database during a legacy-file restore (see
+// prepareRestoredUsers) — never from a current backup's own records.
 const USER_CREDENTIAL_FIELDS = [
     'password',
     'twoFactorSecret',
@@ -48,9 +71,10 @@ const USER_CREDENTIAL_FIELDS = [
 ];
 
 // Collections restored by straight delete-and-reinsert. Users are
-// handled separately (credential transplant, below); settings and the
-// permission matrix get their own post-steps (credential resolver
-// refresh, permission cache invalidation).
+// handled separately (below); settings and the permission matrix get
+// their own post-steps (credential resolver refresh, permission
+// cache invalidation); stored backup snapshots get a merge-replace
+// that always keeps the safety snapshot taken by the restore itself.
 const PLAIN_COLLECTIONS = [
     ['products', Product],
     ['categories', Category],
@@ -61,7 +85,16 @@ const PLAIN_COLLECTIONS = [
     ['media', Media],
 ];
 
-const ALL_DATA_KEYS = [
+// Plain collections a backup file may legitimately not contain
+// (older files): restored when present, left untouched and reported
+// when absent.
+const OPTIONAL_PLAIN_COLLECTIONS = [
+    ['returns', Return],
+    ['activityLog', ActivityLog],
+    ['credentials', Credential],
+];
+
+const REQUIRED_DATA_KEYS = [
     'settings',
     'rolePermissions',
     'products',
@@ -73,6 +106,15 @@ const ALL_DATA_KEYS = [
     'reviews',
     'media',
 ];
+
+const OPTIONAL_DATA_KEYS = [
+    'returns',
+    'activityLog',
+    'credentials',
+    'backupSnapshots',
+];
+
+const ALL_DATA_KEYS = [...REQUIRED_DATA_KEYS, ...OPTIONAL_DATA_KEYS];
 
 const stripUserCredentials = (record) => {
     const clean = { ...record };
@@ -100,6 +142,26 @@ const fileStampInTimeZone = (date, timeZone) => {
     }
 };
 
+/** A stored snapshot's payload is itself a backup file. When a
+ *  backup embeds the stored snapshots, each embedded payload is
+ *  slimmed of its OWN backupSnapshots section — without that, every
+ *  generation of snapshots would embed all previous generations and
+ *  the file would grow multiplicatively. The slimmed payload still
+ *  restores everything else (its missing section is reported as
+ *  notInBackup by that restore, per the optional-section rule). */
+const slimSnapshotPayload = (serialized) => {
+    try {
+        const parsed = JSON.parse(serialized);
+        if (parsed && isPlainRecord(parsed.data) && 'backupSnapshots' in parsed.data) {
+            delete parsed.data.backupSnapshots;
+            return JSON.stringify(parsed);
+        }
+    } catch {
+        /* an unparseable stored payload rides along verbatim */
+    }
+    return serialized;
+};
+
 /** Assembles the backup payload for the CURRENT database state —
  *  shared by the download endpoint and the pre-restore safety
  *  snapshot (GAP C), so a snapshot is byte-for-byte a backup file. */
@@ -115,6 +177,10 @@ const buildBackupPayload = async () => {
         users,
         reviews,
         media,
+        returns,
+        activityLog,
+        credentials,
+        storedSnapshots,
     ] = await Promise.all([
         Setting.find().lean(),
         RolePermission.find().lean(),
@@ -123,9 +189,18 @@ const buildBackupPayload = async () => {
         Brand.find().lean(),
         Coupon.find().lean(),
         Order.find().lean(),
-        User.find().lean(),
+        // Credential material is select:false on the schema — opt in
+        // explicitly so accounts restore able to sign in (see the
+        // CREDENTIAL COMPLETENESS note at the top of this file).
+        User.find()
+            .select('+password +twoFactorSecret +twoFactorRecoveryCodes +passwordResetTokenHash')
+            .lean(),
         Review.find().lean(),
         Media.find().lean(),
+        Return.find().lean(),
+        ActivityLog.find().lean(),
+        Credential.find().lean(),
+        BackupSnapshot.find().lean(),
     ]);
 
     const general = settings[0]?.general || {};
@@ -145,9 +220,16 @@ const buildBackupPayload = async () => {
             brands,
             coupons,
             orders,
-            users: users.map(stripUserCredentials),
+            users,
             reviews,
             media,
+            returns,
+            activityLog,
+            credentials,
+            backupSnapshots: storedSnapshots.map((snapshot) => ({
+                ...snapshot,
+                payload: slimSnapshotPayload(snapshot.payload),
+            })),
         },
     };
 
@@ -240,7 +322,16 @@ const validateBackup = (backup) => {
         return `Unsupported backup version: ${String(backup.version ?? 'unknown')}.`;
     }
     if (!isPlainRecord(backup.data)) return 'The backup file is missing its data section.';
+    for (const key of REQUIRED_DATA_KEYS) {
+        if (!Array.isArray(backup.data[key])) {
+            return `The backup file is incomplete: "${key}" is missing or invalid.`;
+        }
+    }
+    // Optional sections (added to the format later): when a file
+    // carries one it must be well-formed; when it does not, the
+    // restore leaves that part of the store untouched and says so.
     for (const key of ALL_DATA_KEYS) {
+        if (backup.data[key] === undefined) continue;
         if (!Array.isArray(backup.data[key])) {
             return `The backup file is incomplete: "${key}" is missing or invalid.`;
         }
@@ -267,6 +358,7 @@ const UNIQUE_VALUE_FIELDS = {
     coupons: ['code'],
     orders: ['orderNumber'],
     users: ['email', 'username'],
+    credentials: ['key'],
 };
 
 /**
@@ -279,6 +371,7 @@ const UNIQUE_VALUE_FIELDS = {
  */
 const validateDuplicates = (data) => {
     for (const key of ALL_DATA_KEYS) {
+        if (!Array.isArray(data[key])) continue;
         const seenIds = new Set();
         for (const entry of data[key]) {
             if (entry._id == null) continue;
@@ -315,6 +408,10 @@ const MODEL_BY_KEY = {
     users: User,
     reviews: Review,
     media: Media,
+    returns: Return,
+    activityLog: ActivityLog,
+    credentials: Credential,
+    backupSnapshots: BackupSnapshot,
 };
 
 /**
@@ -329,6 +426,7 @@ const validateAgainstModels = async (data, preparedUserDocs) => {
     for (const key of ALL_DATA_KEYS) {
         const Model = MODEL_BY_KEY[key];
         if (!Model) continue;
+        if (key !== 'users' && !Array.isArray(data[key])) continue;
         const docs = key === 'users' ? preparedUserDocs : data[key];
         for (const doc of docs) {
             try {
@@ -352,13 +450,21 @@ const replaceCollection = async (Model, docs) => {
     return docs.length;
 };
 
-/** Users: delete-and-reinsert like the rest, EXCEPT credential
- *  material — it never comes from the file. Accounts matched by email
- *  keep their live password hash, TOTP secret/state and reset fields
- *  (transplanted from the current database); accounts the file brings
- *  back from deletion get a random unknown password (hashed) and 2FA
- *  off. The caller's own account is never deleted out from under the
- *  restore: if it is not in the file it is kept as-is.
+/** Users: delete-and-reinsert like the rest, WITH their credential
+ *  material — a current backup's records carry the password hash,
+ *  TOTP secret, recovery-code hashes and reset fields, and they are
+ *  restored verbatim so every account can sign in after the restore
+ *  exactly as it could at backup time (even onto an empty database,
+ *  where there is nothing to transplant from). Records from a LEGACY
+ *  file (written before credentials joined the format) carry no
+ *  password: those fall back per-record to the old behaviour — an
+ *  account matched by email keeps its live credential material
+ *  (transplanted from the current database), and an account the file
+ *  brings back from deletion gets a random unknown password
+ *  (properly hashed) and 2FA off, so an admin must set a new
+ *  password before it can sign in. The caller's own account is never
+ *  deleted out from under the restore: if it is not in the file it
+ *  is kept as-is.
  *
  *  Split in two: prepareRestoredUsers only READS (it assembles the
  *  exact documents that will be inserted, so the restore's
@@ -379,6 +485,12 @@ const prepareRestoredUsers = async (req, backupUsers) => {
     const docs = [];
     let recreated = 0;
     for (const record of backupUsers) {
+        // Current-format record: credentials ride in the file and
+        // restore verbatim — no live transplant, no random reset.
+        if (typeof record.password === 'string' && record.password) {
+            docs.push({ ...record });
+            continue;
+        }
         const doc = stripUserCredentials(record);
         const existing = currentByEmail.get(String(record.email || '').toLowerCase());
         if (existing) {
@@ -464,6 +576,7 @@ const restoreBackup = async (req, res) => {
         }
 
         const counts = {};
+        const notInBackup = [];
 
         counts.settings = await replaceCollection(Setting, data.settings);
         counts.rolePermissions = await replaceCollection(RolePermission, data.rolePermissions);
@@ -471,10 +584,39 @@ const restoreBackup = async (req, res) => {
             // eslint-disable-next-line no-await-in-loop
             counts[key] = await replaceCollection(Model, data[key]);
         }
+        // Optional sections: restored when the file carries them;
+        // when it does not (an older file), that part of the store
+        // is left exactly as it is and named in the result — a
+        // restore must never silently clear data the file never knew
+        // about, nor pretend it restored it.
+        for (const [key, Model] of OPTIONAL_PLAIN_COLLECTIONS) {
+            if (Array.isArray(data[key])) {
+                // eslint-disable-next-line no-await-in-loop
+                counts[key] = await replaceCollection(Model, data[key]);
+            } else {
+                notInBackup.push(key);
+            }
+        }
         const userResult = await writeRestoredUsers(preparedUsers);
         counts.users = userResult.restored;
         counts.usersRecreated = userResult.recreated;
         counts.usersKept = userResult.kept;
+
+        // Stored backup snapshots: replaced by the file's set, EXCEPT
+        // the safety snapshot this restore just took — it is the undo
+        // path for this very restore and always survives it.
+        if (Array.isArray(data.backupSnapshots)) {
+            await BackupSnapshot.deleteMany({ _id: { $ne: safetySnapshot._id } });
+            const snapshotDocs = data.backupSnapshots.filter(
+                (entry) => String(entry._id || '') !== String(safetySnapshot._id),
+            );
+            if (snapshotDocs.length > 0) {
+                await BackupSnapshot.insertMany(snapshotDocs, { ordered: true });
+            }
+            counts.backupSnapshots = snapshotDocs.length;
+        } else {
+            notInBackup.push('backupSnapshots');
+        }
 
         // The restored settings may carry different integration
         // credentials (Cloudinary, the JWT service) and a different
@@ -483,9 +625,25 @@ const restoreBackup = async (req, res) => {
         invalidatePermissionCache();
         await refreshCredentials(true);
 
+        // The restore itself is written to the activity log — AFTER
+        // the log collection has been replaced, so the entry survives
+        // in the restored state (a restore that left no trace was how
+        // a live revert went unnoticed). logActivity never throws, so
+        // a logging failure cannot fail a completed restore.
+        const restoredTotal = Object.values(counts)
+            .filter((value) => typeof value === 'number')
+            .reduce((sum, value) => sum + value, 0);
+        await logActivity(
+            'UPDATE',
+            `Backup restored from a file created ${backup.createdAt || 'at an unknown time'} — ${restoredTotal} records restored${notInBackup.length > 0 ? `; not in the file, left unchanged: ${notInBackup.join(', ')}` : ''}.`,
+            {},
+            actorExtra(req, 'Settings', 'backup'),
+        );
+
         return res.json({
             message: 'Backup restored.',
             counts,
+            notInBackup,
             restoredAt: new Date().toISOString(),
             safetyBackup: {
                 id: String(safetySnapshot._id),
