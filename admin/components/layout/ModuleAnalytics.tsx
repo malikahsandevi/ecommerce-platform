@@ -1,63 +1,201 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Select from "@/components/ui/Select";
-import DateRangePicker, { type DateRange } from "@/components/ui/DateRangePicker";
+import DateRangePicker, { formatRangeDayShort, type DateRange } from "@/components/ui/DateRangePicker";
 import { apiClient } from "@/services/api";
 import { useLanguage } from "@/services/i18n";
 import { tint, useAdminColor } from "@/services/appearance";
 import { formatMoney, formatMoneyCompact, useStoreCurrency } from "@/services/currency";
+import {
+  CHART_AXIS_LINE,
+  CHART_GRID,
+  CHART_MARGIN,
+  CHART_TICK,
+  ChartTooltipShell,
+  areaGradient,
+  buildAxisTicks,
+  chartCursor,
+  rampColor,
+} from "./chartKit";
 
 // Shared per-module Analytics section (Phase B): collapsible, range via house
 // Select (All / Last 7 / 30 / 90 / Custom via shared DateRangePicker). Data is
 // whatever the module's /analytics endpoint returns — KPIs + a daily series +
-// breakdown lists. Chart styles are Ahsan's picked samples: time series render
-// as Bars + Line (muted bars for the count metric, primary line for the value
-// metric; bars alone when the series has a single metric) and every
-// categorical breakdown renders as a Donut with a centre total and a
-// name + percentage legend.
+// breakdown lists.
+//
+// Chart styling (Ahsan's order, 2026-12-08 — "pury admin me graph
+// dashboard waly lagwo"): every chart here mirrors the dashboard's
+// Revenue Analytics chart, the design reference, through the shared
+// helpers in chartKit — time series as smooth monotone Areas with
+// gradient fills (solid palette line for the value metric, dashed
+// tint line for the count metric on a hidden padded axis; a single
+// metric gets the solid treatment alone), the dashboard's grid, axes,
+// diagonal date labels with its auto tick ladder, legend and tooltip.
+// Categorical breakdowns render as ranked palette-ramp bars with the
+// dashboard's legend language (colour chip, name, value, share) —
+// the same family as the dashboard's Orders-by-Status card — instead
+// of the old fixed-rainbow donuts. This supersedes the 2026-12-03
+// Bars+Line / Donut picks for the module pages only; the dashboard
+// page itself is untouched. Presentation only: same endpoints, same
+// series, same values, same ranges.
 type Row = { label?: string; date?: string; value?: number; count?: number; revenue?: number; orders?: number };
 type Slice = { label: string; value: number };
-type DonutSpec = { title: string; metric: string; rows: Slice[]; labelMap?: Record<string, string>; prettify?: boolean; money?: boolean };
+type BreakdownSpec = { title: string; metric: string; rows: Slice[]; labelMap?: Record<string, string>; prettify?: boolean; money?: boolean };
 
-const DONUT_COLORS = ["#34d399", "#f59e0b", "#818cf8", "#f472b6", "#2dd4bf", "#94a3b8"];
+const compactNum = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
-const SeriesChart: React.FC<{ series: Row[]; color: string }> = ({ series, color }) => {
+const SeriesChart: React.FC<{ series: Row[]; color: string; money?: boolean }> = ({ series, color, money = false }) => {
   const { t } = useLanguage();
+  useStoreCurrency();
   const hasValue = series.some((d) => (Number(d.value) || 0) !== 0);
-  const barColor = tint(color, 0.45);
+  const countColor = tint(color, 0.52);
+  // X labels in the dashboard's short day form ("3 Dec"); the raw day
+  // keys stay in the data — only their rendering changes.
+  const data = series.map((d) => ({
+    label: formatRangeDayShort(String(d.label ?? "")) || String(d.label ?? ""),
+    count: Number(d.count) || 0,
+    value: Number(d.value) || 0,
+  }));
+  const axisTicks = buildAxisTicks(data.map((d) => d.label));
+  const fmtValue = (v: number) => (money ? formatMoneyCompact(v) : compactNum.format(v));
+
+  const SeriesTooltip = ({
+    active,
+    payload,
+    label,
+  }: {
+    active?: boolean;
+    payload?: Array<{ payload: { count: number; value: number } }>;
+    label?: string;
+  }) => {
+    useStoreCurrency();
+    if (!active || !payload?.length) return null;
+    const point = payload[0].payload;
+    return (
+      <ChartTooltipShell label={label}>
+        {hasValue ? (
+          <>
+            <p className="text-sm font-bold text-(--text)">
+              {t("Value")} {money ? formatMoney(point.value, 2) : point.value.toLocaleString()}
+            </p>
+            <p className="text-[11px] font-medium text-(--text-muted)">
+              {point.count.toLocaleString()} {t("Count").toLowerCase()}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm font-bold text-(--text)">
+            {point.count.toLocaleString()} {t("Count").toLowerCase()}
+          </p>
+        )}
+      </ChartTooltipShell>
+    );
+  };
+
   return (
-    <div className="h-56">
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={series}>
-          <CartesianGrid strokeDasharray="3 3" />
-          <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-          {/* With two metrics the value line owns the visible axis and
-              the count bars ride a hidden, padded right axis (same
-              arrangement as the dashboard revenue chart); a single
-              metric gets one plain visible axis for its bars. */}
-          <YAxis yAxisId="value" hide={!hasValue} tick={{ fontSize: 10 }} />
-          <YAxis
-            yAxisId="count"
-            orientation={hasValue ? "right" : "left"}
-            hide={hasValue}
-            tick={{ fontSize: 10 }}
-            domain={hasValue ? [0, (dataMax: number) => Math.max(2, Math.ceil(dataMax * 1.8))] : undefined}
+    <div>
+      {/* Legend — the dashboard's own: solid swatch = the value
+          metric, dashed swatch = the count metric. */}
+      <div className="flex items-center gap-5 mt-1 mb-1 text-[11px] font-medium text-(--text-muted)">
+        {hasValue && (
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-block w-5 border-t-[2.5px] rounded" style={{ borderColor: color }} />
+            {t("Value")}
+          </span>
+        )}
+        <span className="inline-flex items-center gap-2">
+          <span
+            className={`inline-block w-5 border-t-[2.5px] rounded ${hasValue ? "border-dashed" : ""}`}
+            style={{ borderColor: hasValue ? countColor : color }}
           />
-          <Tooltip />
-          <Bar yAxisId="count" dataKey="count" fill={barColor} radius={[5, 5, 0, 0]} maxBarSize={26} name={t("Count")} />
-          {hasValue && (
-            <Line yAxisId="value" type="monotone" dataKey="value" stroke={color} strokeWidth={2.5} dot={false} name={t("Value")} />
-          )}
-        </ComposedChart>
-      </ResponsiveContainer>
+          {t("Count")}
+        </span>
+      </div>
+      <div className="h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={CHART_MARGIN}>
+            <defs>
+              {areaGradient("moduleValueFill", color, 0.28)}
+              {areaGradient("moduleCountFill", hasValue ? countColor : color, hasValue ? 0.12 : 0.28)}
+            </defs>
+            <CartesianGrid {...CHART_GRID} />
+            <XAxis
+              dataKey="label"
+              tick={CHART_TICK}
+              axisLine={false}
+              tickLine={false}
+              dy={4}
+              tickMargin={4}
+              ticks={axisTicks}
+              interval={0}
+              angle={-35}
+              textAnchor="end"
+              height={52}
+            />
+            {/* The value axis carries the dashboard's border line; the
+                count axis hides on the right with the padded domain
+                when both metrics exist, and becomes the visible axis
+                (same styling) when the count is the only metric. */}
+            <YAxis
+              yAxisId="value"
+              hide={!hasValue}
+              tick={CHART_TICK}
+              axisLine={CHART_AXIS_LINE}
+              tickLine={false}
+              width={54}
+              tickMargin={6}
+              tickFormatter={fmtValue}
+            />
+            <YAxis
+              yAxisId="count"
+              orientation={hasValue ? "right" : "left"}
+              hide={hasValue}
+              tick={CHART_TICK}
+              axisLine={CHART_AXIS_LINE}
+              tickLine={false}
+              width={54}
+              tickMargin={6}
+              tickFormatter={(v: number) => compactNum.format(v)}
+              domain={hasValue ? [0, (dataMax: number) => Math.max(2, Math.ceil(dataMax * 1.8))] : undefined}
+            />
+            <Tooltip content={<SeriesTooltip />} cursor={chartCursor(color)} />
+            {hasValue && (
+              <Area
+                yAxisId="value"
+                type="monotone"
+                dataKey="value"
+                stroke={color}
+                strokeWidth={2.5}
+                fill="url(#moduleValueFill)"
+                dot={false}
+                activeDot={{ r: 4.5, fill: color, stroke: "#fff", strokeWidth: 2 }}
+                name={t("Value")}
+              />
+            )}
+            <Area
+              yAxisId="count"
+              type="monotone"
+              dataKey="count"
+              stroke={hasValue ? countColor : color}
+              strokeWidth={hasValue ? 2 : 2.5}
+              strokeDasharray={hasValue ? "6 6" : undefined}
+              fill="url(#moduleCountFill)"
+              dot={false}
+              activeDot={{ r: hasValue ? 4 : 4.5, fill: hasValue ? countColor : color, stroke: "#fff", strokeWidth: 2 }}
+              name={t("Count")}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 };
 
-const DonutChart: React.FC<DonutSpec> = ({ title, metric, rows, labelMap, prettify, money }) => {
+const BreakdownChart: React.FC<BreakdownSpec> = ({ title, metric, rows, labelMap, prettify, money }) => {
   const { t } = useLanguage();
+  useStoreCurrency();
+  const color = useAdminColor();
   const total = rows.reduce((s, r) => s + (Number(r.value) || 0), 0);
   const displayLabel = (raw: string) => {
     if (labelMap?.[raw]) return t(labelMap[raw]);
@@ -67,45 +205,47 @@ const DonutChart: React.FC<DonutSpec> = ({ title, metric, rows, labelMap, pretti
     }
     return raw;
   };
+  const fmt = (v: number) => (money ? formatMoneyCompact(v) : v.toLocaleString());
   return (
     <div className="flex h-56 flex-col">
-      <p className="mb-1 text-xs font-semibold text-(--text)">{t(title)}</p>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold text-(--text)">{t(title)}</p>
+        {total > 0 && (
+          <p className="shrink-0 text-[11px] font-medium text-(--text-muted)">
+            <span className="text-sm font-bold text-(--text)">{fmt(total)}</span> {t(metric)}
+          </p>
+        )}
+      </div>
       {total <= 0 ? (
         <div className="flex flex-1 items-center justify-center">
           <p className="text-sm text-(--text-muted)">{t("No analytics data yet.")}</p>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center gap-3">
-          <div className="relative h-full w-[46%] shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Tooltip />
-                <Pie data={rows} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="88%" paddingAngle={2} cornerRadius={4} stroke="none">
-                  {rows.map((_, i) => (
-                    <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-lg font-bold leading-none text-(--text)">
-                {money ? formatMoneyCompact(total) : total.toLocaleString()}
-              </span>
-              <span className="mt-1 text-[10px] font-medium text-(--text-muted)">{t(metric)}</span>
-            </div>
-          </div>
-          <ul className="min-w-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-            {rows.map((r, i) => (
-              <li key={i} className="flex items-center gap-2 text-[11px]">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }} />
-                <span className="min-w-0 flex-1 truncate text-(--text-muted)">{displayLabel(r.label)}</span>
-                <span className="shrink-0 font-semibold text-(--text)">
-                  {Math.round(((Number(r.value) || 0) / total) * 100)}%
-                </span>
+        <ul className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+          {rows.map((r, i) => {
+            const c = rampColor(color, i, rows.length);
+            const pct = ((Number(r.value) || 0) / total) * 100;
+            return (
+              <li key={i}>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: c }} />
+                  <span className="min-w-0 flex-1 truncate text-(--text-muted)">{displayLabel(r.label)}</span>
+                  <span className="shrink-0 font-semibold text-(--text)">{fmt(Number(r.value) || 0)}</span>
+                  <span className="shrink-0 font-medium text-(--text-muted)">{Math.round(pct)}%</span>
+                </div>
+                <div
+                  className="mt-1.5 h-2 overflow-hidden rounded-full"
+                  style={{ backgroundColor: `color-mix(in srgb, ${c} 15%, transparent)` }}
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${pct}%`, backgroundImage: `linear-gradient(90deg, ${tint(c, 0.35)}, ${c})` }}
+                  />
+                </div>
               </li>
-            ))}
-          </ul>
-        </div>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -136,15 +276,18 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
   const series: Row[] = useMemo(() => {
     // Coupons returns its discount amounts as a separate daily series;
     // fold them in as the series value so the chart gets its real
-    // second metric (redemptions as bars, discount as the line).
+    // second metric (redemptions as the count, discount as the value).
     const disc = new Map<string, number>(((data?.discountSeries || []) as Row[]).map((d) => [String(d.date), Number(d.value ?? 0)]));
     return ((data?.series || []) as Row[]).map((d) => ({ label: d.date, count: d.count ?? d.orders ?? 0, value: (d.value ?? d.revenue ?? 0) || disc.get(String(d.date)) || 0 }));
   }, [data]);
-  const donuts: DonutSpec[] = useMemo(() => {
+  // The series' value metric is money for Orders (revenue) and
+  // Coupons (discount); every other module's series is counts only.
+  const seriesMoney = endpoint.includes("/orders") || endpoint.includes("/coupons");
+  const breakdowns: BreakdownSpec[] = useMemo(() => {
     if (!data) return [];
     const list = (v: unknown): Slice[] =>
       Array.isArray(v) ? v.map((d: Row) => ({ label: String(d.label ?? ""), value: Number(d.value ?? 0) })) : [];
-    const out: DonutSpec[] = [];
+    const out: BreakdownSpec[] = [];
     if (endpoint.includes("/products")) {
       out.push({ title: "Stock Health", metric: "Products", rows: list(data.stockHealth), labelMap: { in: "In Stock", low: "Low Stock", out: "Out of Stock" } });
       out.push({ title: "Top Sellers", metric: "Units", rows: list(data.topSellers) });
@@ -169,7 +312,7 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
     return out.filter((d) => d.rows.length > 0);
   }, [data, endpoint]);
   const kpis = Object.entries(data?.kpis || {}) as Array<[string, number]>;
-  const chartCount = (series.length > 0 ? 1 : 0) + donuts.length;
+  const chartCount = (series.length > 0 ? 1 : 0) + breakdowns.length;
   return (
     <section data-testid="module-analytics" className={`${stacked ? "" : "mb-4 "}rounded-2xl border border-(--border) bg-(--background) p-4 shadow-sm`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,19 +345,19 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
             // the section never collapses to nothing while data loads.
             <div className={`grid gap-4 ${stacked ? "grid-cols-1" : "md:grid-cols-2"}`}>
               <div className={stacked ? undefined : "md:col-span-2"}>
-                <SeriesChart series={[]} color={color} />
+                <SeriesChart series={[]} color={color} money={seriesMoney} />
               </div>
             </div>
           ) : chartCount > 0 ? (
             <div className={`grid gap-4 ${stacked ? "grid-cols-1" : "md:grid-cols-2"}`}>
               {series.length > 0 && (
                 <div className={!stacked && chartCount === 1 ? "md:col-span-2" : undefined}>
-                  <SeriesChart series={series} color={color} />
+                  <SeriesChart series={series} color={color} money={seriesMoney} />
                 </div>
               )}
-              {donuts.map((d, i) => (
+              {breakdowns.map((d, i) => (
                 <div key={i} className={!stacked && chartCount === 1 ? "md:col-span-2" : undefined}>
-                  <DonutChart {...d} />
+                  <BreakdownChart {...d} />
                 </div>
               ))}
             </div>
