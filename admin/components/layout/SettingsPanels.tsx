@@ -860,13 +860,20 @@ function UsersPanel({
   };
 
   // ── Edit User ──────────────────────────────────────────────────────
-  // Same modal shape as Add User, plus the password TRIO (Ahsan's
+  // Same modal shape as Add User, plus the password fields (Ahsan's
   // order): Current Password → New Password → Confirm New Password.
-  // All three blank = no password change (the trio is omitted from the
-  // request entirely, exactly like the old single blank field). If ANY
-  // of the three is filled, ALL three are required, the confirmation
-  // must match, and the backend verifies the current password against
-  // the edited account's stored hash before saving anything.
+  // The Current Password field is Super-Admin-only (owner's order,
+  // 2026-12-08): other roles never see it, and when it is hidden the
+  // save treats a filled New + Confirm pair as a plain admin reset —
+  // the request carries the bare new password with neither companion
+  // field, the backend's long-standing reset contract, so no
+  // validation can demand a value from a field that isn't rendered.
+  // For the Super Admin (field shown): all three blank = no password
+  // change (the trio is omitted from the request entirely, exactly
+  // like the old single blank field). If ANY of the three is filled,
+  // ALL three are required, the confirmation must match, and the
+  // backend verifies the current password against the edited
+  // account's stored hash before saving anything.
   const [editingUser, setEditingUser] = useState<SettingsUser | null>(null);
   const [editForm, setEditForm] = useState<NewUserValues>({
     firstName: "",
@@ -926,14 +933,20 @@ function UsersPanel({
       setEditError(t("Enter a valid email address."));
       return;
     }
-    // Password trio: all three blank = no change. Any one filled makes
-    // all three required; the new password keeps the creation minimum
-    // and the confirmation must match it (the backend re-checks both,
-    // and verifies the current password, before saving anything).
+    // Password fields: all blank = no change. For the Super Admin
+    // (Current Password shown) any one filled makes all three
+    // required; the new password keeps the creation minimum and the
+    // confirmation must match it (the backend re-checks both, and
+    // verifies the current password, before saving anything). For
+    // other roles the Current Password field is not rendered, so
+    // only the New + Confirm pair engages the change and the
+    // current-password requirement never applies to them.
     const { currentPassword, newPassword, confirmPassword } = editPasswords;
-    const wantsPasswordChange = Boolean(currentPassword || newPassword || confirmPassword);
+    const wantsPasswordChange = isSuperAdmin
+      ? Boolean(currentPassword || newPassword || confirmPassword)
+      : Boolean(newPassword || confirmPassword);
     if (wantsPasswordChange) {
-      if (!currentPassword) {
+      if (isSuperAdmin && !currentPassword) {
         setEditError(t("Enter the current password."));
         return;
       }
@@ -973,7 +986,13 @@ function UsersPanel({
         role: editForm.role,
         isActive: editForm.isActive,
         ...(wantsPasswordChange
-          ? { password: newPassword, currentPassword, confirmPassword }
+          ? isSuperAdmin
+            ? { password: newPassword, currentPassword, confirmPassword }
+            : // No Current Password field for other roles: the bare
+              // new password alone rides the request (the backend's
+              // admin-reset contract — neither companion field is
+              // sent, so its trio verification never engages).
+              { password: newPassword }
           : {}),
         ...(requirementChanged ? { twoFactorRequired: editTwoFactorRequired } : {}),
       });
@@ -1225,6 +1244,11 @@ function UsersPanel({
                   onChange={(event) => setEditForm({ ...editForm, email: event.target.value })}
                 />
               </div>
+              {/* Current Password — Super Admin only (owner's order,
+                  2026-12-08). Other roles never see this field; their
+                  password change rides the bare-password reset path
+                  in submitEditForm instead. */}
+              {isSuperAdmin && (
               <div className="sm:col-span-2">
                 <SettingsInput
                   label="Current Password"
@@ -1241,6 +1265,7 @@ function UsersPanel({
                   onChange={(event) => setEditPasswords({ ...editPasswords, currentPassword: event.target.value })}
                 />
               </div>
+              )}
               <div className="sm:col-span-2">
                 <SettingsInput
                   label="New Password"
