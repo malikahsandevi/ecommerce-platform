@@ -5,6 +5,7 @@ const { deriveModule } = require('./activityController');
 // Registered so Order's coupon populate can resolve its code.
 require('../models/Coupon');
 const { getAllRoleNames, getEffectivePermissions } = require('../utils/permissions');
+const { logActivity, actorExtra } = require('../utils/activity');
 const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
@@ -503,9 +504,12 @@ const deleteUser = async (req, res) => {
 //          for this save — a 2FA reset is a Settings → Users & Roles
 //          write like any other staff administration). Clearing the
 //          secret + flag means the account enrols again at its next
-//          sign-in: mandatory enrolment happens in the login flow
-//          itself, so a reset can never leave an account without 2FA
-//          for longer than until its next login.
+//          sign-in WHILE enforcement is on: mandatory enrolment
+//          happens in the login flow itself, so a reset can never
+//          leave an account without 2FA for longer than until its
+//          next login. While the store-wide switch (Settings →
+//          Users & Roles) is OFF, the account simply signs in with
+//          its password until enforcement returns.
 const resetUserTwoFactor = async (req, res) => {
     try {
         const target = await User.findOne({ _id: req.params.id, ...NOT_DELETED }).select('+twoFactorSecret');
@@ -535,6 +539,16 @@ const resetUserTwoFactor = async (req, res) => {
         // enrol again at their next sign-in.
         target.twoFactorRecoveryCodes = [];
         await target.save();
+
+        // A 2FA reset is a security-relevant staff administration —
+        // it is written to the ActivityLog like the enforcement
+        // switch's changes (owner's order, 2026-12-08).
+        await logActivity(
+            'STATUS_CHANGE',
+            `${req.user.email} turned off two-factor authentication for ${target.email} (authenticator and recovery codes cleared)`,
+            { customerId: target._id },
+            actorExtra(req, 'Users', 'user', target._id),
+        );
 
         const user = await User.findById(target._id).select('-password');
         await User.withCodes(user);

@@ -23,6 +23,7 @@ const {
     remainingRecoveryCodes,
 } = require('../utils/recoveryCodes');
 const { logActivity } = require('../utils/activity');
+const { isTwoFactorRequired } = require('../utils/twoFactorPolicy');
 
 // Accept codes from the neighbouring 30-second steps as well, to absorb
 // clock drift between the server and the admin's phone.
@@ -241,6 +242,19 @@ const loginAdmin = async (req, res) => {
                     return res.status(accessError.status).json({ message: accessError.message });
                 }
 
+                // Two-factor enforcement (owner's order, 2026-12-08):
+                // the store-wide switch in Settings → Users & Roles.
+                // Read fresh on EVERY login (utils/twoFactorPolicy —
+                // no cache), so a Super Admin's change applies at the
+                // very next sign-in. OFF: the password alone signs
+                // staff in — no TOTP step for enrolled accounts and
+                // no forced enrolment for the rest. Enrolments are
+                // left untouched, so turning it back ON restores the
+                // full flow below exactly as it was.
+                if (!(await isTwoFactorRequired())) {
+                    return res.json(await sessionPayload(adminUser));
+                }
+
                 // Two-factor on: the password alone earns only a 5-minute
                 // temp token — the session token waits for the TOTP code.
                 if (adminUser.twoFactorEnabled) {
@@ -250,14 +264,15 @@ const loginAdmin = async (req, res) => {
                     });
                 }
 
-                // Two-factor NOT set up yet: enrolment is mandatory for
+                // Two-factor NOT set up yet (and enforcement ON — the
+                // OFF case returned above): enrolment is mandatory for
                 // every staff account (Ahsan's order — "har admin ka 2F
                 // auth bhi ho"), so the password alone earns only an
                 // enrolment temp token. The session token waits until
                 // the account enrols and confirms a live code in this
-                // same sign-in (see the enroll endpoints below). There
-                // is no skip: a staff account without 2FA never gets a
-                // session from this endpoint.
+                // same sign-in (see the enroll endpoints below). While
+                // enforcement is on there is no skip: a staff account
+                // without 2FA never gets a session from this endpoint.
                 return res.json({
                     twoFactorSetupRequired: true,
                     tempToken: await generateTwoFactorEnrollToken(adminUser._id),

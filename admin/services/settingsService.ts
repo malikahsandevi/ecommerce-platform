@@ -566,6 +566,29 @@ export const settingsService = {
     });
     return data;
   },
+
+  /** Staff two-factor enforcement (owner's order, 2026-12-08) — the
+   *  on/off switch rendered in Settings → Users & Roles: whether
+   *  staff logins must pass the second factor. Behind the Settings
+   *  entry lock like every full Settings read, Super Admin only. */
+  async getTwoFactorSettings(): Promise<TwoFactorSettingsState> {
+    const { data } = await apiClient.get<TwoFactorSettingsState>("/settings/two-factor");
+    return data;
+  },
+
+  /** Two-factor enforcement — save the switch (Settings save:
+   *  per-save password check, Super Admin only). Returns the fresh
+   *  state; the change applies at the very next staff sign-in. */
+  async updateTwoFactorSettings(
+    required: boolean,
+    securityPassword: string,
+  ): Promise<TwoFactorSettingsState> {
+    const { data } = await apiClient.put<TwoFactorSettingsState>("/settings/two-factor", {
+      required,
+      securityPassword,
+    });
+    return data;
+  },
 };
 
 /** Unpaid-order expiry state served by GET /settings/order-expiry. */
@@ -579,6 +602,11 @@ export interface OrderExpiryState {
     cancelled: number;
     skipped: number;
   } | null;
+}
+
+/** Staff two-factor enforcement state served by GET /settings/two-factor. */
+export interface TwoFactorSettingsState {
+  required: boolean;
 }
 
 /** Automatic-backup schedule state served by GET /settings/backup/schedule. */

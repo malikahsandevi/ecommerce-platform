@@ -69,6 +69,7 @@ import { LANGUAGE_OPTIONS, applyLanguage, useLanguage } from "@/services/i18n";
 import ThemePalettePicker from "./ThemePalettePicker";
 import BackupPanel from "./BackupPanel";
 import OrderExpiryPanel from "./OrderExpiryPanel";
+import TwoFactorPanel from "./TwoFactorPanel";
 import ShippingCentrePanel from "./ShippingCentrePanel";
 
 type ObjectData = Record<string, unknown>;
@@ -1077,7 +1078,7 @@ function UsersPanel({
               ? formatDetailDateTime(detailActivity.lastLoginAt)
               : t("Never")
             : "—",
-          "Two-Factor Auth": detailUser.twoFactorEnabled ? t("On") : t("Off"),
+          "Two-Factor Auth": detailUser.twoFactorEnabled ? t("Enrolled") : t("Not enrolled"),
         },
       }
     : null;
@@ -1509,6 +1510,34 @@ function UsersPanel({
             >
               {t("Edit User")}
             </Button>
+            {/* Turn off 2FA for this user (Super Admin only): the
+                per-user half of the 2FA controls — shown where there
+                is an enrolment to clear (staff account, 2FA on, not
+                your own account: a self-reset from inside a session
+                is refused by the API too). The page handler runs the
+                confirm dialog + the Settings Lock per-save password
+                check, exactly like the row action. */}
+            {detailUser.role !== "Customer" &&
+              detailUser.twoFactorEnabled &&
+              !(
+                Boolean(sessionUserId) &&
+                String(sessionUserId) === String(detailUser._id)
+              ) && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  icon={ShieldOff}
+                  fullWidth
+                  disabled={!isSuperAdmin}
+                  onClick={() => {
+                    const id = detailUser._id;
+                    closeUserDetail();
+                    onResetUserTwoFactor(id);
+                  }}
+                >
+                  {t("Turn off 2FA for this user")}
+                </Button>
+              )}
             <Button
               variant="danger"
               size="md"
@@ -1615,11 +1644,20 @@ function UsersPanel({
       />
     )}
 
+    {/* Two-factor enforcement switch (owner's order, 2026-12-08):
+        the store-wide on/off for mandatory staff 2FA lives in THIS
+        section — it governs staff sign-ins, like everything else
+        here — not on the Security tab. Super-Admin-only; the panel
+        itself renders the standing permission notice for other
+        roles. */}
+    <div className="mt-3">
+      <TwoFactorPanel />
+    </div>
+
     <RolePermissionsPanel onRolesLoaded={setKnownRoles} />
     </>
   );
 }
-
 const MATRIX_ACTIONS = ["view", "create", "edit", "delete", "export"] as const;
 
 // The Export column is special (Ahsan's rule): the right exists only

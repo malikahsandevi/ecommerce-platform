@@ -301,7 +301,7 @@ export default function SettingsPage() {
     const confirmed = await confirmDialog({
       title: t("Reset two-factor authentication?"),
       message: t(
-        "This clears the authenticator setup for {email}. They will set up two-factor authentication again at their next sign-in — there is no way to sign in without it.",
+        "This clears the authenticator setup for {email}. While two-factor authentication is required, they will set it up again at their next sign-in.",
       ).replace("{email}", target?.email || "this user"),
       confirmLabel: t("Reset 2FA"),
       variant: "danger",
@@ -320,7 +320,7 @@ export default function SettingsPage() {
       setUsers((currentUsers) =>
         currentUsers.map((user) => (user._id === id ? { ...user, ...updated } : user)),
       );
-      toast.success(t("Two-factor authentication has been reset. It will be set up again at the next sign-in."));
+      toast.success(t("Two-factor authentication has been reset for this user."));
     } catch (resetError) {
       toast.error(extractApiError(resetError));
     }
