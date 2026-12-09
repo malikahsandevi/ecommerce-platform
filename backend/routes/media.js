@@ -482,6 +482,34 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
     });
 });
 
+// The register body's optimization claim, made honest against
+// Cloudinary's VERIFIED byte size before it is stored. 'optimized'
+// is only honoured when the claimed original is genuinely larger
+// than the stored file — the saved % is then computed here, from
+// the verified size, never taken from the client. 'optimal' records
+// that the optimizer ran and kept the original (its size IS the
+// stored size). Anything else (no claim, a claim that contradicts
+// the verified size) stores nothing: an unmarked record.
+const optimizationForRegister = (claim, storedBytes) => {
+    if (!claim || typeof claim !== 'object') return undefined;
+    if (claim.outcome === 'optimized') {
+        const originalSize = Number(claim.originalSize);
+        if (Number.isFinite(originalSize) && storedBytes > 0 && originalSize > storedBytes) {
+            return {
+                status: 'optimized',
+                originalSize,
+                savedPercent: Math.round((1 - storedBytes / originalSize) * 100),
+                at: new Date(),
+            };
+        }
+        return undefined;
+    }
+    if (claim.outcome === 'optimal') {
+        return { status: 'optimal', originalSize: storedBytes, savedPercent: 0, at: new Date() };
+    }
+    return undefined;
+};
+
 // POST /api/media/register — creates the Media record for a file the
 // browser already uploaded directly to Cloudinary. The client only says
 // WHERE the file went (publicId); every fact stored (URL, size, format,
@@ -489,7 +517,7 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
 // register a record that lies about the file.
 router.post('/register', protect, requireStaff, requirePermission('Media', 'create'), async (req, res) => {
     try {
-        const { publicId, resourceType, originalName, mimeType, title, altText, description, status, cloudName, entry: entrySlug, purpose, entityType, visibility: visibilityOverride, usage } = req.body || {};
+        const { publicId, resourceType, originalName, mimeType, title, altText, description, status, cloudName, entry: entrySlug, purpose, entityType, visibility: visibilityOverride, usage, optimization: optimizationClaim } = req.body || {};
 
         if (!publicId || typeof publicId !== 'string') {
             return res.status(400).json({ message: 'publicId is required.' });
@@ -624,6 +652,9 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             altText: (altText && String(altText).trim()) || storedOriginalName,
             description: description || '',
             status: ['published', 'draft', 'archived'].includes(status) ? status : 'published',
+            // Set only when the upload carried an optimizer outcome
+            // that the verified size backs up (see the helper above).
+            optimization: optimizationForRegister(optimizationClaim, resource.bytes || 0),
         });
 
         res.status(201).json(media);
@@ -899,6 +930,7 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
         const oldUrl = media.url;
         const oldPath = media.path;
         const oldMimeType = media.mimeType;
+        const oldSize = media.size;
         // The entry the OLD asset lives on — its destroy must run
         // against that account, not the replacement's.
         const oldEntry = await entryForMedia(media);
@@ -922,6 +954,28 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
             };
         }
         media.storageType = 'cloud';
+        // Optimization bookkeeping: this endpoint exists for the
+        // optimizer's replace, and the size drop is server-verified —
+        // the record's own previous size against the replacement's
+        // real bytes. A smaller replacement marks the record
+        // optimized; the recorded original is the TRUE original (an
+        // earlier optimization's originalSize wins over the
+        // intermediate size), so the saved % is always measured
+        // against the file the library originally held.
+        if (typeof oldSize === 'number' && typeof media.size === 'number' && media.size < oldSize) {
+            const trueOriginal =
+                media.optimization?.status === 'optimized' &&
+                typeof media.optimization.originalSize === 'number' &&
+                media.optimization.originalSize > oldSize
+                    ? media.optimization.originalSize
+                    : oldSize;
+            media.optimization = {
+                status: 'optimized',
+                originalSize: trueOriginal,
+                savedPercent: Math.round((1 - media.size / trueOriginal) * 100),
+                at: new Date(),
+            };
+        }
         await media.save();
 
         // Rewrite every stored reference to the old URL so nothing keeps
@@ -958,6 +1012,41 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
             }
         }
 
+        await Media.withCodes([media]);
+        res.json(media);
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+});
+
+// PUT /api/media/:id/optimization — record that the optimizer RAN on
+// this image and kept the original because the processed file was not
+// smaller ("already optimal"). This is the one optimization state the
+// server cannot verify from bytes (nothing changed), so it accepts
+// only the 'optimal' outcome, attested by the staff tool that ran the
+// pipeline (the Edit Media panel, the library's Optimize action).
+// 'optimized' is never set here — it is derived from a verified size
+// drop in /register and PUT /:id/file — and an already-optimized
+// record is never downgraded to 'optimal'.
+router.put('/:id/optimization', protect, requirePermission('Media', 'edit'), async (req, res) => {
+    try {
+        const media = await Media.findOne({ _id: req.params.id, ...NOT_DELETED });
+        if (!media) return res.status(404).json({ message: 'Not found' });
+        if (!String(media.mimeType || '').startsWith('image/')) {
+            return res.status(400).json({ message: 'Optimization applies to images only.' });
+        }
+        if (req.body?.status !== 'optimal') {
+            return res.status(400).json({ message: 'Only the already-optimal outcome can be recorded here.' });
+        }
+        if (media.optimization?.status !== 'optimized') {
+            media.optimization = {
+                status: 'optimal',
+                originalSize: media.size,
+                savedPercent: 0,
+                at: new Date(),
+            };
+            await media.save();
+        }
         await Media.withCodes([media]);
         res.json(media);
     } catch (error) {

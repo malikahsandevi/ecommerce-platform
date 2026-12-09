@@ -1,0 +1,104 @@
+// Image optimization state (2026-12-09): a Media record carries an
+// `optimization` outcome ONLY when the optimizer actually ran —
+// 'optimized' is derived server-side from a verified size drop
+// (/register, PUT /:id/file), and 'optimal' ("ran, original kept")
+// is recorded through PUT /:id/optimization. These tests cover the
+// parts that need no Cloudinary round-trip: the mark-optimal
+// endpoint's contract and the model's absent-by-default shape. The
+// register/replace derivations are covered by the local-stack proof
+// (they read the file's real bytes back from Cloudinary).
+const { api, seedIds, bearer, staffLogin } = require('./helpers');
+const Media = require('../models/Media');
+
+let saToken;
+let ids;
+
+const makeMedia = (overrides = {}) =>
+    Media.create({
+        filename: 'opt-test.jpg',
+        originalName: 'opt-test.jpg',
+        url: 'https://example.test/opt-test.jpg',
+        path: 'ecommerce-media/library/opt-test',
+        mimeType: 'image/jpeg',
+        size: 1000,
+        extension: 'jpg',
+        uploadedBy: ids.sa,
+        ...overrides,
+    });
+
+beforeAll(async () => {
+    ids = seedIds();
+    saToken = await staffLogin(ids.saEmail, ids.password);
+});
+
+describe('media optimization state', () => {
+    test('a fresh record carries no optimization state at all', async () => {
+        const media = await makeMedia();
+        const stored = await Media.findById(media._id).lean();
+        expect(stored.optimization).toBeUndefined();
+    });
+
+    test('PUT /:id/optimization records the already-optimal outcome', async () => {
+        const media = await makeMedia();
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimal' });
+        expect(res.status).toBe(200);
+        expect(res.body.optimization.status).toBe('optimal');
+        expect(res.body.optimization.originalSize).toBe(1000);
+        expect(res.body.optimization.savedPercent).toBe(0);
+        expect(res.body.optimization.at).toBeTruthy();
+
+        const stored = await Media.findById(media._id).lean();
+        expect(stored.optimization.status).toBe('optimal');
+    });
+
+    test('the endpoint refuses to record an optimized outcome (that state is size-verified only)', async () => {
+        const media = await makeMedia();
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimized', originalSize: 5000 });
+        expect(res.status).toBe(400);
+        const stored = await Media.findById(media._id).lean();
+        expect(stored.optimization).toBeUndefined();
+    });
+
+    test('an already-optimized record is never downgraded to optimal', async () => {
+        const media = await makeMedia({
+            optimization: { status: 'optimized', originalSize: 4000, savedPercent: 75, at: new Date() },
+        });
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimal' });
+        expect(res.status).toBe(200);
+        expect(res.body.optimization.status).toBe('optimized');
+        expect(res.body.optimization.originalSize).toBe(4000);
+        expect(res.body.optimization.savedPercent).toBe(75);
+    });
+
+    test('non-image records and missing records are refused', async () => {
+        const doc = await makeMedia({ mimeType: 'application/pdf', extension: 'pdf' });
+        const resDoc = await api()
+            .put(`/api/media/${doc._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimal' });
+        expect(resDoc.status).toBe(400);
+
+        const resMissing = await api()
+            .put('/api/media/64b64c2f2f2f2f2f2f2f2f2f/optimization')
+            .set(bearer(saToken))
+            .send({ status: 'optimal' });
+        expect(resMissing.status).toBe(404);
+    });
+
+    test('the endpoint requires a staff token', async () => {
+        const media = await makeMedia();
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .send({ status: 'optimal' });
+        expect(res.status).toBe(401);
+    });
+});

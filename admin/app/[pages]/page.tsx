@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
   XCircle,
+  Zap,
 } from "lucide-react";
 
 import PermissionNotice from "@/components/ui/PermissionNotice";
@@ -37,6 +38,8 @@ import { OrderShipmentSection } from "@/components/models/OrderShipmentSection";
 import { OrderPrintSection } from "@/components/models/OrderPrintDocument";
 import { OrderRefundSection } from "@/components/models/OrderRefundSection";
 import { ReviewReplySection } from "@/components/models/ReviewReplySection";
+import MediaOptimizationSection from "@/components/models/MediaOptimizationSection";
+import { optimizeExistingMedia } from "@/services/imageOptimizer";
 import { ProductImportModal } from "@/components/models/ProductImportModal";
 import type { ProductReview } from "@/config/reviewConfig";
 import { trackingNumberPrompt } from "@/components/models/TrackingNumberPrompt";
@@ -529,6 +532,7 @@ const BULK_ACTIONS: Record<string, BulkActionDef[]> = {
     { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
   ],
   media: [
+    { id: "bulk-optimize", label: "Optimize", icon: Zap, permission: "edit" },
     { id: "bulk-delete", label: "Delete", icon: Trash2, permission: "delete" },
     { id: "bulk-export", label: "Export Selected", icon: Download, permission: "export" },
   ],
@@ -1459,6 +1463,46 @@ const PageLayout: React.FC = () => {
     }
   }, [user, pathname, Route, selectedIds, t]);
 
+  // Media bulk Optimize: run the shared optimizer pipeline on each
+  // selected image, one by one (each is a fetch → process → upload →
+  // replace round trip). The summary toast states the real tally —
+  // optimized / already optimal / failed / skipped — and the reload
+  // shows the persisted state in the Optimization column.
+  const handleBulkOptimize = useCallback(async () => {
+    const rows = items.filter((item) =>
+      selectedIds.has(String(item._id || item.id)),
+    );
+    if (!rows.length) return;
+    setIsSaving(true);
+    let optimized = 0;
+    let optimal = 0;
+    let failed = 0;
+    let skipped = 0;
+    try {
+      for (const row of rows) {
+        const result = await optimizeExistingMedia(row);
+        if (result.outcome === "optimized") optimized += 1;
+        else if (result.outcome === "optimal") optimal += 1;
+        else if (result.outcome === "failed") failed += 1;
+        else skipped += 1;
+      }
+    } finally {
+      setIsSaving(false);
+    }
+    const parts: string[] = [];
+    if (optimized) parts.push(t("{count} optimized").replace("{count}", String(optimized)));
+    if (optimal) parts.push(t("{count} already optimal").replace("{count}", String(optimal)));
+    if (skipped) parts.push(t("{count} skipped").replace("{count}", String(skipped)));
+    if (failed) parts.push(t("{count} failed").replace("{count}", String(failed)));
+    if (failed && !optimized && !optimal) {
+      toast.error(parts.join(" · ") || t("Optimization failed."));
+    } else {
+      toast.success(parts.join(" · "));
+    }
+    setSelectedIds(new Set());
+    reload();
+  }, [items, selectedIds, reload, t]);
+
   const handleBulkAction = useCallback(
     async (btnId: string) => {
       if (btnId === "bulk-clear") {
@@ -1466,6 +1510,7 @@ const PageLayout: React.FC = () => {
         return;
       }
       if (btnId === "bulk-count") return;
+      if (btnId === "bulk-optimize") return handleBulkOptimize();
       if (btnId === "bulk-delete") return handleBulkDelete();
       if (btnId === "bulk-export") return handleExportSelected();
       if (btnId === "bulk-publish") return runBulk("status", "published", { status: "published" });
@@ -1490,7 +1535,7 @@ const PageLayout: React.FC = () => {
         return runBulk("status", "updated", { status });
       }
     },
-    [handleBulkDelete, handleExportSelected, runBulk, selectedIds, t],
+    [handleBulkDelete, handleBulkOptimize, handleExportSelected, runBulk, selectedIds, t],
   );
 
   const handleBtnClick = useCallback(
@@ -1968,6 +2013,9 @@ const PageLayout: React.FC = () => {
               title: item.title,
               description: item.description,
               status: item.status,
+              // The upload panel's optimizer outcome for this file
+              // (the backend verifies it against the real size).
+              optimization: item.optimization,
             });
             uploaded++;
           }
@@ -2622,7 +2670,18 @@ const PageLayout: React.FC = () => {
         editLabel={t("Edit {route}").replace("{route}", t(Route))}
         deleteLabel={t("Delete {route}").replace("{route}", t(Route))}
         extraSections={
-          isCategoriesPage && selectedRawRow ? (
+          isMediaPage &&
+          selectedRawRow &&
+          String(selectedRawRow.mimeType || "").startsWith("image/") ? (
+            <MediaOptimizationSection
+              record={selectedRawRow}
+              canEdit={canEdit}
+              onChanged={(updated) => {
+                setSelectedRawRow(updated as unknown as Row);
+                reload();
+              }}
+            />
+          ) : isCategoriesPage && selectedRawRow ? (
             <CategorySubcategoriesSection
               parentId={String(selectedRawRow._id || selectedRawRow.id)}
               items={categoryRows}

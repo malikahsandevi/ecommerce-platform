@@ -867,6 +867,26 @@ export const mediaService = {
       title: data.title || file.name,
       description: data.description || '',
       status: data.status || 'published',
+      // The optimizer's outcome for THIS upload, when the upload
+      // panel ran it: { outcome: 'optimized', originalSize } when a
+      // processed (smaller) file is what is being uploaded, or
+      // { outcome: 'optimal' } when the pipeline ran and kept the
+      // original. The backend verifies it against the file's real
+      // size before storing anything.
+      ...(data.optimization ? { optimization: data.optimization } : {}),
+    });
+    return res.data;
+  },
+
+  /**
+   * Records that the optimizer ran on this image and kept the
+   * original because the processed file was not smaller — the
+   * "already optimal" state the library shows. The file itself does
+   * not change; only the outcome is stored.
+   */
+  markOptimal: async (id: string) => {
+    const res = await apiClient.put(`/media/${id}/optimization`, {
+      status: 'optimal',
     });
     return res.data;
   },

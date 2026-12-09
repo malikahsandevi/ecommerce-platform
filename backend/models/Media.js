@@ -132,6 +132,25 @@ const mediaSchema = new mongoose.Schema({
     type: Number, 
     default: 0 
   },
+
+  // Image optimization outcome — written ONLY by the paths that
+  // actually run the optimizer (routes/media.js): 'optimized' means
+  // the stored file is a processed version of a larger original
+  // (originalSize = the original's bytes; savedPercent = how much
+  // smaller the stored file is than that original); 'optimal' means
+  // the optimizer ran and the original was already as small as the
+  // pipeline could make it, so the original was kept. Absent
+  // entirely on records the optimizer never touched — the admin
+  // shows no optimization badge for those, never a guessed one.
+  optimization: {
+    type: new mongoose.Schema({
+      status: { type: String, enum: ['optimized', 'optimal'], required: true },
+      originalSize: { type: Number },
+      savedPercent: { type: Number },
+      at: { type: Date, default: Date.now }
+    }, { _id: false }),
+    default: undefined
+  },
   
   // Timestamps
   createdAt: { 

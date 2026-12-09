@@ -1,6 +1,6 @@
 // components/ui/CreateTable.tsx
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Pencil, Trash2, Zap } from "lucide-react";
 import { AvatarViewerTrigger } from "@/components/ui/AvatarViewer";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
 import { RowCheckbox } from "@/components/ui/RowCheckbox";
@@ -564,6 +564,39 @@ export function CreateTable<T extends Record<string, any>>({
                       return (
                         <td key={String(colKey) + idx} className={`px-2 py-2.5 align-middle overflow-hidden ${alignClass}`}>
                           <StatusPill status={rawValue} />
+                        </td>
+                      );
+                    }
+
+                    // 2b. Optimization Column (Media library) — the
+                    // optimizer's PERSISTED state, so the library says
+                    // at a glance which images it shrank: a green ⚡
+                    // pill with the saved % for a verified
+                    // "Optimized −N%", a neutral pill for "Already
+                    // optimal" (ran, original kept), and plain muted
+                    // text for "Not optimized" / "—" — three states
+                    // that can never be mistaken for one another.
+                    if (colKeyStr === "optimization") {
+                      const text =
+                        rawValue !== undefined && rawValue !== null && rawValue !== ""
+                          ? String(rawValue)
+                          : "—";
+                      return (
+                        <td key={String(colKey) + idx} className={`px-2 py-2.5 align-middle overflow-hidden ${alignClass}`}>
+                          {text.startsWith("Optimized") ? (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 rounded-full border text-[10px] font-bold bg-emerald-500/10 text-emerald-600 border-emerald-500/25">
+                              <Zap className="w-3 h-3 fill-current" />
+                              {text}
+                            </span>
+                          ) : text === "Already optimal" ? (
+                            <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full border text-[10px] font-bold bg-[var(--surface)] text-[var(--text-soft)] border-[var(--border)]">
+                              {t(text)}
+                            </span>
+                          ) : (
+                            <span className="whitespace-nowrap text-[var(--text-muted)]">
+                              {text === "—" ? "—" : t(text)}
+                            </span>
+                          )}
                         </td>
                       );
                     }

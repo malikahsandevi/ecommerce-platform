@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Trash2,
   Check,
+  CheckCircle2,
   Lock,
   Zap,
   Loader2,
@@ -22,6 +23,7 @@ import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { mediaService, purposeFromAssetUrl } from "@/services/resourceRegistry";
+import { canvasProcessImage, processedNameFor } from "@/services/imageOptimizer";
 import { useLanguage } from "@/services/i18n";
 
 /** One product in the Edit Media panel's "Used In" list. */
@@ -99,6 +101,24 @@ export interface MediaItem {
   procKey?: string;
   /** Processing was attempted for the current settings and failed. */
   procFailed?: boolean;
+  /**
+   * The record's PERSISTED optimization state (edit mode, read from
+   * the Media record): the verified outcome of an earlier optimizer
+   * run. Absent/null when the optimizer never touched this record —
+   * the panel then shows no saved state, never a guessed one.
+   */
+  savedOptimization?: {
+    status?: string;
+    originalSize?: number;
+    savedPercent?: number;
+    at?: string;
+  } | null;
+  /**
+   * Save-time optimizer outcome claim (add mode): set on the payload
+   * handed to onSave so registration can store the state — the
+   * backend verifies it against the uploaded file's real size.
+   */
+  optimization?: { outcome: "optimized" | "optimal"; originalSize?: number };
 }
 
 interface MediaHandlerModalProps {
@@ -175,90 +195,10 @@ const targetMimeFor = (item: MediaItem): string | null => {
   return null;
 };
 
-const processedNameFor = (name: string, mime: string): string => {
-  const ext =
-    mime === "image/webp" ? ".webp" : mime === "image/jpeg" ? ".jpg" : ".png";
-  const base = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name;
-  return `${base}${ext}`;
-};
-
-/**
- * The encoder quality handed to canvas.toBlob — the optimizer's one
- * locked quality level. It is NOT 1.0, deliberately: in Chrome a WebP
- * quality of 1.0 switches the encoder into LOSSLESS mode, whose
- * output is several times LARGER than any lossy source photo
- * (measured on this pipeline: a 3.3 MB camera JPEG "converted" to a
- * 10.9 MB WebP after ~54 s of encoding; a 71 KB WebP became 303 KB).
- * The processed file then never beats the original, the never-grow
- * rule keeps the original every time, and the optimizer observably
- * does nothing — the defect the owner reported. 0.95 is the top of
- * the lossy range: visually indistinguishable from the source and
- * genuinely smaller. PNG ignores the quality argument (its encode is
- * always lossless); JPEG follows the same constant so its same-format
- * re-encode can also come out smaller than a typical camera file.
- */
-const ENCODE_QUALITY = 0.95;
-
-/**
- * Long-edge cap for processed output, in pixels (the settled rule:
- * quality never drops — dimensions/size may). Phone and camera
- * photos now run 4000px+, and no storefront slot displays anywhere
- * near that; capping the long edge at 2560px is what makes the size
- * win decisive on high-resolution photos and keeps the encode fast.
- * Images already smaller are never enlarged.
- */
-const MAX_DIMENSION = 2560;
-
-/**
- * Re-encodes an image through a canvas at the optimizer's locked
- * maximum quality (see ENCODE_QUALITY), shrinking the long edge to
- * MAX_DIMENSION when the source is larger. The export also strips
- * embedded metadata (EXIF and friends), which is part of the saving.
- */
-const canvasProcessImage = (file: File, targetMime: string): Promise<Blob | null> =>
-  new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const scale = Math.min(
-          1,
-          MAX_DIMENSION / Math.max(img.naturalWidth, img.naturalHeight),
-        );
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          URL.revokeObjectURL(url);
-          resolve(null);
-          return;
-        }
-        if (targetMime === "image/jpeg") {
-          // JPEG has no alpha — flatten transparency onto white.
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (blob) => {
-            URL.revokeObjectURL(url);
-            resolve(blob);
-          },
-          targetMime,
-          ENCODE_QUALITY,
-        );
-      } catch {
-        URL.revokeObjectURL(url);
-        resolve(null);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-    img.src = url;
-  });
+// The optimizer's engine (canvasProcessImage, processedNameFor and
+// the locked quality/dimension constants) lives in
+// services/imageOptimizer.ts, shared with the Media library's
+// Optimize actions — one pipeline everywhere.
 
 /** Circular tick — filled orange with a white check, or a hollow ring. */
 const TickCircle: React.FC<{ on: boolean; onSurface?: boolean }> = ({
@@ -365,6 +305,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             mediaCategory: initialData.mediaCategory || "image",
             status: initialData.status || "published",
             opt: { ...DEFAULT_OPT },
+            savedOptimization: initialData.optimization ?? null,
           },
         ]);
         setSelectedIndex(0);
@@ -917,10 +858,17 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         // (same record, same code — every link keeps working, and the
         // backend rewrites stored URL references + destroys the old
         // asset). Only then does the normal details save proceed.
+        let keptByOptimizer = false;
         if (currentItem.mediaCategory === "image" && currentItem.file) {
           const mime = targetMimeFor(currentItem);
           if (mime) {
             const blob = await getProcessedBlob(currentItem, mime);
+            if (blob && blob.size >= currentItem.file.size) {
+              // The pipeline ran and the never-grow rule kept the
+              // original — the "already optimal" outcome, recorded
+              // on the record below so the library can show it.
+              keptByOptimizer = true;
+            }
             if (blob && blob.size < currentItem.file.size) {
               const optimizedFile = new File(
                 [blob],
@@ -959,6 +907,16 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             }
           }
         }
+        if (keptByOptimizer && currentItem.savedOptimization?.status !== "optimized") {
+          // Record the already-optimal outcome (best effort — the
+          // details save below proceeds either way). A failed
+          // processing run never reaches here: it records nothing.
+          try {
+            await mediaService.markOptimal(String(currentItem.id));
+          } catch {
+            /* the state simply stays unrecorded */
+          }
+        }
         // The fetched File must not travel upward — the page treats an
         // item WITH a file as a brand-new upload.
         const { file: _fetchedFile, ...details } = itemToSave;
@@ -982,18 +940,28 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
       const payloads: MediaItem[] = [];
       for (const item of mediaList) {
         let file = item.file;
+        // The optimizer outcome this upload carries, so the new
+        // record is born with its verified state (the backend checks
+        // the claim against the uploaded file's real size): a
+        // smaller processed file → 'optimized' with the original's
+        // size; a processed-but-not-smaller run → 'optimal'; a
+        // failed run → no claim at all.
+        let optimization: MediaItem["optimization"];
         if (file && item.mediaCategory === "image") {
           const mime = targetMimeFor(item);
           if (mime) {
             const blob = await getProcessedBlob(item, mime);
             if (blob && blob.size < file.size) {
+              optimization = { outcome: "optimized", originalSize: file.size };
               file = new File([blob], processedNameFor(file.name, mime), {
                 type: mime,
               });
+            } else if (blob) {
+              optimization = { outcome: "optimal" };
             }
           }
         }
-        payloads.push({ ...item, file });
+        payloads.push({ ...item, file, optimization });
       }
       onSave(payloads);
     } finally {
@@ -1204,15 +1172,38 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
 
   const badgeOf = (item: MediaItem) => {
     if (item.mediaCategory !== "image" || !item.file) return null;
+    // Every processed state carries its own badge, so a thumbnail
+    // always says what will happen to the file: green ⚡ + format +
+    // saved % when it will be optimized, a neutral "Optimal" when
+    // the original is being kept, red "Failed" when processing
+    // failed. No badge = not processed yet.
+    if (item.procFailed) {
+      return (
+        <span className="absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+          {t("Failed")}
+        </span>
+      );
+    }
     const eff = effectiveOf(item);
-    // Only files that will actually be optimized carry a badge. A file
-    // staying original shows NO badge at all — the badge's absence is
-    // the signal.
-    if (!eff) return null;
+    if (!eff) {
+      if (keptOriginal(item)) {
+        return (
+          <span className="absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+            {t("Optimal")}
+          </span>
+        );
+      }
+      return null;
+    }
+    const pct =
+      eff.size !== undefined && item.file
+        ? Math.round((1 - eff.size / item.file.size) * 100)
+        : null;
     return (
       <span className="absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-full bg-green-600 px-1.5 py-0.5 text-[9px] font-semibold text-white">
         <Zap size={9} className="fill-current" />
         {MIME_LABEL[eff.type] || t("Optimized")}
+        {pct !== null && pct > 0 ? ` −${pct}%` : ""}
       </span>
     );
   };
@@ -1368,6 +1359,121 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     );
   };
 
+  /**
+   * The optimizer panel's status banner — ONE plain line, readable
+   * at a glance, saying what will happen to this image (or, in edit
+   * mode, what an earlier run already did to the record). The
+   * before/after box keeps the full numbers; this is the headline
+   * the owner asked for: did it optimize, or not, and by how much.
+   */
+  const renderOptStatusBanner = (
+    item: MediaItem | null,
+    bannerMode: "add" | "edit",
+  ) => {
+    if (!item || item.mediaCategory !== "image") return null;
+    const banner = (
+      tone: "green" | "red" | "neutral" | "pending",
+      Icon: React.ElementType,
+      text: string,
+      spin = false,
+    ) => (
+      <div
+        className={`flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${
+          tone === "green"
+            ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600"
+            : tone === "red"
+              ? "border-red-500/30 bg-red-500/10 text-red-500"
+              : tone === "pending"
+                ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
+        }`}
+      >
+        <Icon size={15} className={`shrink-0 ${spin ? "animate-spin" : ""}`} />
+        <span>{text}</span>
+      </div>
+    );
+
+    if (item.file) {
+      if (item.procFailed) {
+        return banner(
+          "red",
+          AlertCircle,
+          t("Optimization failed — the original file will be used."),
+        );
+      }
+      const eff = effectiveOf(item);
+      if (eff) {
+        if (eff.size !== undefined) {
+          const pct = Math.round((1 - eff.size / item.file.size) * 100);
+          return banner(
+            "green",
+            CheckCircle2,
+            t("Optimized: {from} → {to} (−{pct}%)")
+              .replace("{from}", formatBytes(item.file.size))
+              .replace("{to}", formatBytes(eff.size))
+              .replace("{pct}", String(Math.max(0, pct))) +
+              (bannerMode === "edit"
+                ? t(" — replaces the saved file on Save")
+                : ""),
+          );
+        }
+        return banner("pending", Loader2, t("Optimizing…"), true);
+      }
+      if (keptOriginal(item)) {
+        return banner(
+          "neutral",
+          Check,
+          bannerMode === "edit"
+            ? t("Already optimal — the saved file stays as it is.")
+            : t("Already optimal — the original file will be kept."),
+        );
+      }
+    }
+
+    // No live result this session — in edit mode the record's saved
+    // state still speaks for itself.
+    const saved = item.savedOptimization;
+    if (saved?.status === "optimized") {
+      const when = saved.at
+        ? new Date(saved.at).toLocaleDateString()
+        : "";
+      return banner(
+        "green",
+        CheckCircle2,
+        t("Optimized — saved {pct}% (was {size})")
+          .replace("{pct}", String(saved.savedPercent ?? 0))
+          .replace("{size}", formatBytes(saved.originalSize)) +
+          (when ? ` · ${when}` : ""),
+      );
+    }
+    if (saved?.status === "optimal") {
+      const when = saved.at
+        ? new Date(saved.at).toLocaleDateString()
+        : "";
+      return banner(
+        "neutral",
+        Check,
+        t("Already optimal — the original was kept.") +
+          (when ? ` · ${when}` : ""),
+      );
+    }
+
+    if (item.file) {
+      const opt = item.opt ?? DEFAULT_OPT;
+      if (!opt.convert && !opt.compress) {
+        return banner(
+          "neutral",
+          Info,
+          t("Optimization is off — the original file will be used."),
+        );
+      }
+      if (targetMimeFor(item)) {
+        return banner("pending", Loader2, t("Optimizing…"), true);
+      }
+    }
+    return null;
+  };
+
   const renderOptimizationPanel = (forcedOverlayText?: string) => {
     const imageItems = mediaList.filter(
       (item) => item.mediaCategory === "image" && item.file,
@@ -1426,6 +1532,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         </h3>
 
           <>
+            {renderOptStatusBanner(displayItem, "add")}
             {/* Scope */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-[var(--text-soft)]">
@@ -1891,6 +1998,8 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
               {t("NEW")}
             </span>
           </h3>
+
+          {renderOptStatusBanner(item, "edit")}
 
           {/* Convert */}
           <div className="flex items-center justify-between gap-3">

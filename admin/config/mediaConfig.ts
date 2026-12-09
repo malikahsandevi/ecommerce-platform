@@ -19,6 +19,14 @@ export interface MediaItem {
   isActive?: boolean;
   status?: string;
   createdAt?: string;
+  /** The optimizer's persisted outcome (backend Media.optimization):
+   *  absent when the optimizer never ran on this record. */
+  optimization?: {
+    status?: string;
+    originalSize?: number;
+    savedPercent?: number;
+    at?: string;
+  } | null;
 }
 
 const formatSize = (bytes?: number): string => {
@@ -43,6 +51,29 @@ const dimensionsText = (media: MediaItem): string =>
 
 const statusOf = (media: MediaItem): string =>
   media.status || (media.isActive === false ? "inactive" : "active");
+
+const isImage = (media: MediaItem): boolean =>
+  Boolean(media.mimeType?.startsWith("image/"));
+
+/**
+ * The optimization state as the library shows it, in plain words:
+ * a verified "Optimized −N%" for records the optimizer shrank, an
+ * "Already optimal" for records it checked and kept, an explicit
+ * "Not optimized" for images it never ran on (the owner's complaint
+ * was that these were indistinguishable), and a dash for files the
+ * optimizer does not apply to.
+ */
+const optimizationText = (media: MediaItem): string => {
+  if (!isImage(media)) return "—";
+  const opt = media.optimization;
+  if (opt?.status === "optimized") {
+    return typeof opt.savedPercent === "number"
+      ? `Optimized −${opt.savedPercent}%`
+      : "Optimized";
+  }
+  if (opt?.status === "optimal") return "Already optimal";
+  return "Not optimized";
+};
 
 export const mediaConfig = {
   routeTitle: "Media",
@@ -84,6 +115,7 @@ export const mediaConfig = {
     name: "Name",
     type: "Type",
     size: "Size",
+    optimization: "Optimization",
     dimensions: "Dimensions",
     status: "Status",
   },
@@ -104,6 +136,7 @@ export const mediaConfig = {
     name: displayName(media),
     type: media.mimeType || "—",
     size: formatSize(media.size),
+    optimization: optimizationText(media),
     dimensions: dimensionsText(media),
     status: statusOf(media),
   }),
@@ -121,6 +154,27 @@ export const mediaConfig = {
       "Media Type": media.mimeType || "—",
       Extension: media.extension || "—",
       Size: formatSize(media.size),
+      // The optimizer's state, in the same plain words as the
+      // library column — plus the original size and the date when
+      // the record carries a verified outcome.
+      ...(isImage(media)
+        ? {
+            Optimization:
+              media.optimization?.status === "optimized"
+                ? `Optimized — saved ${media.optimization.savedPercent ?? 0}%`
+                : media.optimization?.status === "optimal"
+                  ? "Already optimal — original kept"
+                  : "Not optimized",
+            ...(media.optimization?.status === "optimized"
+              ? {
+                  "Original Size": formatSize(media.optimization.originalSize),
+                  "Optimized On": media.optimization.at
+                    ? new Date(media.optimization.at).toLocaleDateString()
+                    : "—",
+                }
+              : {}),
+          }
+        : {}),
       Dimensions: dimensionsText(media),
       Storage: media.storageType || "—",
       "Alt Text": effectiveAlt(media) || "—",
