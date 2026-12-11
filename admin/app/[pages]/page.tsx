@@ -242,8 +242,6 @@ function withDynamicOptions(
           };
         }
         return field;
-      case "vendor":
-        return options.vendorOptions?.length ? { ...field, options: options.vendorOptions } : field;
       case "product":
         return options.productOptions?.length ? { ...field, options: options.productOptions } : field;
       case "items":
@@ -269,32 +267,6 @@ function withDynamicOptions(
         return field;
     }
   });
-}
-
-/**
- * Products must belong to a vendor (the schema requires it) but the config has
- * no vendor picker, so add one whenever the route supplies vendor options.
- */
-function ensureVendorField(
-  fields: FormField[],
-  options: EntityOptions,
-  t: (key: string) => string,
-): FormField[] {
-  if (!options.vendorOptions?.length) return fields;
-  if (fields.some((field) => field.name === "vendor")) return fields;
-
-  return [
-    ...fields,
-    {
-      name: "vendor",
-      label: t("Vendor / Store"),
-      type: "select",
-      required: true,
-      colSpan: 2,
-      section: t("Basic Information"),
-      options: options.vendorOptions,
-    } as FormField,
-  ];
 }
 
 /** Media file-type bucket from the record's mime type. */
@@ -1128,12 +1100,7 @@ const PageLayout: React.FC = () => {
   const formFields = useMemo(() => {
     // Not every route config declares form fields (media uses its own modal).
     const base = (currentConfig as { formFields?: FormField[] }).formFields || [];
-    const withOptions = withDynamicOptions(base, options, optionsLoaded, t, formData);
-    // Only products need the vendor picker.
-    const routed =
-      Route.toLowerCase() === "products"
-        ? ensureVendorField(withOptions, options, t)
-        : withOptions;
+    const routed = withDynamicOptions(base, options, optionsLoaded, t, formData);
     if (!isCategoriesPage) return routed;
 
     // Categories: the Parent Category field follows the context the
@@ -2563,8 +2530,6 @@ const PageLayout: React.FC = () => {
               email: user?.email,
               avatar: user?.avatar || "",
             }}
-            messages={[]}
-            notifications={[]}
           />
         </header>
         <PermissionNotice section={moduleName} />
@@ -2589,8 +2554,6 @@ const PageLayout: React.FC = () => {
             email: user?.email,
             avatar: user?.avatar || "",
           }}
-          messages={[]}
-          notifications={[]}
           // No TopBar search on list pages: the FilterBar below owns
           // searching/filtering. Both used to write the displayed rows
           // from independent search state, so typing in one box was

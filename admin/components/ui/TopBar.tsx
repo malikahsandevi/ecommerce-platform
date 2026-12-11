@@ -14,7 +14,6 @@ import {
   UserPlus,
   BellRing,
 } from "lucide-react";
-import SearchBar, { SearchableEntityRecord } from "@/components/ui/SearchBar";
 import GlobalSearch from "@/components/ui/GlobalSearch";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
 import ThemeToggle from "@/components/models/ThemeToggle";
@@ -34,38 +33,16 @@ export interface UserProfile {
   email?: string;
 }
 
-export interface NotificationItem {
-  id: string;
-  title: string;
-  time: string;
-  isUnread: boolean;
-}
-
-export interface MessageItem {
-  id: string;
-  sender: string;
-  text: string;
-  time: string;
-  isUnread: boolean;
-}
-
-interface TopBarProps<T extends SearchableEntityRecord> {
+interface TopBarProps {
   title: string;
   subtitle?: string;
   /** Optional element rendered inline beside the title (e.g. the
    *  Dashboard's "View Site" tag). Only pages that pass it show it. */
   titleAddon?: React.ReactNode;
   user: UserProfile;
-  notifications?: NotificationItem[];
-  messages?: MessageItem[];
-  searchPlaceholder?: string;
-  /** Render the global (all-sources) search instead of the legacy
-   *  page-local SearchBar. */
+  /** Render the global (all-sources) search. List pages leave this
+   *  off — their FilterBar owns searching. */
   globalSearch?: boolean;
-  // Generic Search Bar Props
-  searchData?: T[];
-  searchFields?: (keyof T)[];
-  onSearchResults?: (results: T[]) => void;
 }
 
 function initialsOf(name: string): string {
@@ -75,30 +52,21 @@ function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export const TopBar = <T extends SearchableEntityRecord>({
+export const TopBar = ({
   title,
   subtitle,
   titleAddon,
   user,
-  searchPlaceholder,
   globalSearch = false,
-  searchData = [],
-  searchFields = [],
-  onSearchResults,
-}: TopBarProps<T>) => {
+}: TopBarProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activePopup, setActivePopup] = useState<"msg" | "notif" | "profile" | null>(null);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const { logout } = useAdminAuth();
   const { t } = useLanguage();
   const router = useRouter();
-  // The default search placeholder follows the UI language; a caller
-  // passing its own placeholder keeps it.
-  const effectiveSearchPlaceholder = searchPlaceholder ?? t("Search...");
-
-  // Live bell + inbox feeds (real store data via /api/notifications).
-  // The legacy `notifications`/`messages` props are no longer used —
-  // the feeds come from the hook so every page stays current.
+  // Live bell + inbox feeds (real store data via /api/notifications)
+  // — the feeds come from the hook so every page stays current.
   const feed = useNotifications();
   // Ids that were unread when a panel was opened — the badge clears on
   // open (items are marked read), but the panel still dots the fresh
@@ -237,20 +205,7 @@ export const TopBar = <T extends SearchableEntityRecord>({
           anchors to the search box itself, so it follows the move
           automatically. */}
       <div className="order-3 basis-full min-w-0 md:order-2 md:basis-auto md:flex-none md:w-[480px] md:max-w-[45%]">
-        {/* Global search (all sources) or the legacy page-local bar */}
-        {globalSearch ? (
-          <GlobalSearch />
-        ) : (
-          searchData.length > 0 &&
-          onSearchResults && (
-            <SearchBar
-              searchSourceData={searchData}
-              searchableFieldsKeys={searchFields}
-              onSearchResultsUpdate={onSearchResults}
-              searchPlaceholder={effectiveSearchPlaceholder}
-            />
-          )
-        )}
+        {globalSearch && <GlobalSearch />}
       </div>
 
       {/* Icon cluster — message + bell (with popups), profile menu and

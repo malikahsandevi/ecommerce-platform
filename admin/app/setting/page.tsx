@@ -468,8 +468,6 @@ export default function SettingsPage() {
             title={t("Settings")}
             subtitle={t("Manage your store settings and preferences")}
             user={topBarUser}
-            messages={[]}
-            notifications={[]}
           />
         </header>
         <PermissionNotice
@@ -493,8 +491,6 @@ export default function SettingsPage() {
             title={t("Settings")}
             subtitle={t("Manage your store settings and preferences")}
             user={topBarUser}
-            messages={[]}
-            notifications={[]}
           />
         </header>
         <SettingsLockScreen
@@ -530,8 +526,6 @@ export default function SettingsPage() {
             title={t("Settings")}
             subtitle={t("Manage your store settings and preferences")}
             user={topBarUser}
-            messages={[]}
-            notifications={[]}
           />
         </header>
 
@@ -592,8 +586,6 @@ export default function SettingsPage() {
           title={t("Settings")}
           subtitle={t("Manage your store settings and preferences")}
           user={topBarUser}
-          messages={[]}
-          notifications={[]}
         />
       </header>
 
