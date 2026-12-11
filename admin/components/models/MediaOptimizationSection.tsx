@@ -174,18 +174,46 @@ export default function MediaOptimizationSection({
               <p className="text-[13px] font-semibold text-[var(--text)]">
                 {t("Already optimal")}
               </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
-                  "{facts}",
-                  fileFacts(
-                    opt.originalFormat,
-                    opt.originalSize ?? record.size,
-                    opt.originalWidth ?? record.dimensions?.width,
-                    opt.originalHeight ?? record.dimensions?.height,
-                  ) || currentFacts,
-                )}
-                {when ? ` · ${when}` : ""}
-              </p>
+              {opt.convertedFormat ? (
+                <>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                    <span className="font-medium text-[var(--text-soft)]">
+                      {fileFacts(
+                        opt.originalFormat,
+                        opt.originalSize ?? record.size,
+                        opt.originalWidth ?? record.dimensions?.width,
+                        opt.originalHeight ?? record.dimensions?.height,
+                      )}
+                    </span>
+                    <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+                    <span className="text-[var(--text-muted)]">
+                      {fileFacts(
+                        opt.convertedFormat,
+                        opt.convertedSize,
+                        opt.convertedWidth,
+                        opt.convertedHeight,
+                      )}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {t("The converted file was not smaller, so the original is kept — format and size stay as they are.")}
+                    {when ? ` · ${when}` : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
+                    "{facts}",
+                    fileFacts(
+                      opt.originalFormat,
+                      opt.originalSize ?? record.size,
+                      opt.originalWidth ?? record.dimensions?.width,
+                      opt.originalHeight ?? record.dimensions?.height,
+                    ) || currentFacts,
+                  )}
+                  {when ? ` · ${when}` : ""}
+                </p>
+              )}
             </div>
           </div>
         ) : (

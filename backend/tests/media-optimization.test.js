@@ -114,6 +114,25 @@ describe('media optimization state', () => {
         expect(res.body.optimization.convertedFormat).toBeUndefined();
     });
 
+    test('mark-optimal stores the attempted conversion that was rejected', async () => {
+        const media = await makeMedia({ size: 380000, extension: 'jpg' });
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({
+                status: 'optimal',
+                attemptedFormat: 'webp',
+                attemptedSize: 395000,
+                attemptedWidth: 1600,
+                attemptedHeight: 1200,
+            });
+        expect(res.status).toBe(200);
+        expect(res.body.optimization.convertedFormat).toBe('webp');
+        expect(res.body.optimization.convertedSize).toBe(395000);
+        expect(res.body.optimization.convertedWidth).toBe(1600);
+        expect(res.body.optimization.convertedHeight).toBe(1200);
+    });
+
     test('the endpoint requires a staff token', async () => {
         const media = await makeMedia();
         const res = await api()

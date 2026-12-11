@@ -526,12 +526,21 @@ const optimizationForRegister = (claim, resource) => {
         return undefined;
     }
     if (claim.outcome === 'optimal') {
+        // The attempted conversion (what the optimizer produced and
+        // rejected for not being smaller) is stored on the converted*
+        // side so the detail can show it — "JPG 380 KB → WebP 395 KB,
+        // original kept" — instead of leaving the user wondering why
+        // the format did not change.
         return {
             status: 'optimal',
             originalSize: storedBytes,
             originalFormat: cleanFormat(resource.format),
             originalWidth: cleanDimension(resource.width),
             originalHeight: cleanDimension(resource.height),
+            convertedSize: Number(claim.attemptedSize) > 0 ? Number(claim.attemptedSize) : undefined,
+            convertedFormat: cleanFormat(claim.attemptedFormat),
+            convertedWidth: cleanDimension(claim.attemptedWidth),
+            convertedHeight: cleanDimension(claim.attemptedHeight),
             savedPercent: 0,
             at: new Date(),
         };
@@ -1097,6 +1106,14 @@ router.put('/:id/optimization', protect, requirePermission('Media', 'edit'), asy
                 originalFormat: cleanFormat(media.extension),
                 originalWidth: cleanDimension(media.dimensions?.width),
                 originalHeight: cleanDimension(media.dimensions?.height),
+                // The attempted conversion, when the caller reports
+                // it: what the optimizer produced and rejected for
+                // not being smaller, so the detail shows why the
+                // format did not change.
+                convertedSize: Number(req.body?.attemptedSize) > 0 ? Number(req.body.attemptedSize) : undefined,
+                convertedFormat: cleanFormat(req.body?.attemptedFormat),
+                convertedWidth: cleanDimension(req.body?.attemptedWidth),
+                convertedHeight: cleanDimension(req.body?.attemptedHeight),
                 savedPercent: 0,
                 at: new Date(),
             };

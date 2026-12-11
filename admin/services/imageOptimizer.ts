@@ -181,7 +181,12 @@ export async function optimizeExistingMedia(record: {
     const processed = await canvasProcessImage(file, LIBRARY_TARGET_MIME);
     if (!processed) return { outcome: "failed" };
     if (processed.blob.size >= file.size) {
-      const updated = await mediaService.markOptimal(id);
+      const updated = await mediaService.markOptimal(id, {
+        format: LIBRARY_TARGET_MIME.split("/")[1] || "webp",
+        size: processed.blob.size,
+        width: processed.width,
+        height: processed.height,
+      });
       return { outcome: "optimal", record: updated };
     }
     const optimizedFile = new File(

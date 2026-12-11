@@ -884,9 +884,20 @@ export const mediaService = {
    * "already optimal" state the library shows. The file itself does
    * not change; only the outcome is stored.
    */
-  markOptimal: async (id: string) => {
+  markOptimal: async (
+    id: string,
+    attempted?: { format: string; size: number; width: number; height: number },
+  ) => {
     const res = await apiClient.put(`/media/${id}/optimization`, {
       status: 'optimal',
+      ...(attempted
+        ? {
+            attemptedFormat: attempted.format,
+            attemptedSize: attempted.size,
+            attemptedWidth: attempted.width,
+            attemptedHeight: attempted.height,
+          }
+        : {}),
     });
     return res.data;
   },

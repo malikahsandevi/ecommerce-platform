@@ -62,15 +62,12 @@ export type MediaUsageType = "product" | "brand" | "category";
 const EMPTY_USAGE: MediaUsage = { products: [], brands: [], categories: [] };
 
 /**
- * Per-file image optimization settings (images only). ONE switch and
- * one format choice — the old Convert/Compress toggle pair overlapped
- * (Compress did nothing while Convert was on) and confused everyone.
- * `enabled` off = the original file is used untouched; on = the image
- * is re-encoded into `format` ("original" = same format, compressed)
- * at locked maximum quality, and kept only when smaller.
+ * Per-file image optimization settings (images only): just the target
+ * format. Optimization itself runs ONLY when the user presses the
+ * Optimize button (owner's order, 2026-12-11 — no auto-run), and the
+ * processed file is kept only when smaller.
  */
 export interface ImageOptimization {
-  enabled: boolean;
   format: "webp" | "jpeg" | "png" | "original";
 }
 
@@ -110,6 +107,12 @@ export interface MediaItem {
   effHeight?: number;
   srcWidth?: number;
   srcHeight?: number;
+  /** Attempted conversion size when the processed file was NOT
+   *  smaller and the original was kept — shown so the user sees the
+   *  conversion that was tried and why the format did not change. */
+  attSize?: number;
+  attWidth?: number;
+  attHeight?: number;
   /** Object URL of the processed blob — what thumbnails/previews show
    *  once processing produced the file that will actually be used, so
    *  the user SEES the processed image, not the original. */
@@ -150,6 +153,12 @@ export interface MediaItem {
     originalFormat?: string;
     originalWidth?: number;
     originalHeight?: number;
+    /** For 'optimal': the conversion that was attempted and rejected
+     *  because it was not smaller — stored so the detail can show it. */
+    attemptedFormat?: string;
+    attemptedSize?: number;
+    attemptedWidth?: number;
+    attemptedHeight?: number;
   };
 }
 
@@ -167,7 +176,6 @@ interface MediaHandlerModalProps {
 }
 
 const DEFAULT_OPT: ImageOptimization = {
-  enabled: true,
   format: "webp",
 };
 
@@ -214,9 +222,8 @@ const formatBytes = (bytes?: number): string => {
  */
 const targetMimeFor = (item: MediaItem): string | null => {
   if (item.mediaCategory !== "image" || !item.file) return null;
-  const opt = item.opt ?? DEFAULT_OPT;
-  if (!opt.enabled) return null;
   if (!REENCODABLE.includes(item.file.type)) return null;
+  const opt = item.opt ?? DEFAULT_OPT;
   if (opt.format === "original") return item.file.type;
   return FORMAT_MIME[opt.format] || null;
 };
@@ -244,29 +251,6 @@ const TickCircle: React.FC<{ on: boolean; onSurface?: boolean }> = ({
   </span>
 );
 
-const Toggle: React.FC<{
-  on: boolean;
-  onToggle: () => void;
-  label: string;
-}> = ({ on, onToggle, label }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={on}
-    aria-label={label}
-    onClick={onToggle}
-    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-      on ? "bg-[var(--primary)]" : "bg-[var(--border)]"
-    }`}
-  >
-    <span
-      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-        on ? "left-[22px]" : "left-0.5"
-      }`}
-    />
-  </button>
-);
-
 const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   isOpen,
   mode,
@@ -282,6 +266,10 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [isPreparing, setIsPreparing] = useState(false);
+  /** The Optimize button's run: files finished / total while it works. */
+  const [optRun, setOptRun] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   /** Edit mode: everything using this media item ("Used In" panel). */
   const [usage, setUsage] = useState<MediaUsage>(EMPTY_USAGE);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -319,12 +307,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             previewUrl: initialData.previewUrl || initialData.url || "",
             mediaCategory: initialData.mediaCategory || "image",
             status: initialData.status || "published",
-            // Already optimized/checked records start with the switch
-            // OFF: opening Edit must not silently re-optimize the file.
-            opt: {
-              enabled: !initialData.optimization?.status,
-              format: "webp",
-            },
+            opt: { ...DEFAULT_OPT },
             savedOptimization: initialData.optimization ?? null,
           },
         ]);
@@ -419,10 +402,10 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   const allTicked = mediaList.length > 0 && tickedCount === mediaList.length;
 
   /**
-   * The upload this item will actually produce once processing is taken
-   * into account: `{ type, size }` for a processed file (size undefined
-   * while a cross-format conversion is still processing), or null when
-   * the original file goes up unchanged.
+   * The upload this item will actually produce: the processed file
+   * when the Optimize button ran for the current settings and produced
+   * a smaller file, otherwise null — the original goes up unchanged.
+   * Nothing is processed automatically.
    */
   const effectiveOf = (item: MediaItem): { type: string; size?: number } | null => {
     if (item.mediaCategory !== "image" || !item.file || item.procFailed) {
@@ -430,16 +413,8 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     }
     const mime = targetMimeFor(item);
     if (!mime) return null;
-    const key = `${item.id}|${mime}`;
-    if (item.procKey === key) {
-      // Processing finished for the current settings: the upload only
-      // changes when a smaller processed file was produced.
-      return item.effType ? { type: item.effType, size: item.effSize } : null;
-    }
-    // Not processed yet — a pending cross-format conversion is expected
-    // to change the upload; its real size lands when processing does.
-    if (mime !== item.file.type) return { type: mime, size: undefined };
-    return null;
+    if (item.procKey !== `${item.id}|${mime}`) return null;
+    return item.effType ? { type: item.effType, size: item.effSize } : null;
   };
 
   const willOptimize = (item: MediaItem): boolean => effectiveOf(item) !== null;
@@ -488,6 +463,9 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             effName: undefined,
             effWidth: undefined,
             effHeight: undefined,
+            attSize: undefined,
+            attWidth: undefined,
+            attHeight: undefined,
             srcWidth: undefined,
             srcHeight: undefined,
             effUrl: undefined,
@@ -518,6 +496,11 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           effName: useProcessed ? processedNameFor(file.name, mime) : undefined,
           effWidth: useProcessed ? result.width : undefined,
           effHeight: useProcessed ? result.height : undefined,
+          // Attempted conversion facts when the original was kept —
+          // the card shows what was tried and why nothing changed.
+          attSize: useProcessed ? undefined : blob.size,
+          attWidth: useProcessed ? undefined : result.width,
+          attHeight: useProcessed ? undefined : result.height,
           // Source dimensions are known either way — the panel shows
           // what was checked even when the original is kept.
           srcWidth: result.sourceWidth,
@@ -538,25 +521,38 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   };
 
 
-  // Process queued images in the background whenever their settings make
-  // them eligible, so the before/after sizes and badges show real numbers.
-  // Edit mode runs the same pipeline for its single (fetched) image.
-  useEffect(() => {
-    if (!isOpen) return;
-    mediaList.forEach((item) => {
-      const mime = targetMimeFor(item);
-      if (!mime || !item.file) return;
-      const key = `${item.id}|${mime}`;
-      if (item.procKey === key || processingKeysRef.current.has(key)) return;
-      processingKeysRef.current.add(key);
-      const file = item.file;
-      canvasProcessImage(file, mime).then((blob) => {
-        processingKeysRef.current.delete(key);
-        processedBlobsRef.current.set(key, blob);
-        applyProcessedResult(item, key, blob);
-      });
-    });
-  }, [isOpen, mode, mediaList]);
+  /**
+   * The Optimize button: runs the pipeline NOW for the given images
+   * and waits, so the result card's from→to numbers are final when it
+   * finishes. Nothing runs automatically (owner's order) — no press,
+   * no optimization, and Save then uploads the originals untouched.
+   * A cached failure is retried (its cache entry is dropped first).
+   */
+  const runOptimization = async (items: MediaItem[]) => {
+    const work = items.filter((it) => it.file && targetMimeFor(it));
+    if (!work.length || optRun) return;
+    setOptRun({ done: 0, total: work.length });
+    try {
+      let done = 0;
+      for (const item of work) {
+        const mime = targetMimeFor(item);
+        if (!mime) continue;
+        const key = `${item.id}|${mime}`;
+        if (
+          processedBlobsRef.current.has(key) &&
+          processedBlobsRef.current.get(key) === null
+        ) {
+          processedBlobsRef.current.delete(key);
+        }
+        const result = await getProcessedBlob(item, mime);
+        applyProcessedResult(item, key, result);
+        done += 1;
+        setOptRun({ done, total: work.length });
+      }
+    } finally {
+      setOptRun(null);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -768,6 +764,18 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     );
   };
 
+  /**
+   * The processed result IF the Optimize button ran for the item's
+   * current settings — Save must never process on its own. Null when
+   * the button was never pressed (or the format changed since), which
+   * means the original file is what gets saved.
+   */
+  const ranResult = (item: MediaItem): ProcessedImage | null => {
+    const mime = targetMimeFor(item);
+    if (!mime || item.procKey !== `${item.id}|${mime}`) return null;
+    return processedBlobsRef.current.get(`${item.id}|${mime}`) ?? null;
+  };
+
   const handleSaveClick = async () => {
     if (mode === "edit") {
       if (!currentItem || isPreparing) return;
@@ -782,16 +790,26 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         // backend rewrites stored URL references + destroys the old
         // asset). Only then does the normal details save proceed.
         let keptByOptimizer = false;
+        let attempted: { format: string; size: number; width: number; height: number } | undefined;
         if (currentItem.mediaCategory === "image" && currentItem.file) {
           const mime = targetMimeFor(currentItem);
-          if (mime) {
-            const processed = await getProcessedBlob(currentItem, mime);
-            const blob = processed?.blob;
-            if (blob && blob.size >= currentItem.file.size) {
+          // Only a button run counts — Save never optimizes on its own.
+          const processed = mime ? ranResult(currentItem) : null;
+          if (mime && processed) {
+            const blob = processed.blob;
+            if (blob.size >= currentItem.file.size) {
               // The pipeline ran and the never-grow rule kept the
               // original — the "already optimal" outcome, recorded
-              // on the record below so the library can show it.
+              // on the record below so the library can show it, with
+              // the attempted conversion so the detail can show why
+              // the format did not change.
               keptByOptimizer = true;
+              attempted = {
+                format: mime.split("/")[1] || "",
+                size: blob.size,
+                width: processed.width,
+                height: processed.height,
+              };
             }
             if (blob && blob.size < currentItem.file.size) {
               const optimizedFile = new File(
@@ -836,7 +854,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           // details save below proceeds either way). A failed
           // processing run never reaches here: it records nothing.
           try {
-            await mediaService.markOptimal(String(currentItem.id));
+            await mediaService.markOptimal(String(currentItem.id), attempted);
           } catch {
             /* the state simply stays unrecorded */
           }
@@ -873,22 +891,29 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         let optimization: MediaItem["optimization"];
         if (file && item.mediaCategory === "image") {
           const mime = targetMimeFor(item);
-          if (mime) {
-            const processed = await getProcessedBlob(item, mime);
-            const blob = processed?.blob;
-            if (blob && blob.size < file.size) {
+          // Only a button run counts — Save never optimizes on its own.
+          const processed = mime ? ranResult(item) : null;
+          if (mime && processed) {
+            const blob = processed.blob;
+            if (blob.size < file.size) {
               optimization = {
                 outcome: "optimized",
                 originalSize: file.size,
                 originalFormat: file.type.split("/")[1] || undefined,
-                originalWidth: processed?.sourceWidth,
-                originalHeight: processed?.sourceHeight,
+                originalWidth: processed.sourceWidth,
+                originalHeight: processed.sourceHeight,
               };
               file = new File([blob], processedNameFor(file.name, mime), {
                 type: mime,
               });
-            } else if (blob) {
-              optimization = { outcome: "optimal" };
+            } else {
+              optimization = {
+                outcome: "optimal",
+                attemptedFormat: mime.split("/")[1] || undefined,
+                attemptedSize: blob.size,
+                attemptedWidth: processed.width,
+                attemptedHeight: processed.height,
+              };
             }
           }
         }
@@ -1249,18 +1274,19 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     | "optimal"
     | "pending"
     | "failed"
-    | "off"
+    | "not-run"
     | "unsupported";
 
   const optStateOf = (item: MediaItem): OptState => {
     if (!item.file) return "unsupported";
-    const opt = item.opt ?? DEFAULT_OPT;
-    if (!opt.enabled) return "off";
     if (!REENCODABLE.includes(item.file.type)) return "unsupported";
+    const mime = targetMimeFor(item);
+    const ran = mime !== null && item.procKey === `${item.id}|${mime}`;
+    if (!ran) return optRun ? "pending" : "not-run";
     if (item.procFailed) return "failed";
     if (effectiveOf(item)?.size !== undefined) return "optimized";
     if (keptOriginal(item)) return "optimal";
-    return "pending";
+    return "not-run";
   };
 
   /** "PNG · 4.2 MB · 4000 × 3000" — one side of a conversion. */
@@ -1292,32 +1318,25 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         : word.toUpperCase();
   };
 
-  /** Panel header + the one switch + format choice + locked quality. */
+  /** Panel header + format choice + locked quality. The Optimize
+   *  button below the result card is what runs it — nothing is
+   *  automatic. */
   const renderOptControls = (
     panelOpt: ImageOptimization,
     apply: (patch: Partial<ImageOptimization>) => void,
-    toggleLabel: string,
   ) => (
     <>
-      <div className="flex shrink-0 items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
-            <Zap size={14} className="fill-current" />
-            {t("Image Optimization")}
-          </h3>
-          <p className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
-            {t("Makes images smaller so pages load faster. Quality stays full — only the size goes down.")}
-          </p>
-        </div>
-        <Toggle
-          on={panelOpt.enabled}
-          onToggle={() => apply({ enabled: !panelOpt.enabled })}
-          label={toggleLabel}
-        />
+      <div className="min-w-0 shrink-0">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
+          <Zap size={14} className="fill-current" />
+          {t("Image Optimization")}
+        </h3>
+        <p className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
+          {t("Makes images smaller so pages load faster. Quality stays full — only the size goes down.")}
+        </p>
       </div>
 
-      {panelOpt.enabled && (
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-[var(--text-soft)]">
             {t("Convert to:")}
           </span>
@@ -1347,13 +1366,37 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
               )}
             </button>
           ))}
-          <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-[var(--primary)]">
-            <Lock size={10} />
-            {t("Quality: MAXIMUM (100%)")}
-          </span>
-        </div>
-      )}
+        <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-[var(--primary)]">
+          <Lock size={10} />
+          {t("Quality: MAXIMUM (100%)")}
+        </span>
+      </div>
     </>
+  );
+
+  /**
+   * THE Optimize button — the one action that runs the pipeline.
+   * Full width, unmissable, with real per-file progress while it
+   * works. Pressing it again after a format change re-runs.
+   */
+  const renderOptButton = (label: string, disabled: boolean, onRun: () => void) => (
+    <button
+      type="button"
+      disabled={disabled || Boolean(optRun)}
+      onClick={onRun}
+      className="flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--primary-dark)] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {optRun ? (
+        <Loader2 size={16} className="animate-spin" />
+      ) : (
+        <Zap size={16} className="fill-current" />
+      )}
+      {optRun
+        ? optRun.total > 1
+          ? `${t("Optimizing…")} ${optRun.done}/${optRun.total}`
+          : t("Optimizing…")
+        : label}
+    </button>
   );
 
   /**
@@ -1425,11 +1468,20 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         ) : state === "optimal" ? (
           <>
             {head("neutral", Check, t("Already optimal"))}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-medium text-[var(--text-soft)]">{fromFacts}</span>
+              <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text-muted)]">
+                {fileFacts(
+                  mimeLabel(targetMimeFor(item) || undefined),
+                  item.attSize,
+                  item.attWidth,
+                  item.attHeight,
+                )}
+              </span>
+            </div>
             <p className="mt-1 text-[var(--text-muted)]">
-              {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
-                "{facts}",
-                fromFacts,
-              )}
+              {t("The converted file was not smaller, so the original is kept — format and size stay as they are.")}
             </p>
           </>
         ) : state === "pending" ? (
@@ -1446,11 +1498,16 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             )}
             <p className="mt-1 text-[var(--text-muted)]">{fromFacts}</p>
           </>
-        ) : state === "off" ? (
+        ) : state === "not-run" ? (
           <>
-            {head("neutral", Info, t("Optimization is off"))}
+            {head("neutral", Info, t("Not optimized yet"))}
             <p className="mt-1 text-[var(--text-muted)]">
-              {t("The original file will be used as it is.")} {fromFacts}
+              {fromFacts}
+              {" — "}
+              {t("press the Optimize button below to convert it to {format} and make it smaller.").replace(
+                "{format}",
+                mimeLabel(targetMimeFor(item) || undefined),
+              )}
             </p>
           </>
         ) : (
@@ -1515,7 +1572,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             showOptimizerOverlay ? "pointer-events-none" : ""
           }`}
         >
-          {renderOptControls(panelOpt, applyOpt, t("Optimize images"))}
+          {renderOptControls(panelOpt, applyOpt)}
 
           {usingFallback && (
             <p className="text-[11px] text-[var(--text-muted)]">
@@ -1526,7 +1583,8 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           {displayItem ? (
             renderOptResultCard(
               displayItem,
-              imageItems.length > 1 ? (
+              imageItems.length > 1 &&
+              (optimizedItems.length > 0 || optRun) ? (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--border)] pt-2">
                   <span className="font-semibold text-[var(--text)]">
                     {pendingCount > 0
@@ -1556,6 +1614,18 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-muted)]">
               {t("No image")}
             </div>
+          )}
+
+          {renderOptButton(
+            imageItems.length > 1
+              ? t("Optimize {count} images").replace(
+                  "{count}",
+                  String(imageItems.length),
+                )
+              : t("Optimize this image"),
+            imageItems.length === 0 ||
+              !imageItems.some((item) => targetMimeFor(item)),
+            () => runOptimization(imageItems),
           )}
         </div>
 
@@ -1799,13 +1869,12 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   };
 
   /**
-   * Edit-mode panel: the same switch, format choice and result card
-   * as add mode, for the one saved image. When the record already
-   * carries a verified outcome, the switch starts OFF and the card
-   * shows that saved conversion — opening Edit to change a title
-   * must not silently re-optimize the file. Switching it on runs the
-   * pipeline on the saved image; on Save, a smaller result replaces
-   * the stored file behind the same record.
+   * Edit-mode panel: the same format choice, result card and Optimize
+   * button as add mode, for the one saved image. Until the button is
+   * pressed the card shows the record's saved conversion (opening
+   * Edit to change a title never touches the file); pressing it runs
+   * the pipeline on the saved image, and on Save a smaller result
+   * replaces the stored file behind the same record.
    */
   const renderEditOptimizationPanel = () => {
     const item = currentItem;
@@ -1814,7 +1883,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     const saved = item?.savedOptimization;
     const liveState = item && fileReady ? optStateOf(item) : null;
     const showSaved = Boolean(
-      saved?.status && (!panelOpt.enabled || liveState === "off"),
+      saved?.status && (liveState === "not-run" || liveState === null),
     );
 
     const savedCard = saved?.status ? (
@@ -1859,17 +1928,44 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
               <Check size={15} className="shrink-0" />
               {t("Already optimal")}
             </p>
-            <p className="mt-1 text-[var(--text-muted)]">
-              {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
-                "{facts}",
-                fileFacts(
-                  formatWord(saved.originalFormat),
-                  saved.originalSize,
-                  saved.originalWidth,
-                  saved.originalHeight,
-                ),
-              )}
-            </p>
+            {saved.convertedFormat ? (
+              <>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium text-[var(--text-soft)]">
+                    {fileFacts(
+                      formatWord(saved.originalFormat),
+                      saved.originalSize,
+                      saved.originalWidth,
+                      saved.originalHeight,
+                    )}
+                  </span>
+                  <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+                  <span className="text-[var(--text-muted)]">
+                    {fileFacts(
+                      formatWord(saved.convertedFormat),
+                      saved.convertedSize,
+                      saved.convertedWidth,
+                      saved.convertedHeight,
+                    )}
+                  </span>
+                </div>
+                <p className="mt-1 text-[var(--text-muted)]">
+                  {t("The converted file was not smaller, so the original is kept — format and size stay as they are.")}
+                </p>
+              </>
+            ) : (
+              <p className="mt-1 text-[var(--text-muted)]">
+                {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
+                  "{facts}",
+                  fileFacts(
+                    formatWord(saved.originalFormat),
+                    saved.originalSize,
+                    saved.originalWidth,
+                    saved.originalHeight,
+                  ),
+                )}
+              </p>
+            )}
           </>
         )}
         {saved.at && (
@@ -1887,7 +1983,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             fileReady ? "" : "pointer-events-none"
           }`}
         >
-          {renderOptControls(panelOpt, applyEditOpt, t("Optimize this image"))}
+          {renderOptControls(panelOpt, applyEditOpt)}
 
           {!fileReady ? (
             <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs font-medium text-[var(--text-muted)]">
@@ -1907,6 +2003,14 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
               ) : undefined,
             )
           ) : null}
+
+          {renderOptButton(
+            t("Optimize this image"),
+            !fileReady || !item || !targetMimeFor(item),
+            () => {
+              if (item) runOptimization([item]);
+            },
+          )}
         </div>
       </div>
     );
