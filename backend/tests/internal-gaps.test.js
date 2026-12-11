@@ -100,3 +100,18 @@ describe('customer two-factor authentication', () => {
         expect(verify.body.token).toBeTruthy();
     });
 });
+
+describe('httpOnly session cookie', () => {
+    test('login sets the cookie and it authenticates alone', async () => {
+        const email = `cookie-${Date.now()}@test.local`;
+        const reg = await api()
+            .post('/api/storefront/auth/register')
+            .send({ firstName: 'Cook', lastName: 'Ie', email, password: 'secret123' });
+        const setCookie = reg.headers['set-cookie'] || [];
+        expect(setCookie.some((c) => c.startsWith('session=') && c.includes('HttpOnly'))).toBe(true);
+        const cookie = setCookie.find((c) => c.startsWith('session=')).split(';')[0];
+        const me = await api().get('/api/storefront/me').set({ Cookie: cookie });
+        expect(me.status).toBe(200);
+        expect(me.body.email).toBe(email);
+    });
+});

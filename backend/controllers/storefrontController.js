@@ -1617,7 +1617,9 @@ const registerCustomer = async (req, res) => {
             await user.save();
             welcomeCoupon = shapeOffer(welcome, { welcome: true });
         }
-        return res.status(201).json({ ...(await customerSession(user)), welcomeCoupon });
+        const session = await customerSession(user);
+        require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        return res.status(201).json({ ...session, welcomeCoupon });
     } catch (error) {
         sendError(res, error, 400);
     }
@@ -1670,7 +1672,9 @@ const loginCustomer = async (req, res) => {
             );
             return res.json({ twoFactorRequired: true, tempToken });
         }
-        return res.json(await customerSession(user));
+        const session = await customerSession(user);
+        require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        return res.json(session);
     } catch (error) {
         if (error.code === 'JWT_SIGNING_DISABLED') return sendError(res, error, 403);
         return sendError(res, error, 500);
@@ -1735,14 +1739,18 @@ const verifyCustomerTwoFactor = async (req, res) => {
         const submitted = String(code).trim();
         if (authenticator.check(submitted, user.twoFactorSecret)) {
             await clearThrottle(throttleKeys);
-            return res.json(await customerSession(user));
+            const session = await customerSession(user);
+        require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        return res.json(session);
         }
         const recoveryIndex = matchRecoveryCode(user.twoFactorRecoveryCodes, submitted);
         if (recoveryIndex >= 0) {
             user.twoFactorRecoveryCodes[recoveryIndex].usedAt = new Date();
             await user.save();
             await clearThrottle(throttleKeys);
-            return res.json(await customerSession(user));
+            const session = await customerSession(user);
+        require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        return res.json(session);
         }
         await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
         return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
@@ -2002,6 +2010,10 @@ const updateMyAvatar = async (req, res) => {
         if (!AVATAR_MIME_TYPES.includes(mimeType)) {
             return res.status(400).json({ message: 'Use a JPG, PNG or WebP photo.' });
         }
+        const { dataUrlMatchesClaim } = require('../utils/fileSniff');
+        if (!dataUrlMatchesClaim(dataUrl)) {
+            return res.status(400).json({ message: 'That file is not really a photo.' });
+        }
         // A base64 payload's byte size is 3/4 of its character length
         // (the same arithmetic POST /api/media/upload uses).
         const comma = dataUrl.indexOf(',');
@@ -2076,6 +2088,7 @@ const changeMyPassword = async (req, res) => {
             return res.status(400).json({ message: 'Your current password is incorrect.' });
         }
         user.password = String(newPassword);
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
         return res.json({ message: 'Your password has been changed.' });
     } catch (error) {

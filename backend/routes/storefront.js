@@ -241,6 +241,7 @@ router.post('/auth/logout', protect, requireCustomer, async (req, res) => {
     try {
         const User = require('../models/User');
         await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+        require('../utils/sessionCookie').clearSessionCookie(req, res);
         return res.json({ ok: true });
     } catch (error) {
         return sendError(res, error, 500);

@@ -13,6 +13,7 @@ export const apiClient = axios.create({
   // The serverless backend can take a while on a cold start (function boot +
   // Atlas connect), so allow generous time before giving up.
   timeout: 45000,
+  withCredentials: true,
 });
 
 apiClient.interceptors.request.use((config) => {

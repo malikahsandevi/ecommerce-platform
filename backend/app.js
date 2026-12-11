@@ -31,7 +31,7 @@ if (!global.__errorCaptureHooked) {
 // export filename the server sets on .xlsx downloads.
 const ALLOWED_ORIGINS = ['https://ecommerce-admin-teal.vercel.app', 'https://storefront-gilt-xi.vercel.app'];
 const isAllowedOrigin = (origin) => !origin || ALLOWED_ORIGINS.includes(origin) || /^https?:\/\/localhost(:\d+)?$/.test(origin) || /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin);
-app.use(cors({ exposedHeaders: ['Content-Disposition'], origin: (origin, cb) => cb(null, isAllowedOrigin(origin)) }));
+app.use(cors({ exposedHeaders: ['Content-Disposition'], credentials: true, origin: (origin, cb) => cb(null, isAllowedOrigin(origin)) }));
 app.use((req, res, next) => {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader('X-Content-Type-Options', 'nosniff');

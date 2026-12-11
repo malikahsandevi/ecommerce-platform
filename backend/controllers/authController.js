@@ -256,7 +256,9 @@ const loginAdmin = async (req, res) => {
                 // enrolment is left untouched, so turning it back ON
                 // restores the full flow below exactly as it was.
                 if (adminUser.twoFactorRequired === false) {
-                    return res.json(await sessionPayload(adminUser));
+                    const payload = await sessionPayload(adminUser);
+                    require('../utils/sessionCookie').setSessionCookie(req, res, payload.token);
+                    return res.json(payload);
                 }
 
                 // Two-factor required for this account: the password
@@ -343,7 +345,9 @@ const verifyTwoFactorLogin = async (req, res) => {
         const submitted = String(code).trim();
         if (authenticator.check(submitted, user.twoFactorSecret)) {
             await clearThrottle(throttleKeys);
-            return res.json(await sessionPayload(user));
+            const payload = await sessionPayload(user);
+            require('../utils/sessionCookie').setSessionCookie(req, res, payload.token);
+            return res.json(payload);
         }
 
         // Recovery codes (GAP B): a live one-time code from the set
@@ -359,7 +363,9 @@ const verifyTwoFactorLogin = async (req, res) => {
                 { customerId: user._id },
             );
             await clearThrottle(throttleKeys);
-            return res.json(await sessionPayload(user));
+            const payload = await sessionPayload(user);
+            require('../utils/sessionCookie').setSessionCookie(req, res, payload.token);
+            return res.json(payload);
         }
 
         await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
@@ -475,7 +481,9 @@ const enrollConfirmTwoFactor = async (req, res) => {
         user.twoFactorRecoveryCodes = recovery.records;
         await user.save();
 
-        res.json({ ...(await sessionPayload(user)), recoveryCodes: recovery.plain });
+        const payload = await sessionPayload(user);
+        require('../utils/sessionCookie').setSessionCookie(req, res, payload.token);
+        res.json({ ...payload, recoveryCodes: recovery.plain });
     } catch (error) {
         if (error.code === 'JWT_SIGNING_DISABLED') {
             return sendError(res, error, 403);
@@ -758,6 +766,7 @@ const logout = async (req, res) => {
             { _id: req.user._id },
             { $inc: { tokenVersion: 1 } },
         );
+        require('../utils/sessionCookie').clearSessionCookie(req, res);
         return res.json({ ok: true });
     } catch (error) {
         return sendError(res, error, 500);

@@ -343,6 +343,18 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
             return res.status(400).json({ message: `Unsupported file type: ${mimeType || 'unknown'}` });
         }
 
+        // Content sniffing: image bytes must really be the claimed
+        // format — a disguised executable/script is refused before
+        // it reaches storage. (SVG is text; it has its own check.)
+        if (mimeType.startsWith('image/') && mimeType !== 'image/svg+xml') {
+            const { dataUrlMatchesClaim } = require('../utils/fileSniff');
+            if (!dataUrlMatchesClaim(dataUrl)) {
+                return res.status(400).json({
+                    message: 'This file is not really the image type it claims to be.',
+                });
+            }
+        }
+
         if (mimeType === 'image/svg+xml') {
             const comma = dataUrl.indexOf(',');
             const svgText = comma > 0

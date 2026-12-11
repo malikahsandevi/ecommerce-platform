@@ -6,8 +6,7 @@ const { getJwtSecret } = require('../utils/credentials');
 // Verifies the Bearer JWT issued by POST /api/auth/login and loads the user.
 // Applied to every admin-only route (settings, users, dashboard, writes).
 const protect = async (req, res, next) => {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const token = require('../utils/sessionCookie').tokenFromRequest(req);
 
     if (!token) {
         return res.status(401).json({ message: 'Not authorized — no token provided.' });
@@ -58,8 +57,7 @@ const protect = async (req, res, next) => {
 // req.user — for endpoints guests and customers share (cart stock
 // holds). A bad/expired token simply means "guest", never an error.
 const optionalProtect = async (req, res, next) => {
-    const header = req.headers.authorization || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const token = require('../utils/sessionCookie').tokenFromRequest(req);
     if (!token) return next();
     try {
         const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
