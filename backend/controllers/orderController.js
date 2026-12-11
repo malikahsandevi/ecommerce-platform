@@ -24,6 +24,7 @@ const { hasVariants, findVariant } = require('../utils/variants');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const Setting = require('../models/Setting');
 const { isStripePaymentMethod } = require('../utils/stripePay');
+const { canTransitionOrder, canTransitionPayment } = require('../utils/orderTransitions');
 
 
 /**
@@ -949,6 +950,23 @@ const updateOrder = async (req, res) => {
             }
         }
 
+        // Lifecycle matrix (utils/orderTransitions): an invalid jump
+        // — delivered → cancelled, shipped → pending, refunded →
+        // delivered — is rejected server-side and changes nothing,
+        // whichever client sent it (admin edit and batch status both
+        // land here). Same-status echoes are not transitions.
+        if (!canTransitionOrder(previousStatus, nextStatus)) {
+            return res.status(400).json({
+                message: `An order that is ${previousStatus} cannot be ${nextStatus}.`,
+            });
+        }
+        if (req.body.paymentStatus !== undefined
+            && !canTransitionPayment(order.paymentStatus, req.body.paymentStatus)) {
+            return res.status(400).json({
+                message: `A payment that is ${order.paymentStatus} cannot be ${req.body.paymentStatus}.`,
+            });
+        }
+
         // Only the fields an order update may legitimately change are
         // applied — the lifecycle/payment/shipping surface the admin's
         // edit form sends. Anything else in the body (items, totals,
@@ -1413,22 +1431,33 @@ const maybeSendReviewRequest = async (order) => {
  */
 const transitionViaSync = async (order, targetStatus, config) => {
     const previousStatus = order.status;
-    order.status = targetStatus;
-    if (targetStatus === 'shipped' && !order.shippedAt) order.shippedAt = new Date();
+    // The courier ladder obeys the same lifecycle matrix as staff
+    // edits, and the transition is claimed atomically from the
+    // status this sync read — a racing cancel/refund wins and the
+    // courier report changes nothing.
+    if (!canTransitionOrder(previousStatus, targetStatus)) return false;
+    const updates = { status: targetStatus };
+    if (targetStatus === 'shipped' && !order.shippedAt) updates.shippedAt = new Date();
     let codAutoPaid = false;
     if (targetStatus === 'delivered') {
-        if (!order.deliveredAt) order.deliveredAt = new Date();
+        if (!order.deliveredAt) updates.deliveredAt = new Date();
         if (
             config.codPaidOnDelivery &&
             isCodPayment(order.paymentMethod) &&
             order.paymentStatus !== 'paid'
         ) {
-            order.paymentStatus = 'paid';
-            order.paymentDate = order.deliveredAt;
+            updates.paymentStatus = 'paid';
+            updates.paymentDate = updates.deliveredAt || order.deliveredAt || new Date();
             codAutoPaid = true;
         }
     }
-    await order.save();
+    const claimed = await Order.findOneAndUpdate(
+        { _id: order._id, ...NOT_DELETED, status: previousStatus },
+        { $set: updates },
+        { new: true },
+    );
+    if (!claimed) return false;
+    Object.assign(order, updates);
     await logActivity(
         'STATUS_CHANGE',
         `Order ${order.orderNumber} status changed from ${previousStatus} to ${targetStatus} (courier tracking sync)`,
@@ -1458,6 +1487,7 @@ const transitionViaSync = async (order, targetStatus, config) => {
     if (targetStatus === 'delivered') {
         await maybeSendReviewRequest(order);
     }
+    return true;
 };
 
 /**
@@ -1533,7 +1563,14 @@ const syncOneOrder = async (order, config) => {
             message: `${courier.name} reports the parcel is out for delivery.`,
         };
     }
-    await transitionViaSync(order, result.status, config);
+    const moved = await transitionViaSync(order, result.status, config);
+    if (!moved) {
+        return {
+            success: true,
+            changed: false,
+            message: 'The order status changed while tracking was syncing — nothing was overwritten.',
+        };
+    }
     return {
         success: true,
         changed: true,
@@ -1695,7 +1732,8 @@ const cancelOrderForExpiry = async (orderId, windowHours) => {
     if (fresh.paymentStatus !== 'pending' || fresh.paymentDate) {
         return { outcome: 'paid', order: fresh };
     }
-    if (!['pending', 'processing'].includes(fresh.status)) {
+    if (!['pending', 'processing'].includes(fresh.status)
+        || !canTransitionOrder(fresh.status, 'cancelled')) {
         return { outcome: 'state', order: fresh };
     }
     const previousStatus = fresh.status;
