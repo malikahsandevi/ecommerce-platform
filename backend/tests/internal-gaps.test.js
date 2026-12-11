@@ -73,10 +73,15 @@ describe('customer two-factor authentication', () => {
         expect(reg.status).toBeLessThan(300);
         token = reg.body.token;
         expect(token).toBeTruthy();
-        const setup = await api()
+        const noPassword = await api()
             .post('/api/storefront/me/2fa/setup')
             .set({ Authorization: `Bearer ${token}` })
             .send({});
+        expect(noPassword.status).toBe(401);
+        const setup = await api()
+            .post('/api/storefront/me/2fa/setup')
+            .set({ Authorization: `Bearer ${token}` })
+            .send({ password: 'secret123' });
         expect(setup.status).toBe(200);
         secret = setup.body.secret;
         const enable = await api()

@@ -1772,9 +1772,15 @@ const verifyCustomerTwoFactor = async (req, res) => {
 
 const setupCustomerTwoFactor = async (req, res) => {
     try {
-        const user = await User.findById(req.user._id).select('+twoFactorSecret');
+        // Setting up 2FA changes how the account signs in, so the
+        // account password is required before any secret is issued.
+        const user = await User.findById(req.user._id).select('+twoFactorSecret +password');
         if (user.twoFactorEnabled) {
             return res.status(400).json({ message: 'Two-factor authentication is already enabled.' });
+        }
+        const password = String(req.body?.password || '');
+        if (!password || !(await user.comparePassword(password))) {
+            return res.status(401).json({ message: 'Enter your account password to set up two-factor authentication.' });
         }
         const secret = generateCustomerTotpKey();
         user.twoFactorSecret = secret;
