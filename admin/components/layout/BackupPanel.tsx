@@ -547,6 +547,18 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
                         <span className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
                           {t("Automatic")}
                         </span>
+                        {snapshot.offsite?.stored ? (
+                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                            {t("Offsite copy saved")}
+                          </span>
+                        ) : snapshot.offsite?.error ? (
+                          <span
+                            className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-bold text-red-500"
+                            title={snapshot.offsite.error}
+                          >
+                            {t("Offsite copy failed")}
+                          </span>
+                        ) : null}
                       </span>
                       <Button
                         variant="secondary"

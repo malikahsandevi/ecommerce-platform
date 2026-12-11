@@ -620,7 +620,12 @@ export interface BackupScheduleState {
   lastRun: { at: string; status: string; message: string } | null;
   nextRunAt: string | null;
   retention: number;
-  snapshots: Array<{ id: string; createdAt: string; sizeBytes: number }>;
+  snapshots: Array<{
+    id: string;
+    createdAt: string;
+    sizeBytes: number;
+    offsite: { stored: boolean; error?: string; at?: string } | null;
+  }>;
 }
 
 /** Per-collection record counts from a backup file (its summary) and

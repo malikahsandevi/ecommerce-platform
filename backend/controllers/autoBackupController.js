@@ -3,6 +3,7 @@ const { Setting, BackupSnapshot } = require('../models');
 const { buildBackupPayload } = require('./backupController');
 const { logActivity } = require('../utils/activity');
 const { sendError } = require('../utils/apiError');
+const { uploadSnapshotOffsite, destroyOffsiteCopy } = require('../utils/offsiteBackup');
 
 // ── Automatic (scheduled) backups ───────────────────────────────────
 // Vercel Cron fires GET /api/backup/cron once a day (backend
@@ -112,9 +113,10 @@ const pruneAutoSnapshots = async () => {
     const stale = await BackupSnapshot.find({ reason: 'auto' })
         .sort({ createdAt: -1 })
         .skip(AUTO_SNAPSHOT_KEEP)
-        .select('_id')
+        .select('_id offsite')
         .lean();
     if (stale.length > 0) {
+        for (const entry of stale) await destroyOffsiteCopy(entry);
         await BackupSnapshot.deleteMany({ _id: { $in: stale.map((entry) => entry._id) } });
     }
 };
@@ -130,6 +132,8 @@ const runAutomaticBackup = async () => {
         payload: serialized,
         sizeBytes: Buffer.byteLength(serialized),
     });
+    // Offsite copy outside MongoDB; failure is recorded, never fatal.
+    await uploadSnapshotOffsite(snapshot);
     await pruneAutoSnapshots();
     return snapshot;
 };
@@ -213,7 +217,7 @@ const getBackupSchedule = async (req, res) => {
         const config = backupConfigOf(doc);
         const snapshots = await BackupSnapshot.find({ reason: 'auto' })
             .sort({ createdAt: -1 })
-            .select('_id createdAt sizeBytes')
+            .select('_id createdAt sizeBytes offsite')
             .lean();
         return res.json({
             enabled: config.autoEnabled,
@@ -229,6 +233,14 @@ const getBackupSchedule = async (req, res) => {
                 id: String(snapshot._id),
                 createdAt: snapshot.createdAt,
                 sizeBytes: snapshot.sizeBytes,
+                // Offsite state only — never the public id itself.
+                offsite: snapshot.offsite
+                    ? {
+                          stored: Boolean(snapshot.offsite.publicId),
+                          error: snapshot.offsite.error || undefined,
+                          at: snapshot.offsite.at,
+                      }
+                    : null,
             })),
         });
     } catch (error) {

@@ -19,6 +19,23 @@ const backupSnapshotSchema = new mongoose.Schema(
     reason: { type: String, default: 'pre-restore', trim: true },
     payload: { type: String, required: true },
     sizeBytes: { type: Number, default: 0 },
+    // Offsite copy on Cloudinary (utils/offsiteBackup.js) — the
+    // snapshot survives losing this database. `error` records why
+    // the copy could not be made; the panel shows it honestly.
+    offsite: {
+      type: new mongoose.Schema(
+        {
+          publicId: { type: String },
+          cloudName: { type: String },
+          entry: { type: String },
+          bytes: { type: Number },
+          error: { type: String },
+          at: { type: Date },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

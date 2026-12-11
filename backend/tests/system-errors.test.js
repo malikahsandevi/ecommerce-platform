@@ -71,3 +71,20 @@ describe('system errors', () => {
         expect(res.body.resolved).toBe(true);
     });
 });
+
+describe('offsite backup copies', () => {
+    test('snapshot without Cloudinary records the offsite failure, never throws', async () => {
+        const BackupSnapshot = require('../models/BackupSnapshot');
+        const { uploadSnapshotOffsite } = require('../utils/offsiteBackup');
+        const snapshot = await BackupSnapshot.create({
+            reason: 'auto',
+            payload: JSON.stringify({ format: 'ecommerce-admin-backup' }),
+            sizeBytes: 42,
+        });
+        const result = await uploadSnapshotOffsite(snapshot);
+        expect(result.offsite).toBeTruthy();
+        expect(result.offsite.error).toBeTruthy();
+        const stored = await BackupSnapshot.findById(snapshot._id).lean();
+        expect(stored.offsite.error).toBeTruthy();
+    });
+});

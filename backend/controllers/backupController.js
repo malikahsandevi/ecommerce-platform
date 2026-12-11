@@ -16,6 +16,7 @@ const {
     Credential,
     Return,
 } = require('../models');
+const { uploadSnapshotOffsite } = require('../utils/offsiteBackup');
 const { refreshCredentials } = require('../utils/credentials');
 const { invalidatePermissionCache } = require('../utils/permissions');
 const { logActivity, actorExtra } = require('../utils/activity');
@@ -272,6 +273,7 @@ const takeSafetySnapshot = async (req) => {
         payload: serialized,
         sizeBytes: Buffer.byteLength(serialized),
     });
+    await uploadSnapshotOffsite(snapshot);
     // Scoped to pre-restore snapshots: automatic backups share this
     // collection (reason 'auto') under their OWN retention rule, and
     // neither rule may prune the other's snapshots.
