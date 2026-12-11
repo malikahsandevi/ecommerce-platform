@@ -26,6 +26,7 @@ const {
     trackSignInGate,
     reviewSignInGate,
     submitReview,
+    toggleHelpfulVote,
     requireCustomer,
     registerCustomer,
     loginCustomer,
@@ -229,6 +230,7 @@ router.post('/track-guest', guestTrackLimiter, trackGuestOrder);
 // refusal, then the standard customer guard stack applies and
 // the review is attributed to the signed-in account.
 router.post('/reviews', reviewSignInGate, protect, requireCustomer, submitReview);
+router.post('/reviews/:id/helpful', reviewSignInGate, protect, requireCustomer, toggleHelpfulVote);
 
 // Customer accounts: register + login (no staff 2FA — that flow is
 // the admin panel's), then the token-guarded account area. `protect`

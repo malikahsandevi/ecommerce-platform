@@ -1,10 +1,10 @@
 // Small in-memory response cache for the public storefront reads
 // (config, categories, catalog lists). Catalog pages are read far
-// more than they change; a 30-second TTL per warm server instance
+// more than they change; a 10-second TTL per warm server instance
 // takes most of that load off MongoDB. ANY write through the API
 // clears the whole cache, so the panel's changes show immediately —
 // staleness is bounded by writes, not just by the clock.
-const TTL_MS = 30 * 1000;
+const TTL_MS = 10 * 1000;
 const MAX_ENTRIES = 200;
 const store = new Map();
 
@@ -38,7 +38,14 @@ const publicCache = (req, res, next) => {
     if (req.method !== 'GET') {
         if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
             // Reservations and error reports are not catalog writes.
-            if (!/\/(reservations|errors\/report)$/.test(req.path)) cacheClear();
+            // Clear AFTER the write finishes (not before): a read
+            // racing the write can no longer re-cache pre-write
+            // data. Cross-instance staleness is bounded by the TTL.
+            if (!/\/(reservations|errors\/report)$/.test(req.path)) {
+                res.on('finish', () => {
+                    if (res.statusCode < 400) cacheClear();
+                });
+            }
         }
         return next();
     }

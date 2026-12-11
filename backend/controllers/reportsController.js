@@ -207,6 +207,14 @@ const computeReports = async (from, to) => {
         bucketFor(dayInTimezone(when, storeTz)).refunds += Number(ret.refundAmount) || 0;
     }
     const breakdown = [...buckets.values()]
+        // No $0 rows (Ahsan 2026-12-12): periods with no orders
+        // and no money movement are omitted, not zero-filled.
+        .filter(
+            (b) =>
+                b.orders > 0 ||
+                b.grossSales || b.discounts || b.tax || b.shipping ||
+                b.revenue || b.refunds,
+        )
         .sort((a, b) => (a.period < b.period ? 1 : -1))
         .map((b) => ({
             ...b,

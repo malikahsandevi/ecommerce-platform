@@ -877,6 +877,25 @@ const PageLayout: React.FC = () => {
     };
   }, [service, isAuthenticated, canView]);
 
+  // Refetch options whenever the form opens: a category/brand made
+  // elsewhere appears without a page refresh. Existing options stay
+  // visible while the fresh list loads (no empty-list flicker).
+  useEffect(() => {
+    if (!isModalOpen || !service?.loadOptions || !isAuthenticated || !canView) return;
+    let cancelled = false;
+    service
+      .loadOptions()
+      .then((loaded) => {
+        if (!cancelled) setOptions(loaded);
+      })
+      .catch(() => {
+        /* keep the options already on screen */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isModalOpen, service, isAuthenticated, canView]);
+
   // Reset the view whenever the route changes.
   useEffect(() => {
     setSelectedRawRow(null);

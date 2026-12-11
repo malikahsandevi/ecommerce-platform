@@ -393,7 +393,7 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
       out.push({ title: brand ? "Sales per Brand" : "Sales per Category", metric: "Sales", rows: list(data.salesPer), money: true });
     } else if (endpoint.includes("/media")) {
       out.push({ title: "Assets by Type", metric: "Assets", rows: list(data.countsByType), prettify: true });
-      out.push({ title: "Storage by Type", metric: "Assets", rows: list(data.storageByType), prettify: true });
+      out.push({ title: "Storage by Type", metric: "Storage", rows: list(data.storageByType), prettify: true });
     } else if (endpoint.includes("/orders")) {
       out.push({ title: "Orders by Status", metric: "Orders", rows: list(data.breakdown), prettify: true });
     } else if (endpoint.includes("/returns")) {

@@ -432,6 +432,30 @@ const entryForMedia = async (media) => {
     return getDefaultStorageEntry();
 };
 
+
+// Permanent delete must leave no orphans: detach every reference
+// to the record before it goes (orders and coupons are NEVER
+// touched — order lines are snapshots by design).
+const cleanupReferences = async (segment, id) => {
+    if (segment === 'products') {
+        await User.updateMany({}, { $pull: { wishlist: id, favorites: id, liked: id, cart: { product: id } } });
+        await Review.deleteMany({ product: id });
+    } else if (segment === 'categories') {
+        await Product.updateMany({ category: id }, { $set: { category: null } });
+        await Category.updateMany({ parent: id }, { $set: { parent: null } });
+        await Category.updateMany({}, { $pull: { alsoParents: id } });
+    } else if (segment === 'brands') {
+        await Product.updateMany({ brand: id }, { $set: { brand: null } });
+    } else if (segment === 'customers' || segment === 'users') {
+        await Review.deleteMany({ user: id });
+        await Review.updateMany({ helpfulVotes: id }, { $pull: { helpfulVotes: id } });
+        await Review.updateMany({}, [{ $set: { helpfulCount: { $size: { $ifNull: ['$helpfulVotes', []] } } } }]);
+    } else if (segment === 'media') {
+        await Product.updateMany({}, { $pull: { images: { mediaId: id } } });
+        await Review.updateMany({}, { $pull: { media: id } });
+    }
+};
+
 const permanentlyDeleteItem = async (req, res) => {
     try {
         const segment = String(req.params.module || '').toLowerCase();
@@ -465,6 +489,7 @@ const permanentlyDeleteItem = async (req, res) => {
             }
         }
 
+        await cleanupReferences(segment, doc._id);
         await doc.deleteOne();
         res.json({ message: 'Item deleted permanently.' });
     } catch (error) {

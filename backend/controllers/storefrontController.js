@@ -1453,6 +1453,33 @@ const reviewSignInGate = (req, res, next) => {
 //          identity through its user link.
 // @route   POST /api/storefront/reviews
 // @access  Customer (signed in)
+// Toggle a helpful vote on an approved review. One vote per
+// customer; helpfulCount is maintained atomically with the vote
+// array so the two can never drift.
+const toggleHelpfulVote = async (req, res) => {
+    try {
+        const review = await Review.findOne({ _id: req.params.id, status: 'approved' }).select('_id helpfulVotes').lean();
+        if (!review) return res.status(404).json({ message: 'Review not found.' });
+        const voted = (review.helpfulVotes || []).some((v) => String(v) === String(req.user._id));
+        const updated = await Review.findOneAndUpdate(
+            voted
+                ? { _id: review._id, helpfulVotes: req.user._id }
+                : { _id: review._id, helpfulVotes: { $ne: req.user._id } },
+            voted
+                ? { $pull: { helpfulVotes: req.user._id }, $inc: { helpfulCount: -1 } }
+                : { $addToSet: { helpfulVotes: req.user._id }, $inc: { helpfulCount: 1 } },
+            { new: true },
+        ).select('helpfulCount').lean();
+        const count = updated ? Math.max(0, updated.helpfulCount || 0) : Math.max(0, (review.helpfulVotes || []).length + (voted ? -1 : 1));
+        if (updated && updated.helpfulCount < 0) {
+            await Review.updateOne({ _id: review._id }, { $set: { helpfulCount: 0 } });
+        }
+        res.json({ helpfulCount: count, voted: !voted });
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
 const submitReview = async (req, res) => {
     try {
         const { product, rating, title, content } = req.body || {};
@@ -2314,6 +2341,7 @@ module.exports = {
     trackSignInGate,
     reviewSignInGate,
     submitReview,
+    toggleHelpfulVote,
     requireCustomer,
     registerCustomer,
     loginCustomer,

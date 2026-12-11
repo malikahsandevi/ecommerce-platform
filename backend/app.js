@@ -64,6 +64,7 @@ app.use((req, res, next) => {
 const { responseSigner, requestCanonicaliser } = require('./utils/cloudinaryUrl');
 const { refreshCredentials } = require('./utils/credentials');
 const { ensureReviewIndex } = require('./utils/reviewIndex');
+const { backfillOrderCurrency } = require('./utils/orderCurrencyBackfill');
 app.use('/api', requestCanonicaliser);
 app.use('/api', responseSigner);
 // Public catalog cache (30s, cleared by any write). Mounted after
@@ -122,6 +123,9 @@ app.use('/api', async (req, res, next) => {
         // same once-per-process, failure-proof treatment as the
         // credentials refresh above.
         await ensureReviewIndex();
+        // Stamp pre-snapshot orders with the current store currency
+        // (only where missing; idempotent, once per process).
+        await backfillOrderCurrency();
         next();
     } catch (error) {
         res.status(500).json({ message: 'Database connection failed' });
