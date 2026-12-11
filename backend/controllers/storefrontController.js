@@ -289,7 +289,28 @@ const getCatalogProducts = async (req, res) => {
             Product.find(filter).sort(sort).skip((page - 1) * limit).limit(limit)
                 .populate('category', 'name slug').populate('brand', 'name slug').lean(),
         ]);
-        res.json({
+        // Typo tolerance: an exact search that finds nothing falls
+        // back to edit-distance matching over names/tags/brands, so
+        // "hedphones" still finds Headphones. Same category/price
+        // filters apply; only the text match relaxes.
+        if (search && total === 0) {
+            const { fuzzySearch } = require('../utils/fuzzySearch');
+            const relaxed = { ...filter };
+            delete relaxed.$or;
+            const candidates = await Product.find(relaxed)
+                .limit(2000)
+                .populate('category', 'name slug').populate('brand', 'name slug').lean();
+            const matched = fuzzySearch(candidates, String(search));
+            const pageItems = matched.slice((page - 1) * limit, page * limit);
+            return res.json({
+                products: pageItems.map(shapeCatalogProduct),
+                total: matched.length,
+                page,
+                pages: Math.ceil(matched.length / limit),
+                fuzzy: true,
+            });
+        }
+        return res.json({
             products: products.map(shapeCatalogProduct),
             total,
             page,
@@ -1945,6 +1966,8 @@ const updateCart = async (req, res) => {
         }
         const user = await User.findById(req.user._id);
         user.cart = cart;
+        user.cartUpdatedAt = new Date();
+        if (cart.length === 0) user.cartReminderSentAt = null;
         await user.save();
         const { cart: populated } = await populatedLists(user);
         return res.json({ cart: populated });

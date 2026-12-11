@@ -16,6 +16,7 @@ const BackupSnapshot = require('./BackupSnapshot');
 const Return = require('./Return');
 const ErrorLog = require('./ErrorLog');
 const StockReservation = require('./StockReservation');
+const NewsletterSubscriber = require('./NewsletterSubscriber');
 
 module.exports = {
   User,
@@ -34,5 +35,6 @@ module.exports = {
   BackupSnapshot,
   Return,
   ErrorLog,
-  StockReservation
+  StockReservation,
+  NewsletterSubscriber
 };

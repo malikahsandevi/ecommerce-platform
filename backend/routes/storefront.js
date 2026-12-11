@@ -3,6 +3,7 @@ const Setting = require('../models/Setting');
 const { paletteById, paletteByPrimary, resolvePaletteId } = require('../config/palettes');
 const { protect, optionalProtect } = require('../middleware/auth');
 const { syncReservations } = require('../utils/reservations');
+const { requireStaff } = require('../middleware/admin');
 const { orderLimiter, paymentLimiter, guestTrackLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
 const {
@@ -119,6 +120,52 @@ router.get('/categories', getCatalogCategories);
 // public — both are account-only and guarded below.
 router.get('/shipping-options', getShippingOptions);
 router.post('/quote', paymentLimiter, quoteCart);
+
+// Newsletter signup from the storefront band. Public + rate-capped
+// by the order limiter; one row per email, re-subscribing
+// reactivates. Staff read the list through GET /newsletter (below,
+// permission-gated in the customers module sense: staff only).
+router.post('/newsletter', orderLimiter, async (req, res) => {
+    try {
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({ message: 'Enter a valid email address.' });
+        }
+        const NewsletterSubscriber = require('../models/NewsletterSubscriber');
+        await NewsletterSubscriber.findOneAndUpdate(
+            { email },
+            { $set: { active: true, source: 'storefront' } },
+            { upsert: true },
+        );
+        return res.status(201).json({ ok: true, message: 'Subscribed.' });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+});
+
+router.get('/newsletter/subscribers', protect, requireStaff, async (req, res) => {
+    try {
+        const NewsletterSubscriber = require('../models/NewsletterSubscriber');
+        const subscribers = await NewsletterSubscriber.find({ active: true })
+            .sort({ createdAt: -1 })
+            .limit(1000)
+            .lean();
+        return res.json({ subscribers, total: subscribers.length });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+});
+
+router.post('/newsletter/unsubscribe', orderLimiter, async (req, res) => {
+    try {
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        const NewsletterSubscriber = require('../models/NewsletterSubscriber');
+        await NewsletterSubscriber.updateOne({ email }, { $set: { active: false } });
+        return res.json({ ok: true });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+});
 
 // Cart stock holds: the storefront syncs the whole cart whenever it
 // changes; quantities are held for this shopper for 30 minutes

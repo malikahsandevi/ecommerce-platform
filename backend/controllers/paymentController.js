@@ -261,4 +261,75 @@ const stripeWebhook = async (req, res) => {
     }
 };
 
-module.exports = { stripeWebhook };
+
+// @desc    PayPal webhook — a verified capture marks its order Paid
+// @route   POST /api/payments/webhook/paypal
+// @access  Public (PayPal's signature verification is the credential)
+// The owner registers this URL in the PayPal dashboard and saves the
+// Webhook ID on the PayPal entry; without it the endpoint answers
+// 503 and changes nothing. Amount must match the order total.
+const paypalWebhook = async (req, res) => {
+    try {
+        const { resolvePaypalCheckout, verifyPaypalWebhook } = require('../utils/paypalPay');
+        const config = await resolvePaypalCheckout();
+        if (!config || !config.webhookId) {
+            return res.status(503).json({
+                message:
+                    'PayPal webhook is not configured — save the Webhook ID on the PayPal entry in Settings → Payments.',
+            });
+        }
+        // app.js keeps webhook bodies raw (Stripe needs the bytes);
+        // PayPal verification takes the parsed event object.
+        let event = req.body;
+        if (Buffer.isBuffer(event)) {
+            try {
+                event = JSON.parse(event.toString('utf8'));
+            } catch {
+                return res.status(400).json({ message: 'Invalid PayPal event payload.' });
+            }
+        }
+        if (!event || typeof event !== 'object') {
+            return res.status(400).json({ message: 'Invalid PayPal event payload.' });
+        }
+        const verified = await verifyPaypalWebhook(config, req.headers, event).catch(() => false);
+        if (!verified) {
+            return res.status(400).json({ message: 'Invalid PayPal signature.' });
+        }
+        const resource = event.resource || {};
+        if (event.event_type === 'PAYMENT.CAPTURE.COMPLETED') {
+            const orderId = String(resource.custom_id || '');
+            if (!mongoose.isValidObjectId(orderId)) {
+                return res.status(200).json({ received: true });
+            }
+            const order = await Order.findById(orderId);
+            if (!order || order.deletedAt || order.status === 'cancelled' || order.status === 'refunded') {
+                return res.status(200).json({ received: true });
+            }
+            if (order.paymentStatus === 'paid') {
+                return res.status(200).json({ received: true });
+            }
+            const paidAmount = Number(resource.amount?.value);
+            if (!Number.isFinite(paidAmount) || Math.abs(paidAmount - Number(order.total)) > 0.01) {
+                console.log(
+                    `PayPal webhook: capture for order ${order.orderNumber} amount ${paidAmount} does not match total ${order.total} — NOT marked paid.`,
+                );
+                return res.status(200).json({ received: true });
+            }
+            order.paymentStatus = 'paid';
+            order.paymentDate = new Date();
+            if (!order.paymentId && resource.id) order.paymentId = String(resource.id);
+            await order.save();
+            await logActivity(
+                'STATUS_CHANGE',
+                `Order ${order.orderNumber}: Payment marked Paid automatically — PayPal payment confirmed`,
+                { orderId: order._id, customerId: order.user || undefined },
+            );
+        }
+        return res.status(200).json({ received: true });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+module.exports = {
+    paypalWebhook, stripeWebhook };

@@ -139,7 +139,7 @@ export const SERVICE_CATALOGUE: ServiceCategoryDef[] = [
         id: "paypal", name: "PayPal", hasFixedBase: true,
         fields: [
           F("clientId", "Client ID"), F("clientSecret", "Client Secret", true),
-          F("mode", "Mode", false, { type: "select", options: ["Sandbox", "Live"], default: "Sandbox" }), F("planName", "Plan Name", false, { required: false, plan: true, placeholder: "e.g. Free" })
+          F("mode", "Mode", false, { type: "select", options: ["Sandbox", "Live"], default: "Sandbox" }), F("webhookId", "Webhook ID", false, { required: false, placeholder: "From PayPal dashboard → Webhooks (enables payment confirmations)" }), F("planName", "Plan Name", false, { required: false, plan: true, placeholder: "e.g. Free" })
         ],
         endpoints: [{ name: "userinfo", path: "/v1/identity/oauth2/userinfo", method: "GET" }],
       },

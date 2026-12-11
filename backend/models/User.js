@@ -211,6 +211,10 @@ const userSchema = new mongoose.Schema(
     // The welcome coupon this customer was granted at registration
     // (Coupons → the coupon flagged isWelcome). resolveCoupon only
     // honours a welcome coupon for the customer holding the grant.
+    // When the saved cart last changed, and when the abandoned-cart
+    // reminder for the current cart was sent (one per cart).
+    cartUpdatedAt: { type: Date, default: null },
+    cartReminderSentAt: { type: Date, default: null },
     welcomeCoupon: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Coupon",

@@ -66,6 +66,9 @@ const { refreshCredentials } = require('./utils/credentials');
 const { ensureReviewIndex } = require('./utils/reviewIndex');
 app.use('/api', requestCanonicaliser);
 app.use('/api', responseSigner);
+// Public catalog cache (30s, cleared by any write). Mounted after
+// the response signer so cached bodies still get signed URLs.
+app.use(require('./utils/publicCache').publicCache);
 
 // Health route — database ke baghair bhi jawab deta hai.
 app.get('/', (req, res) => {

@@ -53,6 +53,7 @@ const resolvePaypalCheckout = async () => {
     return {
         clientId: String(entry.values.clientId).trim(),
         clientSecret: String(entry.values.clientSecret).trim(),
+        webhookId: String(entry.values.webhookId || '').trim(),
         baseUrl: baseUrl.replace(/\/+$/, ''),
     };
 };
@@ -261,8 +262,35 @@ const refundPaypalCapture = async ({ config, order, currency }) => {
     return { id: String(payload.id), status: st === 'COMPLETED' ? 'COMPLETED' : st === 'PENDING' ? 'PENDING' : 'FAILED', amount: Number(payload.amount?.value) || Number(order.total) || 0, currency: String(payload.amount?.currency_code || currency || 'USD').toUpperCase() };
 };
 
+/**
+ * Verifies a webhook delivery with PayPal's own
+ * verify-webhook-signature API. Returns true only on SUCCESS.
+ * Needs the Webhook ID from the PayPal dashboard saved on the entry.
+ */
+const verifyPaypalWebhook = async (config, headers, event) => {
+    if (!config?.webhookId) return false;
+    const token = await getAccessToken(config, 'webhook');
+    const payload = await paypalFetch({
+        config,
+        path: '/v1/notifications/verify-webhook-signature',
+        token,
+        orderNumber: 'webhook',
+        json: {
+            auth_algo: headers['paypal-auth-algo'],
+            cert_url: headers['paypal-cert-url'],
+            transmission_id: headers['paypal-transmission-id'],
+            transmission_sig: headers['paypal-transmission-sig'],
+            transmission_time: headers['paypal-transmission-time'],
+            webhook_id: config.webhookId,
+            webhook_event: event,
+        },
+    });
+    return payload?.verification_status === 'SUCCESS';
+};
+
 module.exports = {
     resolvePaypalCheckout,
+    verifyPaypalWebhook,
     isPaypalCheckoutAvailable,
     isPaypalPaymentMethod,
     createPaypalOrder,

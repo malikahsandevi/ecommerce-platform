@@ -1,1 +1,1 @@
-{"crons":[{"path":"/api/backup/cron","schedule":"0 2 * * *"},{"path":"/api/cron/order-expiry","schedule":"0 3 * * *"}],"rewrites":[{"destination":"/api/index.js","source":"/(.*)"}]}
+{"crons": [{"path": "/api/backup/cron", "schedule": "0 2 * * *"}, {"path": "/api/cron/order-expiry", "schedule": "0 3 * * *"}, {"path": "/api/cron/abandoned-carts", "schedule": "0 4 * * *"}], "rewrites": [{"destination": "/api/index.js", "source": "/(.*)"}]}

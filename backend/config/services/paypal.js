@@ -49,6 +49,13 @@ module.exports = {
             "default": "Sandbox"
         },
         {
+            "key": "webhookId",
+            "label": "Webhook ID",
+            "secret": false,
+            "required": false,
+            "placeholder": "From PayPal dashboard → Webhooks (enables payment confirmations)"
+        },
+        {
             "key": "planName",
             "label": "Plan Name",
             "secret": false,

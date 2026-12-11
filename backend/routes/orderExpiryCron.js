@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { cronOrderExpiry } = require('../controllers/orderExpiryController');
+const { cronAbandonedCarts } = require('../controllers/abandonedCartController');
 
 // ── Scheduled unpaid-order auto-expiry (Vercel Cron, Phase 13) ─────
 // Deliberately OUTSIDE the staff-authenticated routers, exactly like
@@ -10,5 +11,8 @@ const { cronOrderExpiry } = require('../controllers/orderExpiryController');
 // manual scheduler tests with the same secret.
 router.get('/order-expiry', cronOrderExpiry);
 router.post('/order-expiry', cronOrderExpiry);
+// Abandoned-cart reminders share the same scheduler + secret.
+router.get('/abandoned-carts', cronAbandonedCarts);
+router.post('/abandoned-carts', cronAbandonedCarts);
 
 module.exports = router;
