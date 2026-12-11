@@ -1,4 +1,6 @@
 const express = require('express');
+const crypto = require('crypto');
+const MediaUploadClaim = require('../models/MediaUploadClaim');
 const router = express.Router();
 const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
 const { Media, User, Product, Brand, Category, Setting, Order } = require('../models');
@@ -116,6 +118,34 @@ const fetchResource = async (entry, publicId, resourceType, type) => {
         return cloudinary.api.resource(publicId, { resource_type: resourceType, type });
     }
     return cloudinaryClient.resource(credsOf(entry), publicId, { resourceType, type });
+};
+
+// ── Upload ownership claims ─────────────────────────────────────
+// The signature endpoint mints the public_id and records who it was
+// minted for (models/MediaUploadClaim). Registering or replacing
+// with an asset requires a live, unclaimed claim owned by the
+// caller — claimed atomically here, single-use. An asset someone
+// else uploaded (or one predating the library) has no claim for the
+// caller and is refused BEFORE anything reads, converts or destroys
+// it on Cloudinary.
+const CLAIM_TTL_MS = 4 * 60 * 60 * 1000;
+const claimUploadOwnership = async ({ publicId, storageEntry, userId }) => {
+    if (!publicId || !userId) return false;
+    const claimed = await MediaUploadClaim.findOneAndUpdate(
+        {
+            publicId,
+            storageEntry: storageEntry || '',
+            uploadedBy: userId,
+            claimedAt: null,
+            expiresAt: { $gt: new Date() },
+        },
+        { $set: { claimedAt: new Date() } },
+        { new: true },
+    );
+    return Boolean(claimed);
+};
+const CLAIM_REFUSAL = {
+    message: 'This file was not uploaded by you in this session, so it cannot be registered. Upload the file again.',
 };
 
 /**
@@ -477,8 +507,19 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
         usage: req.query.usage || req.query.field,
         override: req.query.visibility,
     }));
+    // The server mints the public_id and binds it to this caller
+    // with an ownership claim — registration later proves the asset
+    // is the one THIS user was authorized to upload.
+    const uploadPublicId = `up-${crypto.randomBytes(12).toString('hex')}`;
+    const publicId = `${folder}/${uploadPublicId}`;
+    await MediaUploadClaim.create({
+        publicId,
+        storageEntry: target.slug,
+        uploadedBy: req.user._id,
+        expiresAt: new Date(Date.now() + CLAIM_TTL_MS),
+    });
     const signature = cloudinary.utils.api_sign_request(
-        { folder, timestamp, type: deliveryType },
+        { folder, timestamp, type: deliveryType, public_id: uploadPublicId },
         apiSecret
     );
     res.json({
@@ -488,6 +529,8 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
         cloudName,
         folder,
         type: deliveryType,
+        publicId,
+        uploadPublicId,
         entry: target.slug,
         // The ≥90% destination warning, when the policy produced one —
         // the client shows it at upload time.
@@ -640,6 +683,24 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             });
         }
         const entryCreds = credsOf(entry);
+
+        // Ownership: an asset already registered (to anyone) cannot
+        // be registered again, and an asset with no live upload claim
+        // for THIS caller is not theirs to claim. Both refusals run
+        // before any Cloudinary read/convert/destroy touches it.
+        const alreadyRegistered = await Media.exists({
+            path: publicId,
+            storageEntry: entry.slug,
+        });
+        if (alreadyRegistered) {
+            return res.status(409).json({ message: 'This file is already in the media library.' });
+        }
+        const ownsUpload = await claimUploadOwnership({
+            publicId,
+            storageEntry: entry.slug,
+            userId: req.user._id,
+        });
+        if (!ownsUpload) return res.status(403).json(CLAIM_REFUSAL);
 
         const lookupType = ['image', 'video', 'raw'].includes(resourceType) ? resourceType : 'image';
         // Phase A split: the asset's visibility derives from the
@@ -979,6 +1040,26 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
             });
         }
         const newEntryCreds = credsOf(newEntry);
+
+        // The replacement asset must be the caller's own claimed
+        // upload, and must not already belong to another record —
+        // refused before any Cloudinary operation touches it.
+        if (publicId !== media.path) {
+            const claimedByOther = await Media.exists({
+                path: publicId,
+                storageEntry: newEntry.slug,
+                _id: { $ne: media._id },
+            });
+            if (claimedByOther) {
+                return res.status(409).json({ message: 'This file is already in the media library.' });
+            }
+            const ownsUpload = await claimUploadOwnership({
+                publicId,
+                storageEntry: newEntry.slug,
+                userId: req.user._id,
+            });
+            if (!ownsUpload) return res.status(403).json(CLAIM_REFUSAL);
+        }
 
         // Phase A split: the replacement keeps the RECORD's visibility
         // (derived from the record when it predates the field) and
@@ -1662,7 +1743,32 @@ router.post('/folder-migration', protect, requirePermission('Media', 'edit'), as
     }
 });
 
-router.route('/').get(protect, requirePermission('Media', 'view'), listMedia).post(protect, requirePermission('Media', 'create'), genericController.create);
+router.route('/').get(protect, requirePermission('Media', 'view'), listMedia).post(protect, requirePermission('Media', 'create'), async (req, res, next) => {
+    // The generic create must not bypass register's ownership rule:
+    // a record pointing at a Cloudinary path requires the caller's
+    // own live upload claim for that exact asset, and an asset
+    // already in the library cannot be claimed twice.
+    try {
+        const path = typeof req.body?.path === 'string' ? req.body.path : '';
+        if (path) {
+            const storageEntry = typeof req.body?.storageEntry === 'string' ? req.body.storageEntry : '';
+            const alreadyRegistered = await Media.exists({ path, ...(storageEntry ? { storageEntry } : {}) });
+            if (alreadyRegistered) {
+                return res.status(409).json({ message: 'This file is already in the media library.' });
+            }
+            const ownsUpload = await claimUploadOwnership({
+                publicId: path,
+                storageEntry,
+                userId: req.user._id,
+            });
+            if (!ownsUpload) return res.status(403).json(CLAIM_REFUSAL);
+            if (storageEntry) req.body.storageEntry = storageEntry;
+        }
+        return genericController.create(req, res, next);
+    } catch (error) {
+        return sendError(res, error, 400);
+    }
+});
 router.route('/:id')
     .get(protect, requirePermission('Media', 'view'), genericController.getById)
     .put(protect, requirePermission('Media', 'edit'), (req, res, next) => {

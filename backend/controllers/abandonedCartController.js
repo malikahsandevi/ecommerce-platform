@@ -23,7 +23,7 @@ const runAbandonedCartReminders = async () => {
             { cartReminderSentAt: { $lt: cutoff } },
         ],
     })
-        .populate('cart.product', 'name price slug')
+        .populate('cart.product', 'name price slug status deletedAt')
         .limit(100);
 
     let sent = 0;
@@ -35,7 +35,7 @@ const runAbandonedCartReminders = async () => {
         });
         if (orderedSince) continue;
         const lines = (user.cart || [])
-            .filter((line) => line.product)
+            .filter((line) => line.product && line.product.status === 'published' && !line.product.deletedAt)
             .map(
                 (line) =>
                     `- ${line.product.name} x${line.quantity}`,

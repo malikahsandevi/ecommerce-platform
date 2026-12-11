@@ -72,10 +72,14 @@ router.get('/order-expiry', requirePermission('Settings', 'view'), requireSuperA
 router.put('/order-expiry', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsSavePassword, updateOrderExpiry);
 
 // Universal Driver execution route (to trigger dynamic integrations).
-// NOT a save and NOT password-gated: it executes the saved entry — or
-// the panel's unsaved form values when the Test flow sends them — and
-// persists nothing either way.
-router.post('/execute', requirePermission('Settings', 'edit'), executeIntegration);
+// Executing runs outbound calls WITH stored credentials (transient
+// form values merge over the saved entry, masked secrets included),
+// so it carries the same trust bar as the credential-bearing backup
+// operations: Super Admin only, behind the Settings Lock entry proof
+// (the panel already presents its unlock header on every request).
+// A merely-signed-in or non-Super-Admin session can never make the
+// server spend a stored credential.
+router.post('/execute', requirePermission('Settings', 'edit'), requireSuperAdmin, requireSettingsUnlock, executeIntegration);
 
 // The service catalogue (categories → sub-services → field schemas,
 // structure only, no values) the integrations panel renders from. A

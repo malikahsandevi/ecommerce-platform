@@ -218,6 +218,7 @@ const deleteMyAccount = async (req, res) => {
                     password: deadCredential,
                     twoFactorEnabled: false,
                     twoFactorSecret: null,
+                    twoFactorLastUsedStep: null,
                     twoFactorRecoveryCodes: [],
                     isActive: false,
                     anonymised: true,

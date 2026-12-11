@@ -35,6 +35,30 @@ const callerReadScope = async (req) => {
     };
 };
 
+// Serializer allowlist: a user record leaves this controller with
+// ONLY the fields the panel renders. Credential/security material
+// (password hash, TOTP secret/recovery codes, reset tokens, token
+// version), saved cards, legacy per-user permissions, welcome-coupon
+// bookkeeping and soft-delete stamps never ride along — whatever a
+// future schema field adds, it stays server-side until listed here.
+const USER_SERIALIZED_FIELDS = [
+    '_id', 'code', 'username', 'email', 'firstName', 'lastName',
+    'phone', 'avatar', 'role', 'isActive', 'isVerified',
+    'twoFactorEnabled', 'twoFactorRequired', 'addresses',
+    'favoriteCategories', 'favorites', 'liked', 'cart', 'wishlist',
+    'notificationPrefs', 'anonymised', 'anonymisedAt',
+    'createdAt', 'updatedAt',
+];
+const serializeUser = (user) => {
+    if (!user) return user;
+    const plain = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    const out = {};
+    for (const field of USER_SERIALIZED_FIELDS) {
+        if (plain[field] !== undefined) out[field] = plain[field];
+    }
+    return out;
+};
+
 const scopeFilter = (scope) => {
     if (scope.canStaff && scope.canCustomers) return {};
     if (scope.canCustomers) return { role: 'Customer' };
@@ -63,8 +87,9 @@ const getUsers = async (req, res) => {
         const conditions = [{ ...NOT_DELETED }, scopeFilter(scope)];
         if (req.query.scope === 'staff') conditions.push({ role: { $ne: 'Customer' } });
         else if (req.query.scope === 'customers') conditions.push({ role: 'Customer' });
-        const users = await User.find({ $and: conditions }).select('-password');
-        await User.withCodes(users);
+        const found = await User.find({ $and: conditions }).select('-password');
+        await User.withCodes(found);
+        const users = found.map(serializeUser);
         // Server-side pagination (Phase 15): only when the caller
         // asks for a page — the scope filter above has already run,
         // so the page and its summary cover exactly the caller's
@@ -97,7 +122,7 @@ const getUserById = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
         await User.withCodes(user);
-        res.json(user);
+        res.json(serializeUser(user));
     } catch (error) {
         sendError(res, error, 500);
     }
@@ -241,11 +266,7 @@ const createUser = async (req, res) => {
         });
         const createdUser = await user.save();
 
-        // Remove password from response
-        const userObj = createdUser.toObject();
-        delete userObj.password;
-
-        res.status(201).json(userObj);
+        res.status(201).json(serializeUser(createdUser));
     } catch (error) {
         // A duplicate key (a race past the pre-check above) is reported
         // with the same clean message — never the raw MongoDB text.
@@ -272,29 +293,24 @@ const otherActiveSuperAdmins = async (excludeId) => {
 // @access  Admin
 const updateUser = async (req, res) => {
     try {
-        const { password, currentPassword, confirmPassword, ...updateData } = req.body || {};
+        const { password, currentPassword, confirmPassword } = req.body || {};
 
-        // Server-owned fields never ride a profile update: the
-        // soft-delete stamps (soft delete / Deleted Items own them)
-        // and the account's security material — 2FA state and reset
-        // tokens change only through their dedicated endpoints. A
-        // body carrying them (a stray field, or a self-edit trying to
-        // switch its own 2FA off) must not apply them.
-        delete updateData.deletedAt;
-        delete updateData.deletedBy;
-        delete updateData.deletedUniques;
-        delete updateData.deletedLinks;
-        delete updateData.twoFactorSecret;
-        delete updateData.twoFactorEnabled;
-        delete updateData.twoFactorRequired;
-        delete updateData.passwordResetTokenHash;
-        delete updateData.passwordResetExpires;
-        delete updateData.twoFactorRecoveryCodes;
-        delete updateData.anonymised;
-        delete updateData.anonymisedAt;
-        delete updateData.welcomeCoupon;
-        delete updateData.welcomeCouponId;
-        delete updateData.isVerified;
+        // Mass-assignment allowlist: only panel-editable profile
+        // fields may ride an update. Server-owned state — soft-delete
+        // stamps, 2FA material, reset tokens, token version, saved
+        // cards, public code, anonymisation and welcome-coupon
+        // bookkeeping — changes only through its dedicated endpoint,
+        // never because a body carried the field.
+        const USER_WRITABLE_FIELDS = [
+            'firstName', 'lastName', 'username', 'email', 'phone',
+            'avatar', 'role', 'isActive', 'addresses',
+            'favoriteCategories', 'favorites', 'liked', 'cart',
+            'wishlist', 'notificationPrefs',
+        ];
+        const updateData = {};
+        for (const field of USER_WRITABLE_FIELDS) {
+            if (req.body && field in req.body) updateData[field] = req.body[field];
+        }
 
         // Password change: the edit forms promise "leave blank to keep
         // the current password" — an absent or blank password therefore
@@ -445,7 +461,7 @@ const updateUser = async (req, res) => {
         await target.save();
 
         const user = await User.findById(target._id).select('-password');
-        res.json(user);
+        res.json(serializeUser(user));
     } catch (error) {
         // Duplicate key (a race past the email pre-check above) gets
         // the same clean message — never the raw MongoDB text.
@@ -537,6 +553,7 @@ const resetUserTwoFactor = async (req, res) => {
 
         target.twoFactorEnabled = false;
         target.twoFactorSecret = null;
+        target.twoFactorLastUsedStep = null;
         // Recovery codes die with the delete (GAP B) — they belong
         // to the old enrolment; the member gets a fresh set when
         // they enrol again at their next sign-in.
@@ -555,7 +572,7 @@ const resetUserTwoFactor = async (req, res) => {
 
         const user = await User.findById(target._id).select('-password');
         await User.withCodes(user);
-        res.json(user);
+        res.json(serializeUser(user));
     } catch (error) {
         sendError(res, error, 500);
     }
@@ -607,7 +624,7 @@ const setUserTwoFactorRequired = async (req, res) => {
 
         const user = await User.findById(target._id).select('-password');
         await User.withCodes(user);
-        res.json(user);
+        res.json(serializeUser(user));
     } catch (error) {
         sendError(res, error, 500);
     }

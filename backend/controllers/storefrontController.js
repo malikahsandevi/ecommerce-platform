@@ -1751,6 +1751,7 @@ const loginCustomer = async (req, res) => {
 // live code enables it. Disabling needs the account password.
 const { authenticator } = require('otplib');
 authenticator.options = { window: 1 };
+const { verifyAndClaimTotp } = require('../utils/totp');
 const QRCode = require('qrcode');
 const {
     generateRecoveryCodeSet,
@@ -1801,7 +1802,7 @@ const verifyCustomerTwoFactor = async (req, res) => {
             return res.status(400).json({ message: 'Two-factor authentication is not enabled for this account.' });
         }
         const submitted = String(code).trim();
-        if (authenticator.check(submitted, user.twoFactorSecret)) {
+        if (await verifyAndClaimTotp(User, user, submitted)) {
             await clearThrottle(throttleKeys);
             const session = await customerSession(user);
         require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
@@ -1840,6 +1841,7 @@ const setupCustomerTwoFactor = async (req, res) => {
         }
         const secret = generateCustomerTotpKey();
         user.twoFactorSecret = secret;
+        user.twoFactorLastUsedStep = null;
         await user.save();
         const otpauthUrl = authenticator.keyuri(user.email, 'Ecom Store', secret);
         const qrCode = await QRCode.toDataURL(otpauthUrl);
@@ -1859,7 +1861,7 @@ const enableCustomerTwoFactor = async (req, res) => {
         if (!user.twoFactorSecret) {
             return res.status(400).json({ message: 'Start the setup first, then confirm with a code.' });
         }
-        if (!authenticator.check(code, user.twoFactorSecret)) {
+        if (!(await verifyAndClaimTotp(User, user, code))) {
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
         }
         user.twoFactorEnabled = true;
@@ -1881,6 +1883,7 @@ const disableCustomerTwoFactor = async (req, res) => {
         }
         user.twoFactorEnabled = false;
         user.twoFactorSecret = null;
+        user.twoFactorLastUsedStep = null;
         user.twoFactorRecoveryCodes = [];
         await user.save();
         return res.json({ enabled: false });
@@ -1992,13 +1995,18 @@ const resetCustomerPassword = async (req, res) => {
 // removes them at delete time; this is the belt to that suspenders).
 const populatedLists = async (user) => {
     const populated = await User.findById(user._id)
-        .populate({ path: 'cart.product', select: 'name slug price comparePrice image images stock status category variants variantItems', populate: { path: 'category', select: 'name slug' } })
-        .populate({ path: 'wishlist', select: 'name slug price comparePrice image images stock status category variants variantItems', populate: { path: 'category', select: 'name slug' } })
+        .populate({ path: 'cart.product', select: 'name slug price comparePrice image images stock status deletedAt category variants variantItems', populate: { path: 'category', select: 'name slug' } })
+        .populate({ path: 'wishlist', select: 'name slug price comparePrice image images stock status deletedAt category variants variantItems', populate: { path: 'category', select: 'name slug' } })
         .lean();
+    // Only PUBLISHED, live products may surface here: a product that
+    // was unpublished (or trashed) after it entered the cart/wishlist
+    // must not leak its name/price/image back to the shopper.
+    const isPublishedLive = (product) =>
+        Boolean(product) && product.status === 'published' && !product.deletedAt;
     const cart = (populated?.cart || [])
-        .filter((entry) => entry.product)
+        .filter((entry) => isPublishedLive(entry.product))
         .map((entry) => ({ product: shapeCatalogProduct(entry.product), quantity: entry.quantity || 1, variant: entry.variant || '' }));
-    const wishlist = (populated?.wishlist || []).filter(Boolean).map(shapeCatalogProduct);
+    const wishlist = (populated?.wishlist || []).filter(isPublishedLive).map(shapeCatalogProduct);
     return { cart, wishlist };
 };
 
@@ -2182,7 +2190,7 @@ const updateCart = async (req, res) => {
         for (const item of items) {
             const quantity = parseInt(item?.quantity, 10);
             if (!item?.product || !Number.isFinite(quantity) || quantity < 1) continue;
-            const product = await Product.findOne({ _id: item.product, ...NOT_DELETED }).select('_id variantItems').lean();
+            const product = await Product.findOne({ _id: item.product, ...PUBLISHED }).select('_id variantItems').lean();
             if (!product) continue;
             // The saved cart keeps the line's combination label
             // (Phase 10) — validated against the product: a variant
@@ -2216,7 +2224,7 @@ const updateWishlist = async (req, res) => {
         if (!Array.isArray(productIds)) {
             return res.status(400).json({ message: 'Wishlist items must be a list.' });
         }
-        const valid = await Product.find({ _id: { $in: productIds }, ...NOT_DELETED }).select('_id').lean();
+        const valid = await Product.find({ _id: { $in: productIds }, ...PUBLISHED }).select('_id').lean();
         const validIds = new Set(valid.map((entry) => String(entry._id)));
         const user = await User.findById(req.user._id);
         user.wishlist = productIds.filter((id) => validIds.has(String(id)));

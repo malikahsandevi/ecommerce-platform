@@ -107,6 +107,10 @@ const userSchema = new mongoose.Schema(
     // A secret can exist while enabled is still false (enrolment started,
     // waiting for the first code to confirm).
     twoFactorSecret: { type: String, default: null, select: false },
+    // Replay prevention: the last TOTP step (epoch/30) this account
+    // successfully presented. A code from that step or earlier can
+    // never be used again (utils/totp claims it atomically).
+    twoFactorLastUsedStep: { type: Number, default: null, select: false },
 
     // 2FA recovery codes (GAP B): ten one-time codes issued at
     // enrolment (and on regeneration), each stored ONLY as a SHA-256
@@ -293,6 +297,7 @@ userSchema.virtual("fullName").get(function () {
 const stripCredentialFields = (doc, ret) => {
   delete ret.password;
   delete ret.twoFactorSecret;
+  delete ret.twoFactorLastUsedStep;
   delete ret.twoFactorRecoveryCodes;
   delete ret.passwordResetTokenHash;
   return ret;

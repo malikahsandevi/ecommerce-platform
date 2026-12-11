@@ -20,8 +20,13 @@ const slugify = (value) => String(value ?? '')
 const uniqueSlug = async (Model, base, excludeId = null) => {
     let candidate = base;
     let suffix = 2;
+    // Previous slugs are RESERVED: an old slug still resolves to its
+    // record (storefront redirect), so another record taking it would
+    // hijack that redirect. A clash is therefore a live slug OR any
+    // other record's previousSlugs entry. The record itself is
+    // excluded, so it may always reclaim its own old slug.
     const clash = (slug) => Model.exists({
-        slug,
+        $or: [{ slug }, { previousSlugs: slug }],
         ...(excludeId ? { _id: { $ne: excludeId } } : {}),
     });
     // eslint-disable-next-line no-await-in-loop

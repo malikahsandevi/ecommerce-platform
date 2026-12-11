@@ -187,32 +187,14 @@ const parseNumber = (raw) => {
     return Number.isFinite(num) ? num : NaN;
 };
 
-// An image URL counts as usable when it is a well-formed http(s) URL
-// AND the host answers. Anything else is a per-image warning.
-const checkImageUrl = async (url) => {
-    let parsed;
-    try {
-        parsed = new URL(url);
-        if (!['http:', 'https:'].includes(parsed.protocol)) return false;
-    } catch {
-        return false;
-    }
-    const host = parsed.hostname.toLowerCase();
-    const isPrivateHost = host === 'localhost' || host.endsWith('.local') || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host === '::1' || /^169\.254\./.test(host);
-    if (isPrivateHost) return false;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), IMAGE_CHECK_TIMEOUT_MS);
-    try {
-        const res = await fetch(url, { method: 'GET', signal: controller.signal, redirect: 'follow' });
-        // Drain nothing — we only needed the status line.
-        if (res.body) res.body.cancel().catch(() => {});
-        return res.status >= 200 && res.status < 400;
-    } catch {
-        return false;
-    } finally {
-        clearTimeout(timer);
-    }
-};
+// An image URL counts as usable when it is a PUBLIC http(s) URL and
+// the host answers. The SSRF guard (utils/ssrfGuard) resolves the
+// hostname, refuses private/loopback/link-local/metadata answers,
+// pins the connection to the validated address, and re-validates
+// every redirect hop — a public URL redirecting to an internal
+// address is skipped, never followed.
+const { checkPublicUrl } = require('../utils/ssrfGuard');
+const checkImageUrl = (url) => checkPublicUrl(url, { timeoutMs: IMAGE_CHECK_TIMEOUT_MS });
 
 // @desc    Download the product import template (CSV)
 // @route   GET /api/products/import/template
@@ -266,7 +248,7 @@ const importProducts = async (req, res) => {
         const [categories, brands, existing] = await Promise.all([
             Category.find({ ...NOT_DELETED }).select('name slug parent').lean(),
             Brand.find({ ...NOT_DELETED }).select('name slug').lean(),
-            Product.find({ ...NOT_DELETED }).select('sku slug').lean(),
+            Product.find({ ...NOT_DELETED }).select('sku slug previousSlugs').lean(),
         ]);
         const categoryByKey = new Map();
         for (const cat of categories) {
@@ -279,7 +261,9 @@ const importProducts = async (req, res) => {
             brandByKey.set((brand.slug || '').toLowerCase(), brand);
         }
         const existingSkus = new Set(existing.map((p) => String(p.sku).toLowerCase()));
-        const existingSlugs = new Set(existing.map((p) => p.slug));
+        // Previous slugs are reserved (they still redirect to their
+        // product) — an import may not take one either.
+        const existingSlugs = new Set(existing.flatMap((p) => [p.slug, ...(p.previousSlugs || [])]));
         const fileSkus = new Set();
         const fileSlugs = new Set();
 

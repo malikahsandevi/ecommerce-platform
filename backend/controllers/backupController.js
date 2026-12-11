@@ -15,12 +15,17 @@ const {
     ActivityLog,
     Credential,
     Return,
+    NewsletterSubscriber,
+    ErrorLog,
+    Job,
 } = require('../models');
 const { uploadSnapshotOffsite } = require('../utils/offsiteBackup');
 const { refreshCredentials } = require('../utils/credentials');
 const { invalidatePermissionCache } = require('../utils/permissions');
 const { logActivity, actorExtra } = require('../utils/activity');
 const { sendError } = require('../utils/apiError');
+const mongoose = require('mongoose');
+const { transactionsSupported, withTransaction } = require('../utils/transactions');
 
 // ── Backup & Recovery (Ahsan's order) ───────────────────────────────
 // A backup is ONE downloadable JSON file holding the COMPLETE system
@@ -69,6 +74,7 @@ const USER_CREDENTIAL_FIELDS = [
     'twoFactorRecoveryCodes',
     'passwordResetTokenHash',
     'passwordResetExpires',
+    'twoFactorLastUsedStep',
 ];
 
 // Collections restored by straight delete-and-reinsert. Users are
@@ -93,6 +99,15 @@ const OPTIONAL_PLAIN_COLLECTIONS = [
     ['returns', Return],
     ['activityLog', ActivityLog],
     ['credentials', Credential],
+    // Completeness: newsletter subscribers are customer data, error
+    // logs are the store's diagnostic history, and pending jobs are
+    // work the store still owes. (Deliberately NOT backed up:
+    // AuthThrottle counters, StockReservation holds, LoginSession
+    // rows and MediaUploadClaim leases — all transient/security
+    // state a restored system must start clean from.)
+    ['newsletterSubscribers', NewsletterSubscriber],
+    ['errorLogs', ErrorLog],
+    ['jobs', Job],
 ];
 
 const REQUIRED_DATA_KEYS = [
@@ -113,6 +128,9 @@ const OPTIONAL_DATA_KEYS = [
     'activityLog',
     'credentials',
     'backupSnapshots',
+    'newsletterSubscribers',
+    'errorLogs',
+    'jobs',
 ];
 
 const ALL_DATA_KEYS = [...REQUIRED_DATA_KEYS, ...OPTIONAL_DATA_KEYS];
@@ -143,6 +161,25 @@ const fileStampInTimeZone = (date, timeZone) => {
     }
 };
 
+// Integrity: every new backup carries per-section record counts and
+// a SHA-256 checksum of its data section, verified on restore
+// BEFORE anything is written — a truncated or hand-edited file
+// fails closed instead of half-restoring. Older files without a
+// checksum still restore (the structural checks below still run).
+const backupChecksum = (data) =>
+    crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+const backupCounts = (data) =>
+    Object.fromEntries(
+        Object.entries(data)
+            .filter(([, value]) => Array.isArray(value))
+            .map(([key, value]) => [key, value.length]),
+    );
+const stampIntegrity = (payload) => {
+    payload.counts = backupCounts(payload.data);
+    payload.checksum = backupChecksum(payload.data);
+    return payload;
+};
+
 /** A stored snapshot's payload is itself a backup file. When a
  *  backup embeds the stored snapshots, each embedded payload is
  *  slimmed of its OWN backupSnapshots section — without that, every
@@ -155,6 +192,9 @@ const slimSnapshotPayload = (serialized) => {
         const parsed = JSON.parse(serialized);
         if (parsed && isPlainRecord(parsed.data) && 'backupSnapshots' in parsed.data) {
             delete parsed.data.backupSnapshots;
+            // The slimmed payload is a different file — restamp its
+            // integrity fields so its own restore still verifies.
+            if (parsed.checksum || parsed.counts) stampIntegrity(parsed);
             return JSON.stringify(parsed);
         }
     } catch {
@@ -165,55 +205,17 @@ const slimSnapshotPayload = (serialized) => {
 
 /** Assembles the backup payload for the CURRENT database state —
  *  shared by the download endpoint and the pre-restore safety
- *  snapshot (GAP C), so a snapshot is byte-for-byte a backup file. */
+ *  snapshot (GAP C), so a snapshot is byte-for-byte a backup file.
+ *
+ *  Atomicity: on a replica set (Atlas / any transactional MongoDB)
+ *  every collection is read inside ONE snapshot-read transaction,
+ *  so the file is a single consistent instant — never orders from
+ *  after a product write but products from before it. On a
+ *  standalone server the same reads run sequentially. */
 const buildBackupPayload = async () => {
-    const [
-        settings,
-        rolePermissions,
-        products,
-        categories,
-        brands,
-        coupons,
-        orders,
-        users,
-        reviews,
-        media,
-        returns,
-        activityLog,
-        credentials,
-        storedSnapshots,
-    ] = await Promise.all([
-        Setting.find().lean(),
-        RolePermission.find().lean(),
-        Product.find().lean(),
-        Category.find().lean(),
-        Brand.find().lean(),
-        Coupon.find().lean(),
-        Order.find().lean(),
-        // Credential material is select:false on the schema — opt in
-        // explicitly so accounts restore able to sign in (see the
-        // CREDENTIAL COMPLETENESS note at the top of this file).
-        User.find()
-            .select('+password +twoFactorSecret +twoFactorRecoveryCodes +passwordResetTokenHash')
-            .lean(),
-        Review.find().lean(),
-        Media.find().lean(),
-        Return.find().lean(),
-        ActivityLog.find().lean(),
-        Credential.find().lean(),
-        BackupSnapshot.find().lean(),
-    ]);
-
-    const general = settings[0]?.general || {};
-    const timeZone = general.timeZone || 'Asia/Karachi';
-    const now = new Date();
-
-    const payload = {
-        format: BACKUP_FORMAT,
-        version: BACKUP_VERSION,
-        createdAt: now.toISOString(),
-        storeName: general.storeName || '',
-        data: {
+    const readAll = async (session) => {
+        const q = (query) => (session ? query.session(session) : query);
+        const [
             settings,
             rolePermissions,
             products,
@@ -227,12 +229,106 @@ const buildBackupPayload = async () => {
             returns,
             activityLog,
             credentials,
-            backupSnapshots: storedSnapshots.map((snapshot) => ({
+            storedSnapshots,
+            newsletterSubscribers,
+            errorLogs,
+            jobs,
+        ] = await (async () => {
+            const queries = [
+            q(Setting.find()).lean(),
+            q(RolePermission.find()).lean(),
+            q(Product.find()).lean(),
+            q(Category.find()).lean(),
+            q(Brand.find()).lean(),
+            q(Coupon.find()).lean(),
+            q(Order.find()).lean(),
+            // Credential material is select:false on the schema — opt
+            // in explicitly so accounts restore able to sign in (see
+            // the CREDENTIAL COMPLETENESS note at the top).
+            q(User.find())
+                .select('+password +twoFactorSecret +twoFactorRecoveryCodes +passwordResetTokenHash +twoFactorLastUsedStep')
+                .lean(),
+            q(Review.find()).lean(),
+            q(Media.find()).lean(),
+            q(Return.find()).lean(),
+            q(ActivityLog.find()).lean(),
+            q(Credential.find()).lean(),
+            q(BackupSnapshot.find()).lean(),
+            q(NewsletterSubscriber.find()).lean(),
+            q(ErrorLog.find()).lean(),
+            q(Job.find()).lean(),
+            ];
+            // Operations inside one transaction must run sequentially
+            // on a replica set (parallel ops in a transaction are a
+            // sharded-cluster-only feature); without a session the
+            // reads stay parallel.
+            if (!session) return Promise.all(queries);
+            const results = [];
+            for (const query of queries) {
+                // eslint-disable-next-line no-await-in-loop
+                results.push(await query);
+            }
+            return results;
+        })();
+        return {
+            settings, rolePermissions, products, categories, brands,
+            coupons, orders, users, reviews, media, returns,
+            activityLog, credentials, storedSnapshots,
+            newsletterSubscribers, errorLogs, jobs,
+        };
+    };
+
+    let sections;
+    if (await transactionsSupported()) {
+        const session = await mongoose.startSession();
+        try {
+            session.startTransaction({ readConcern: { level: 'snapshot' } });
+            try {
+                sections = await readAll(session);
+                await session.commitTransaction();
+            } catch (error) {
+                await session.abortTransaction().catch(() => {});
+                throw error;
+            }
+        } finally {
+            await session.endSession();
+        }
+    } else {
+        sections = await readAll(null);
+    }
+
+    const general = sections.settings[0]?.general || {};
+    const timeZone = general.timeZone || 'Asia/Karachi';
+    const now = new Date();
+
+    const payload = stampIntegrity({
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        createdAt: now.toISOString(),
+        storeName: general.storeName || '',
+        data: {
+            settings: sections.settings,
+            rolePermissions: sections.rolePermissions,
+            products: sections.products,
+            categories: sections.categories,
+            brands: sections.brands,
+            coupons: sections.coupons,
+            orders: sections.orders,
+            users: sections.users,
+            reviews: sections.reviews,
+            media: sections.media,
+            returns: sections.returns,
+            activityLog: sections.activityLog,
+            credentials: sections.credentials,
+            newsletterSubscribers: sections.newsletterSubscribers,
+            errorLogs: sections.errorLogs,
+            jobs: sections.jobs,
+            backupSnapshots: sections.storedSnapshots.map((snapshot) => ({
                 ...snapshot,
                 payload: slimSnapshotPayload(snapshot.payload),
             })),
         },
-    };
+    });
 
     return {
         payload,
@@ -348,19 +444,36 @@ const validateBackup = (backup) => {
             return 'The backup file is corrupted: a user record is missing its email or username.';
         }
     }
+    if (backup.checksum !== undefined) {
+        if (typeof backup.checksum !== 'string' || backup.checksum !== backupChecksum(backup.data)) {
+            return 'The backup file is corrupted: its checksum does not match its contents. Nothing was restored.';
+        }
+    }
+    if (backup.counts !== undefined) {
+        if (!isPlainRecord(backup.counts)) {
+            return 'The backup file is corrupted: its record counts are invalid. Nothing was restored.';
+        }
+        for (const [key, count] of Object.entries(backup.counts)) {
+            if (!Array.isArray(backup.data[key]) || backup.data[key].length !== count) {
+                return `The backup file is corrupted: the "${key}" record count does not match. Nothing was restored.`;
+            }
+        }
+    }
     return null;
 };
 
 /** Business-unique values per collection — the fields a restore
  *  would collide on at insert time. */
 const UNIQUE_VALUE_FIELDS = {
-    products: ['slug', 'sku'],
-    categories: ['slug'],
-    brands: ['slug'],
-    coupons: ['code'],
-    orders: ['orderNumber'],
-    users: ['email', 'username'],
+    products: ['slug', 'sku', 'code'],
+    categories: ['slug', 'code'],
+    brands: ['slug', 'code'],
+    coupons: ['code', 'publicId'],
+    orders: ['orderNumber', 'code'],
+    users: ['email', 'username', 'code'],
     credentials: ['key'],
+    newsletterSubscribers: ['email'],
+    errorLogs: ['fingerprint'],
 };
 
 /**
@@ -414,6 +527,9 @@ const MODEL_BY_KEY = {
     activityLog: ActivityLog,
     credentials: Credential,
     backupSnapshots: BackupSnapshot,
+    newsletterSubscribers: NewsletterSubscriber,
+    errorLogs: ErrorLog,
+    jobs: Job,
 };
 
 /**
@@ -444,10 +560,10 @@ const validateAgainstModels = async (data, preparedUserDocs) => {
 
 /** Replaces one collection with the file's records (original _ids
  *  ride along, so cross-references between collections stay intact). */
-const replaceCollection = async (Model, docs) => {
-    await Model.deleteMany({});
+const replaceCollection = async (Model, docs, session = null) => {
+    await Model.deleteMany({}, session ? { session } : undefined);
     if (docs.length > 0) {
-        await Model.insertMany(docs, { ordered: true });
+        await Model.insertMany(docs, { ordered: true, ...(session ? { session } : {}) });
     }
     return docs.length;
 };
@@ -474,7 +590,7 @@ const replaceCollection = async (Model, docs) => {
  *  writeRestoredUsers performs the replacement. */
 const prepareRestoredUsers = async (req, backupUsers) => {
     const current = await User.find()
-        .select('+password +twoFactorSecret +passwordResetTokenHash +twoFactorRecoveryCodes')
+        .select('+password +twoFactorSecret +passwordResetTokenHash +twoFactorRecoveryCodes +twoFactorLastUsedStep')
         .lean();
     const currentByEmail = new Map(
         current.map((user) => [String(user.email || '').toLowerCase(), user]),
@@ -506,6 +622,7 @@ const prepareRestoredUsers = async (req, backupUsers) => {
             doc.twoFactorEnabled = Boolean(existing.twoFactorEnabled);
             doc.passwordResetTokenHash = existing.passwordResetTokenHash ?? null;
             doc.passwordResetExpires = existing.passwordResetExpires ?? null;
+            doc.twoFactorLastUsedStep = existing.twoFactorLastUsedStep ?? null;
         } else {
             // Recreated account: a random password nobody knows,
             // stored as a proper bcrypt hash (insertMany runs no
@@ -519,6 +636,7 @@ const prepareRestoredUsers = async (req, backupUsers) => {
             doc.twoFactorEnabled = false;
             doc.passwordResetTokenHash = null;
             doc.passwordResetExpires = null;
+            doc.twoFactorLastUsedStep = null;
             recreated += 1;
         }
         docs.push(doc);
@@ -528,11 +646,14 @@ const prepareRestoredUsers = async (req, backupUsers) => {
     return { docs, recreated, keepIds };
 };
 
-const writeRestoredUsers = async (prepared) => {
+const writeRestoredUsers = async (prepared, session = null) => {
     const { docs, recreated, keepIds } = prepared;
-    await User.deleteMany(keepIds.length ? { _id: { $nin: keepIds } } : {});
+    await User.deleteMany(
+        keepIds.length ? { _id: { $nin: keepIds } } : {},
+        session ? { session } : undefined,
+    );
     if (docs.length > 0) {
-        await User.insertMany(docs, { ordered: true });
+        await User.insertMany(docs, { ordered: true, ...(session ? { session } : {}) });
     }
     return { restored: docs.length, recreated, kept: keepIds.length };
 };
@@ -577,48 +698,72 @@ const restoreBackup = async (req, res) => {
             });
         }
 
-        const counts = {};
-        const notInBackup = [];
-
-        counts.settings = await replaceCollection(Setting, data.settings);
-        counts.rolePermissions = await replaceCollection(RolePermission, data.rolePermissions);
-        for (const [key, Model] of PLAIN_COLLECTIONS) {
-            // eslint-disable-next-line no-await-in-loop
-            counts[key] = await replaceCollection(Model, data[key]);
+        // ATOMICITY: every collection replacement runs in ONE
+        // transaction when MongoDB supports it (replica set / Atlas)
+        // — a crash or failure mid-restore rolls the whole store
+        // back instead of stranding it half-restored. Standalone
+        // servers run the same sequence sequentially, exactly as
+        // before. The safety snapshot above was taken outside the
+        // transaction so it survives either outcome.
+        // A job that was 'running' when the backup was taken is not
+        // running now — restore it as pending with no claim, so the
+        // next cron run picks it up instead of waiting out a lease.
+        if (Array.isArray(data.jobs)) {
+            data.jobs = data.jobs.map((job) => (job.status === 'running'
+                ? { ...job, status: 'pending', claimToken: '', claimedAt: null }
+                : job));
         }
-        // Optional sections: restored when the file carries them;
-        // when it does not (an older file), that part of the store
-        // is left exactly as it is and named in the result — a
-        // restore must never silently clear data the file never knew
-        // about, nor pretend it restored it.
-        for (const [key, Model] of OPTIONAL_PLAIN_COLLECTIONS) {
-            if (Array.isArray(data[key])) {
+        const { counts, notInBackup } = await withTransaction(async (session) => {
+            const counts = {};
+            const notInBackup = [];
+            counts.settings = await replaceCollection(Setting, data.settings, session);
+            counts.rolePermissions = await replaceCollection(RolePermission, data.rolePermissions, session);
+            for (const [key, Model] of PLAIN_COLLECTIONS) {
                 // eslint-disable-next-line no-await-in-loop
-                counts[key] = await replaceCollection(Model, data[key]);
-            } else {
-                notInBackup.push(key);
+                counts[key] = await replaceCollection(Model, data[key], session);
             }
-        }
-        const userResult = await writeRestoredUsers(preparedUsers);
-        counts.users = userResult.restored;
-        counts.usersRecreated = userResult.recreated;
-        counts.usersKept = userResult.kept;
+            // Optional sections: restored when the file carries them;
+            // when it does not (an older file), that part of the store
+            // is left exactly as it is and named in the result — a
+            // restore must never silently clear data the file never
+            // knew about, nor pretend it restored it.
+            for (const [key, Model] of OPTIONAL_PLAIN_COLLECTIONS) {
+                if (Array.isArray(data[key])) {
+                    // eslint-disable-next-line no-await-in-loop
+                    counts[key] = await replaceCollection(Model, data[key], session);
+                } else {
+                    notInBackup.push(key);
+                }
+            }
+            const userResult = await writeRestoredUsers(preparedUsers, session);
+            counts.users = userResult.restored;
+            counts.usersRecreated = userResult.recreated;
+            counts.usersKept = userResult.kept;
 
-        // Stored backup snapshots: replaced by the file's set, EXCEPT
-        // the safety snapshot this restore just took — it is the undo
-        // path for this very restore and always survives it.
-        if (Array.isArray(data.backupSnapshots)) {
-            await BackupSnapshot.deleteMany({ _id: { $ne: safetySnapshot._id } });
-            const snapshotDocs = data.backupSnapshots.filter(
-                (entry) => String(entry._id || '') !== String(safetySnapshot._id),
-            );
-            if (snapshotDocs.length > 0) {
-                await BackupSnapshot.insertMany(snapshotDocs, { ordered: true });
+            // Stored backup snapshots: replaced by the file's set,
+            // EXCEPT the safety snapshot this restore just took — it
+            // is the undo path for this very restore and always
+            // survives it.
+            if (Array.isArray(data.backupSnapshots)) {
+                await BackupSnapshot.deleteMany(
+                    { _id: { $ne: safetySnapshot._id } },
+                    session ? { session } : undefined,
+                );
+                const snapshotDocs = data.backupSnapshots.filter(
+                    (entry) => String(entry._id || '') !== String(safetySnapshot._id),
+                );
+                if (snapshotDocs.length > 0) {
+                    await BackupSnapshot.insertMany(snapshotDocs, {
+                        ordered: true,
+                        ...(session ? { session } : {}),
+                    });
+                }
+                counts.backupSnapshots = snapshotDocs.length;
+            } else {
+                notInBackup.push('backupSnapshots');
             }
-            counts.backupSnapshots = snapshotDocs.length;
-        } else {
-            notInBackup.push('backupSnapshots');
-        }
+            return { counts, notInBackup };
+        });
 
         // The restored settings may carry different integration
         // credentials (Cloudinary, the JWT service) and a different

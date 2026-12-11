@@ -23,6 +23,7 @@ const {
     remainingRecoveryCodes,
 } = require('../utils/recoveryCodes');
 const { logActivity } = require('../utils/activity');
+const { verifyAndClaimTotp } = require('../utils/totp');
 
 // Accept codes from the neighbouring 30-second steps as well, to absorb
 // clock drift between the server and the admin's phone.
@@ -349,7 +350,7 @@ const verifyTwoFactorLogin = async (req, res) => {
         }
 
         const submitted = String(code).trim();
-        if (authenticator.check(submitted, user.twoFactorSecret)) {
+        if (await verifyAndClaimTotp(User, user, submitted)) {
             await clearThrottle(throttleKeys);
             const payload = await sessionPayload(user);
             require('../utils/sessionCookie').setSessionCookie(req, res, payload.token);
@@ -419,6 +420,7 @@ const enrollSetupTwoFactor = async (req, res) => {
         // left half-active.
         const secret = generateTotpKey();
         user.twoFactorSecret = secret;
+        user.twoFactorLastUsedStep = null;
         await user.save();
 
         const otpauthUrl = authenticator.keyuri(user.email, ISSUER, secret);
@@ -472,7 +474,7 @@ const enrollConfirmTwoFactor = async (req, res) => {
             return res.status(400).json({ message: 'Start the setup first, then confirm with a code.' });
         }
 
-        const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
+        const valid = await verifyAndClaimTotp(User, user, code);
         if (!valid) {
             await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
@@ -526,6 +528,7 @@ const setupTwoFactor = async (req, res) => {
 
         const secret = generateTotpKey();
         user.twoFactorSecret = secret;
+        user.twoFactorLastUsedStep = null;
         await user.save();
 
         const otpauthUrl = authenticator.keyuri(user.email, ISSUER, secret);
@@ -562,7 +565,7 @@ const enableTwoFactor = async (req, res) => {
             return res.status(400).json({ message: 'Start the setup first, then confirm with a code.' });
         }
 
-        const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
+        const valid = await verifyAndClaimTotp(User, user, code);
         if (!valid) {
             if (req._tfaKeys) await recordThrottleFailure(lockoutEntries(req._tfaKeys[0], req._tfaKeys[1]));
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
@@ -603,7 +606,7 @@ const disableTwoFactor = async (req, res) => {
             return res.status(400).json({ message: 'Two-factor authentication is not enabled.' });
         }
 
-        const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
+        const valid = await verifyAndClaimTotp(User, user, code);
         if (!valid) {
             if (req._tfaKeys) await recordThrottleFailure(lockoutEntries(req._tfaKeys[0], req._tfaKeys[1]));
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
@@ -611,6 +614,7 @@ const disableTwoFactor = async (req, res) => {
         if (req._tfaKeys) await clearThrottle(req._tfaKeys);
         user.twoFactorEnabled = false;
         user.twoFactorSecret = null;
+        user.twoFactorLastUsedStep = null;
         user.twoFactorRecoveryCodes = [];
         await user.save();
         res.json({ enabled: false });
@@ -647,7 +651,7 @@ const regenerateRecoveryCodes = async (req, res) => {
         if (!passwordOk) {
             return res.status(403).json({ message: 'Incorrect password — the recovery codes were not changed.' });
         }
-        const valid = authenticator.check(String(code).trim(), user.twoFactorSecret);
+        const valid = await verifyAndClaimTotp(User, user, code);
         if (!valid) {
             return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
         }
