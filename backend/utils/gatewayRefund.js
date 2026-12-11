@@ -93,7 +93,7 @@ const executeGatewayRefundLocked = async (order, gateway, options = {}) => {
                 refundSource: 'admin',
             },
         }],
-        { new: true },
+        { new: true, updatePipeline: true },
     );
     if (!claimed) {
         const current = await Order.findOne({ _id: order._id, ...NOT_DELETED });

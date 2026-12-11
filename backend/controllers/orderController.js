@@ -20,7 +20,7 @@ const {
 const { getTrackingStatus, hasApiCredentials } = require('../utils/courierSync');
 const { bookShipment } = require('../utils/courierBooking');
 const { sendError } = require('../utils/apiError');
-const { hasVariants, findVariant } = require('../utils/variants');
+const { hasVariants, findVariant, variantStockPipeline, mirrorRecomputePipeline } = require('../utils/variants');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const Setting = require('../models/Setting');
 const { isStripePaymentMethod } = require('../utils/stripePay');
@@ -133,31 +133,40 @@ const syncCouponUse = async (order, session) => {
 const adjustStock = async (items, direction, session) => {
     for (const item of items || []) {
         if (!item.product || !item.quantity) continue;
-        // Variant lines (Phase 10): when the line's label still names a
-        // combination on the product, that combination and the product
-        // mirror move together. A line whose combination was deleted
-        // since (or that never had one) moves the mirror only — the
-        // order snapshot stays valid either way.
-        if (item.variant) {
-            const product = await Product.findOne({ _id: item.product })
-                .select('variantItems')
-                .lean();
-            if (product && findVariant(product, item.variant)) {
-                await Product.updateOne(
-                    { _id: item.product },
-                    { $inc: { 'variantItems.$[elem].stock': direction * item.quantity, stock: direction * item.quantity } },
-                    {
-                        arrayFilters: [{ 'elem.label': item.variant }],
-                        ...(session ? { session } : {}),
-                    }
-                );
-                continue;
-            }
+        const opts = session ? { session } : undefined;
+        // Variant products: the combination and BOTH mirrors move in
+        // one pipeline write that recomputes price/stock from the
+        // combinations, so the mirrors can never diverge — and a
+        // previously diverged mirror self-heals on the next move.
+        // A line whose combination no longer exists (deleted since
+        // the order, or a pre-variant legacy line) moves NO stock:
+        // the units have no sellable combination to return to, and
+        // moving the mirror alone is exactly how it diverged. The
+        // mirrors are still recomputed to the combinations' truth.
+        // eslint-disable-next-line no-await-in-loop
+        const product = await Product.findOne({ _id: item.product })
+            .select('variantItems')
+            .lean();
+        if (!product) continue;
+        if (hasVariants(product)) {
+            const variantItem = item.variant ? findVariant(product, item.variant) : null;
+            // eslint-disable-next-line no-await-in-loop
+            await Product.updateOne(
+                variantItem
+                    ? { _id: item.product, 'variantItems.label': variantItem.label }
+                    : { _id: item.product, 'variantItems.0': { $exists: true } },
+                variantItem
+                    ? variantStockPipeline(variantItem.label, direction * item.quantity)
+                    : mirrorRecomputePipeline(),
+                { ...(opts || {}), updatePipeline: true },
+            );
+            continue;
         }
+        // eslint-disable-next-line no-await-in-loop
         await Product.updateOne(
             { _id: item.product },
             { $inc: { stock: direction * item.quantity } },
-            session ? { session } : undefined
+            opts,
         );
     }
 };
@@ -651,9 +660,9 @@ const createOrder = async (req, res) => {
                     if (held.variantLabel) {
                         // eslint-disable-next-line no-await-in-loop
                         await Product.updateOne(
-                            { _id: held.id },
-                            { $inc: { 'variantItems.$[elem].stock': held.qty, stock: held.qty } },
-                            { arrayFilters: [{ 'elem.label': held.variantLabel }] }
+                            { _id: held.id, 'variantItems.label': held.variantLabel },
+                            variantStockPipeline(held.variantLabel, held.qty),
+                            { updatePipeline: true }
                         );
                     } else {
                         // eslint-disable-next-line no-await-in-loop
@@ -677,17 +686,15 @@ const createOrder = async (req, res) => {
                                 _id: product._id,
                                 ...NOT_DELETED,
                                 // The stock condition lives in the QUERY
-                                // (via $elemMatch on the one element), not
-                                // only in arrayFilters — otherwise the
-                                // unfiltered mirror $inc would still land
-                                // when no element matched.
+                                // (via $elemMatch on the one element):
+                                // the pipeline only runs when the matched
+                                // combination still holds the units, and
+                                // it recomputes both mirrors from the
+                                // combinations in the same write.
                                 variantItems: { $elemMatch: { label: variantLabel, stock: { $gte: qty } } },
                             },
-                            { $inc: { 'variantItems.$[elem].stock': -qty, stock: -qty } },
-                            {
-                                arrayFilters: [{ 'elem.label': variantLabel }],
-                                ...(session ? { session } : {}),
-                            }
+                            variantStockPipeline(variantLabel, -qty),
+                            { updatePipeline: true, ...(session ? { session } : {}) }
                         );
                         if (taken.modifiedCount !== 1) {
                             // eslint-disable-next-line no-await-in-loop
@@ -1327,11 +1334,28 @@ const shippingQuote = async (req, res) => {
         let subtotal = 0;
         for (const item of Array.isArray(items) ? items : []) {
             if (!item?.product || !item?.quantity) continue;
+            const quantity = Number(item.quantity);
+            if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+                return res.status(400).json({ message: 'Invalid item quantity — each item quantity must be a whole number between 1 and 999.' });
+            }
             // eslint-disable-next-line no-await-in-loop
             const product = await Product.findOne({ _id: item.product, ...NOT_DELETED })
-                .select('price')
+                .select('name price variantItems')
                 .lean();
-            if (product) subtotal += (Number(product.price) || 0) * (Number(item.quantity) || 0);
+            if (!product) continue;
+            // Variant lines price from their combination, exactly as
+            // createOrder will charge — never the cheapest-combination
+            // mirror the product's own price carries.
+            const variantItem = hasVariants(product) ? findVariant(product, item.variant) : null;
+            if (hasVariants(product) && !variantItem) {
+                return res.status(400).json({
+                    message: item.variant
+                        ? `The variant "${item.variant}" is no longer available for "${product.name}".`
+                        : `Please choose a variant for "${product.name}".`,
+                });
+            }
+            const price = variantItem ? Number(variantItem.price) || 0 : Number(product.price) || 0;
+            subtotal += price * quantity;
         }
         subtotal = Math.round(subtotal * 100) / 100;
         const config = await getShippingConfig();

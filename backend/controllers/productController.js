@@ -154,7 +154,7 @@ const assertSubCategory = async (categoryId) => {
     }
 };
 
-const normalizeProductInput = async (data, { existingCategoryId = null, existingId = null, existingName = null, draft = false, isUpdate = false } = {}) => {
+const normalizeProductInput = async (data, { existingCategoryId = null, existingId = null, existingName = null, existingVariants = null, draft = false, isUpdate = false } = {}) => {
     const normalized = { ...data };
 
     // The draft-save flag (admin outside-click save) is an instruction
@@ -270,13 +270,26 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
     // product, price/stock are DERIVED from the combinations: the
     // payload's own price/stock never win over the combinations.
     if (data.variants !== undefined || data.variantItems !== undefined) {
-        const { variants, variantItems } = normalizeVariantData(
-            {
-                variants: data.variants ?? [],
-                variantItems: data.variantItems ?? [],
-            },
-            normalized.sku || data.sku
-        );
+        // A partial payload merges with the stored combinations: a
+        // write carrying only variantItems keeps the stored option
+        // groups (and vice versa) instead of failing or wiping the
+        // other half. An explicitly EMPTY array on either side —
+        // with nothing non-empty on the other — clears variants
+        // entirely, back to a simple product.
+        const sentGroups = Array.isArray(data.variants) ? data.variants : undefined;
+        const sentItems = Array.isArray(data.variantItems) ? data.variantItems : undefined;
+        const clearsVariants =
+            (sentGroups !== undefined && sentGroups.length === 0 && !(sentItems && sentItems.length))
+            || (sentItems !== undefined && sentItems.length === 0 && !(sentGroups && sentGroups.length));
+        const { variants, variantItems } = clearsVariants
+            ? { variants: [], variantItems: [] }
+            : normalizeVariantData(
+                {
+                    variants: sentGroups ?? existingVariants?.variants ?? [],
+                    variantItems: sentItems ?? existingVariants?.variantItems ?? [],
+                },
+                normalized.sku || data.sku
+            );
         normalized.variants = variants;
         normalized.variantItems = variantItems;
         if (variantItems.length) {
@@ -284,6 +297,15 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
             normalized.price = derived.price;
             normalized.stock = derived.stock;
         }
+    } else if (existingVariants?.variantItems?.length) {
+        // The payload says nothing about variants, but the stored
+        // product HAS combinations: price/stock are derived mirrors,
+        // so a partial update carrying its own price/stock must not
+        // diverge them. Recompute from the stored combinations —
+        // this also self-heals a mirror diverged by an older write.
+        const derived = derivePriceStock(existingVariants.variantItems);
+        normalized.price = derived.price;
+        normalized.stock = derived.stock;
     }
 
     return normalized;
@@ -348,7 +370,7 @@ const createProduct = async (req, res) => {
 // @access  Admin
 const updateProduct = async (req, res) => {
     try {
-        const before = await Product.findOne({ _id: req.params.id, ...NOT_DELETED }).select('price name category').lean();
+        const before = await Product.findOne({ _id: req.params.id, ...NOT_DELETED }).select('price name category variants variantItems').lean();
 
         const product = await Product.findOneAndUpdate(
             { _id: req.params.id, ...NOT_DELETED },
@@ -356,6 +378,9 @@ const updateProduct = async (req, res) => {
                 existingCategoryId: before?.category ?? null,
                 existingId: req.params.id,
                 existingName: before?.name ?? null,
+                existingVariants: before
+                    ? { variants: before.variants || [], variantItems: before.variantItems || [] }
+                    : null,
                 draft: req.body?.draftSave === true,
                 isUpdate: true,
             }),

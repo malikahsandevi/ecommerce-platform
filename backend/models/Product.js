@@ -178,6 +178,19 @@ const productSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// Variant mirrors are DERIVED, never authored: whenever a document
+// with combinations is validated (create, import, backup restore,
+// any save), price/stock are recomputed from the combinations —
+// cheapest price, summed stock — so no write path can persist a
+// diverged mirror. Query updates bypass document hooks; those paths
+// (product controller, stock adjustments) recompute explicitly.
+productSchema.pre('validate', function deriveVariantMirrors() {
+  if (Array.isArray(this.variantItems) && this.variantItems.length) {
+    this.price = Math.min(...this.variantItems.map((item) => Number(item.price) || 0));
+    this.stock = this.variantItems.reduce((sum, item) => sum + (Number(item.stock) || 0), 0);
+  }
+});
+
 // Indexes for better performance
 productSchema.index({ category: 1 });
 productSchema.index({ brand: 1 });

@@ -110,4 +110,61 @@ const findVariant = (product, label) => {
     return product.variantItems.find((item) => item.label === String(label).trim()) || null;
 };
 
-module.exports = { buildLabel, normalizeVariantData, derivePriceStock, hasVariants, findVariant };
+/**
+ * Aggregation-pipeline update that moves ONE combination's stock by
+ * `delta` and recomputes BOTH mirrors from the combinations in the
+ * same atomic write — the mirror can never drift from the variants,
+ * even if it was already diverged before the write.
+ */
+const variantStockPipeline = (label, delta) => [
+    {
+        $set: {
+            variantItems: {
+                $map: {
+                    input: '$variantItems',
+                    as: 'v',
+                    in: {
+                        $mergeObjects: [
+                            '$$v',
+                            {
+                                stock: {
+                                    $cond: [
+                                        { $eq: ['$$v.label', label] },
+                                        { $add: ['$$v.stock', delta] },
+                                        '$$v.stock',
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        },
+    },
+    {
+        $set: {
+            stock: { $sum: '$variantItems.stock' },
+            price: { $min: '$variantItems.price' },
+        },
+    },
+];
+
+/** Pipeline update that only recomputes the mirrors (self-heal). */
+const mirrorRecomputePipeline = () => [
+    {
+        $set: {
+            stock: { $sum: '$variantItems.stock' },
+            price: { $min: '$variantItems.price' },
+        },
+    },
+];
+
+module.exports = {
+    buildLabel,
+    normalizeVariantData,
+    derivePriceStock,
+    hasVariants,
+    findVariant,
+    variantStockPipeline,
+    mirrorRecomputePipeline,
+};

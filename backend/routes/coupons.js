@@ -10,6 +10,7 @@ const { requireStaff } = require('../middleware/admin');
 const { requirePermission, requireAnyPermission } = require('../middleware/permissions');
 const { resolveCoupon } = require('../utils/coupon');
 const { NOT_DELETED } = require('../utils/softDelete');
+const { hasVariants, findVariant } = require('../utils/variants');
 const { sendError } = require('../utils/apiError');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 
@@ -49,15 +50,32 @@ router.post('/validate', requireAnyPermission([['Orders', 'create'], ['Orders', 
                 const product = await Product.findOne(
                     { _id: item?.product, ...NOT_DELETED }
                 )
-                    .select('price category')
+                    .select('name price category variantItems')
                     .lean();
                 if (!product) {
                     return res.status(400).json({
                         message: 'One of the selected products no longer exists.',
                     });
                 }
-                const quantity = Math.max(1, Number(item.quantity) || 1);
-                const lineTotal = (Number(product.price) || 0) * quantity;
+                const quantity = Number(item.quantity);
+                if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
+                    return res.status(400).json({
+                        message: 'Invalid item quantity — each item quantity must be a whole number between 1 and 999.',
+                    });
+                }
+                // Variant lines price from their combination — the
+                // same price createOrder charges — never the
+                // cheapest-combination mirror on the product.
+                const variantItem = hasVariants(product) ? findVariant(product, item.variant) : null;
+                if (hasVariants(product) && !variantItem) {
+                    return res.status(400).json({
+                        message: item.variant
+                            ? `The variant "${item.variant}" is no longer available for "${product.name}".`
+                            : `Please choose a variant for "${product.name}".`,
+                    });
+                }
+                const unitPrice = variantItem ? Number(variantItem.price) || 0 : Number(product.price) || 0;
+                const lineTotal = unitPrice * quantity;
                 subtotal += lineTotal;
                 lines.push({
                     product: product._id,

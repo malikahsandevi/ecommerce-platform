@@ -145,7 +145,7 @@ const reconcileRefund = async (event, refund, object) => {
                     : {}),
             },
         }],
-        { new: true },
+        { new: true, updatePipeline: true },
     );
     if (!updated) return; // replay / regression guard — already recorded
 
