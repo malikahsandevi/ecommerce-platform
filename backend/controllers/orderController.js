@@ -950,12 +950,39 @@ const updateOrder = async (req, res) => {
             'courierId',
             'trackingNumber',
             'notes',
+            'shippingMethodId',
+            'deliveryOptionId',
             'shippingAddress',
             'billingAddress',
         ];
         const updates = {};
         for (const field of UPDATABLE_FIELDS) {
             if (req.body[field] !== undefined) updates[field] = req.body[field];
+        }
+
+        // The edit form's shipping choices save like every other
+        // fulfilment field. Only the choice + its display-name
+        // snapshot move — the charge priced at placement is money
+        // history and is never repriced by an edit. A changed id
+        // resolves its name from the shipping config; an unchanged
+        // echo (even of a since-deleted method) keeps its snapshot.
+        if (
+            (updates.shippingMethodId !== undefined &&
+                updates.shippingMethodId !== (order.shippingMethodId || '')) ||
+            (updates.deliveryOptionId !== undefined &&
+                updates.deliveryOptionId !== (order.deliveryOptionId || ''))
+        ) {
+            const config = await getShippingConfig();
+            if (updates.shippingMethodId !== undefined &&
+                updates.shippingMethodId !== (order.shippingMethodId || '')) {
+                const method = (config.methods || []).find((m) => m.id === updates.shippingMethodId);
+                updates.shippingMethodName = method?.name || '';
+            }
+            if (updates.deliveryOptionId !== undefined &&
+                updates.deliveryOptionId !== (order.deliveryOptionId || '')) {
+                const option = (config.deliveryOptions || []).find((o) => o.id === updates.deliveryOptionId);
+                updates.deliveryOptionName = option?.name || '';
+            }
         }
 
         // A hand-typed tracking number records its source, so the

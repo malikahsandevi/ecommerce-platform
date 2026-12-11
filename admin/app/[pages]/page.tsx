@@ -2061,6 +2061,7 @@ const PageLayout: React.FC = () => {
               file,
               altText: item.altText,
               title: item.title,
+              caption: item.caption,
               description: item.description,
               status: item.status,
               // The upload panel's optimizer outcome for this file
@@ -2105,6 +2106,7 @@ const PageLayout: React.FC = () => {
             file,
             altText: mediaData.altText,
             title: mediaData.title,
+            caption: mediaData.caption,
             description: mediaData.description,
             status: mediaData.status,
           });
@@ -2115,6 +2117,7 @@ const PageLayout: React.FC = () => {
           await mediaService.update(String(mediaData.id || mediaData._id), {
             title: mediaData.title,
             altText: mediaData.altText,
+            caption: mediaData.caption,
             description: mediaData.description,
             status: mediaData.status,
           });

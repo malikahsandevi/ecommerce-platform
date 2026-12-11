@@ -95,6 +95,9 @@ const mediaSchema = new mongoose.Schema({
   // Metadata
   title: { type: String },
   altText: { type: String },
+  // The Edit Media panel's Caption field — stored verbatim like the
+  // description; records from before it existed simply read ''.
+  caption: { type: String, default: '' },
   description: { type: String },
   tags: [{ type: String }],
   

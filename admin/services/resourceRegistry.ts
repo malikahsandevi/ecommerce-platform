@@ -419,12 +419,19 @@ async function buildOrderPayload(data: any) { // eslint-disable-line @typescript
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function transformOrderUpdate(data: any) {
   const payload: Record<string, unknown> = {};
-  for (const key of ['status', 'paymentStatus', 'paymentMethod', 'shippingCarrier', 'courierId', 'trackingNumber']) {
-    if (data[key] !== undefined && data[key] !== '') payload[key] = data[key];
+  // Cleared fields are real edits: an emptied carrier / tracking
+  // number / shipping choice must reach the API as '' — dropping
+  // empty strings here made those fields impossible to clear (the
+  // old value silently came back on reload).
+  for (const key of ['status', 'paymentStatus', 'paymentMethod', 'shippingCarrier', 'courierId', 'trackingNumber', 'shippingMethodId', 'deliveryOptionId']) {
+    if (data[key] !== undefined) payload[key] = data[key];
   }
-  if (data.shippingStreet) {
+  // The address saves whenever the form carries it — gating on a
+  // non-empty street dropped city/state/zip edits on street-less
+  // orders and made the street itself impossible to clear.
+  if (['shippingStreet', 'shippingCity', 'shippingState', 'shippingZip', 'shippingCountry'].some((key) => data[key] !== undefined)) {
     payload.shippingAddress = {
-      street: data.shippingStreet,
+      street: data.shippingStreet || '',
       city: data.shippingCity || '',
       state: data.shippingState || '',
       zipCode: data.shippingZip || '',
@@ -867,6 +874,7 @@ export const mediaService = {
       mimeType: file.type || '',
       altText: data.altText || '',
       title: data.title || file.name,
+      caption: data.caption || '',
       description: data.description || '',
       status: data.status || 'published',
       // The optimizer's outcome for THIS upload, when the upload
@@ -938,6 +946,7 @@ export const mediaService = {
     const res = await apiClient.put(`/media/${id}`, {
       title: data.title,
       altText: data.altText,
+      caption: data.caption ?? '',
       description: data.description,
       status: data.status,
     });
