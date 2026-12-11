@@ -262,7 +262,7 @@ const getCatalogProducts = async (req, res) => {
             // A parent category's page includes its subcategories'
             // products — a shopper browsing "Electronics" expects the
             // phones inside it too.
-            const children = await Category.find({ parent: cat._id, ...NOT_DELETED }).select('_id').lean();
+            const children = await Category.find({ $or: [{ parent: cat._id }, { alsoParents: cat._id }], ...NOT_DELETED }).select('_id').lean();
             const grandChildren = children.length
                 ? await Category.find({ parent: { $in: children.map((c) => c._id) }, ...NOT_DELETED }).select('_id').lean()
                 : [];
@@ -361,8 +361,11 @@ const getCatalogCategories = async (req, res) => {
         // category must not read 0 while its page shows products.
         const childrenOf = new Map();
         for (const category of categories) {
-            const parentId = category.parent ? String(category.parent._id) : null;
-            if (parentId) {
+            const parentIds = [
+                ...(category.parent ? [String(category.parent._id)] : []),
+                ...(category.alsoParents || []).map(String),
+            ];
+            for (const parentId of parentIds) {
                 if (!childrenOf.has(parentId)) childrenOf.set(parentId, []);
                 childrenOf.get(parentId).push(String(category._id));
             }
@@ -383,6 +386,7 @@ const getCatalogCategories = async (req, res) => {
             parent: category.parent
                 ? { _id: category.parent._id, name: category.parent.name, slug: category.parent.slug }
                 : null,
+            alsoParents: (category.alsoParents || []).map(String),
             productsCount: subtreeCount(String(category._id)),
         })));
     } catch (error) {

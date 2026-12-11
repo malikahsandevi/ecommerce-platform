@@ -86,6 +86,10 @@ function withDynamicOptions(
 ): FormField[] {
   return fields.map((field) => {
     switch (field.name) {
+      case "alsoParents":
+        return options.categoryOptions?.length
+          ? { ...field, options: options.categoryOptions }
+          : field;
       case "parentCategory":
         return options.categoryOptions?.length
           ? {
@@ -1114,7 +1118,7 @@ const PageLayout: React.FC = () => {
       : categoryTab === "sub";
     let fields: FormField[];
     if (!subContext) {
-      fields = routed.filter((field) => field.name !== "parentCategory");
+      fields = routed.filter((field) => field.name !== "parentCategory" && field.name !== "alsoParents");
     } else {
       const banned = editing
         ? categoryDescendantIds(String(editing._id || editing.id), categoryRows)

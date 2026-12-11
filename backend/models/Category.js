@@ -22,11 +22,20 @@ const categorySchema = new mongoose.Schema({
   image: { type: String },
   
   // Hierarchy (Parent-Child)
-  parent: { 
-    type: mongoose.Schema.Types.ObjectId, 
+  parent: {
+    type: mongoose.Schema.Types.ObjectId,
     ref: 'Category',
-    default: null 
+    default: null
   },
+
+  // Additional parents (industry standard many-to-many, Ahsan
+  // 2026-12-12): a subcategory may ALSO list under other main
+  // categories. `parent` stays the PRIMARY parent (breadcrumb,
+  // SEO, reporting); these are listing parents only.
+  alsoParents: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Category',
+  }],
   
   // SEO
   metaTitle: { type: String, maxlength: 60 },
@@ -45,6 +54,7 @@ const categorySchema = new mongoose.Schema({
 
 // Index for better performance
 categorySchema.index({ parent: 1 });
+categorySchema.index({ alsoParents: 1 });
 
 // Slug is required + unique, but API callers should not have to invent one:
 // derive it from the name when it is missing (document saves only —

@@ -48,6 +48,25 @@ const validateCategoryParent = async (req, res, next) => {
                 .status(400)
                 .json({ message: 'A subcategory needs a parent category.' });
         }
+        // Additional parents: validate + clean (dedupe, drop self
+        // and the primary parent, must be real live categories).
+        if (Array.isArray(body.alsoParents)) {
+            const cleaned = [...new Set(body.alsoParents.map(String).filter(Boolean))]
+                .filter((id) => id !== parentId && id !== String(req.params.id || ''));
+            for (const id of cleaned) {
+                if (!mongoose.Types.ObjectId.isValid(id)) {
+                    return res.status(400).json({ message: 'Additional parent category not found.' });
+                }
+                // eslint-disable-next-line no-await-in-loop
+                const exists = await Category.findOne({ _id: id, ...NOT_DELETED }).select('_id').lean();
+                if (!exists) {
+                    return res.status(400).json({ message: 'Additional parent category not found.' });
+                }
+            }
+            body.alsoParents = cleaned;
+        } else if (body.alsoParents !== undefined) {
+            body.alsoParents = [];
+        }
         if (!hasParentField || !parentId) return next();
 
         if (!mongoose.Types.ObjectId.isValid(parentId)) {
@@ -116,6 +135,10 @@ router.get('/', protect, requirePermission('Categories', 'view'), async (req, re
         const byId = new Map(counts.map((entry) => [String(entry._id), entry.count]));
         const subCounts = new Map();
         categories.forEach((category) => {
+            (category.alsoParents || []).forEach((ap) => {
+                const apId = String(ap._id || ap);
+                subCounts.set(apId, (subCounts.get(apId) || 0) + 1);
+            });
             if (!category.parent) return;
             const parentId = String(category.parent._id || category.parent);
             subCounts.set(parentId, (subCounts.get(parentId) || 0) + 1);

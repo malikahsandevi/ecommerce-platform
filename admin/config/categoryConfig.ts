@@ -9,6 +9,7 @@ export interface Category {
   description?: string;
   image?: string;
   parent?: string | { _id?: string; name?: string; image?: string } | null;
+  alsoParents?: Array<string | { _id?: string; name?: string }>;
   isActive?: boolean;
   /** Derived from isActive by the list adapter. */
   status?: string;
@@ -181,6 +182,7 @@ export const categoryConfig = {
         name: "",
         slug: "",
         parentCategory: "",
+        alsoParents: [],
         description: "",
         image: "",
         status: "active",
@@ -193,6 +195,9 @@ export const categoryConfig = {
       name: category.name || "",
       slug: category.slug || "",
       parentCategory: parentId(category),
+      alsoParents: (category.alsoParents || []).map((ap) =>
+        typeof ap === "string" ? ap : ap._id || "",
+      ),
       description: category.description || "",
       image: category.image || "",
       status: category.isActive === false ? "inactive" : "active",
@@ -245,6 +250,18 @@ export const categoryConfig = {
       type: "select",
       colSpan: 2,
       options: [{ label: "Main Category (None)", value: "" }],
+      section: "Category Details",
+    },
+    {
+      // Additional listing parents (industry many-to-many): the
+      // subcategory also appears under these mains; Parent Category
+      // above stays the primary.
+      name: "alsoParents",
+      label: "Also Show Under (Additional Parents)",
+      type: "multi-select",
+      colSpan: 2,
+      options: [],
+      helperText: "Optional — this subcategory will also list under these main categories.",
       section: "Category Details",
     },
     {
