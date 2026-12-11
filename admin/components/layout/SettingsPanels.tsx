@@ -360,7 +360,7 @@ function MediaUrlField({
 
 function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
   const { t } = useLanguage();
-  const [form, setForm] = useState(() => ({
+  const formFromData = () => ({
     storeName: String(data?.storeName ?? ""),
     storeTagline: String(data?.storeTagline ?? ""),
     storeEmail: String(data?.storeEmail ?? ""),
@@ -376,17 +376,27 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
     logo: String(data?.logo ?? ""),
     favicon: String(data?.favicon ?? ""),
     monthlyTarget: String(data?.monthlyTarget ?? ""),
-  }));
+  });
+  const [form, setForm] = useState(formFromData);
   const [pickerTarget, setPickerTarget] = useState<"logo" | "favicon" | null>(null);
-  const [exchangeRates, setExchangeRates] = useState<Array<{ code: string; rate: string }>>(
-    () =>
-      Array.isArray(data?.exchangeRates)
-        ? (data.exchangeRates as Array<{ code?: unknown; rate?: unknown }>).map((entry) => ({
-            code: String(entry.code ?? ""),
-            rate: String(entry.rate ?? ""),
-          }))
-        : [],
-  );
+  const ratesFromData = (): Array<{ code: string; rate: string }> =>
+    Array.isArray(data?.exchangeRates)
+      ? (data.exchangeRates as Array<{ code?: unknown; rate?: unknown }>).map((entry) => ({
+          code: String(entry.code ?? ""),
+          rate: String(entry.rate ?? ""),
+        }))
+      : [];
+  const [exchangeRates, setExchangeRates] = useState(ratesFromData);
+
+  // A save returns the stored document — resync to it (the Shipping
+  // Centre's pattern) so server-normalised values (trimmed text,
+  // canonical timezone/currency, filtered exchange rates) are what
+  // the panel shows, not the pre-save draft.
+  useEffect(() => {
+    setForm(formFromData());
+    setExchangeRates(ratesFromData());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   // The media picker already closes on a backdrop click; Escape closes
   // it too while it is the open popup on this page.
@@ -602,8 +612,9 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
 }
 
 function StorePanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
-  const currentAddress = (data?.address ?? {}) as ObjectData;
-  const [form, setForm] = useState(() => ({
+  const formFromData = () => {
+    const currentAddress = (data?.address ?? {}) as ObjectData;
+    return {
     businessName: String(data?.businessName ?? ""),
     businessType: String(data?.businessType ?? ""),
     taxId: String(data?.taxId ?? ""),
@@ -616,7 +627,14 @@ function StorePanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
       postalCode: String(currentAddress.postalCode ?? ""),
       country: String(currentAddress.country ?? ""),
     },
-  }));
+    };
+  };
+  const [form, setForm] = useState(formFromData);
+  // Resync to the stored document after a save (see GeneralPanel).
+  useEffect(() => {
+    setForm(formFromData());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
   const updateAddress = (field: keyof typeof form.address, value: string) =>
     setForm({ ...form, address: { ...form.address, [field]: value } });
 
@@ -696,11 +714,16 @@ const notificationFields = [
 
 function NotificationsPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
   const { t } = useLanguage();
-  const [values, setValues] = useState(() =>
+  const valuesFromData = () =>
     Object.fromEntries(
       notificationFields.map(([key]) => [key, Boolean(data?.[key])]),
-    ) as Record<(typeof notificationFields)[number][0], boolean>,
-  );
+    ) as Record<(typeof notificationFields)[number][0], boolean>;
+  const [values, setValues] = useState(valuesFromData);
+  // Resync to the stored document after a save (see GeneralPanel).
+  useEffect(() => {
+    setValues(valuesFromData());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   return (
     <SettingsCard title="Notifications" description="Manage notification preferences">
@@ -3845,12 +3868,18 @@ function ServiceBuilderPanel({
 
 function AppearancePanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
   const { t } = useLanguage();
-  const [form, setForm] = useState({
+  const formFromData = () => ({
     theme: String(data?.theme ?? "Light"),
     compactSidebar: Boolean(data?.compactSidebar),
     showBreadcrumbs: data?.showBreadcrumbs !== false,
     enableAnimations: data?.enableAnimations !== false,
   });
+  const [form, setForm] = useState(formFromData);
+  // Resync to the stored document after a save (see GeneralPanel).
+  useEffect(() => {
+    setForm(formFromData());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const setBoolean = (
     key: "compactSidebar" | "showBreadcrumbs" | "enableAnimations",

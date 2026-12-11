@@ -39,6 +39,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { useLanguage } from "@/services/i18n";
+import { RowCheckbox } from "@/components/ui/RowCheckbox";
 import { mediaService, purposeFromAssetUrl } from "@/services/resourceRegistry";
 import { toast } from "@/components/ui/Toast";
 import {
@@ -502,16 +503,10 @@ export default function OptimizerStudio() {
         </div>
         {settings.qualityMode === "custom" ? (
           <div className="flex items-center gap-3">
-            <input
-              type="range"
-              min={1}
-              max={100}
+            <QualitySlider
               value={settings.customQuality}
-              onChange={(e) =>
-                updateSettings({ customQuality: Number(e.target.value) })
-              }
-              className="flex-1 accent-[var(--primary)]"
-              aria-label={t("Custom quality")}
+              onChange={(customQuality) => updateSettings({ customQuality })}
+              ariaLabel={t("Custom quality")}
             />
             <span className="w-10 text-right text-sm font-bold text-[var(--text)]">
               {settings.customQuality}
@@ -588,15 +583,11 @@ export default function OptimizerStudio() {
                 className="w-20 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs text-[var(--text)]"
               />
             </label>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-soft)]">
-              <input
-                type="checkbox"
-                checked={settings.lockAspect}
-                onChange={(e) => updateSettings({ lockAspect: e.target.checked })}
-                className="accent-[var(--primary)]"
-              />
-              {t("Keep aspect ratio")}
-            </label>
+            <OptionCheckbox
+              checked={settings.lockAspect}
+              onChange={(lockAspect) => updateSettings({ lockAspect })}
+              label={t("Keep aspect ratio")}
+            />
           </div>
         )}
         <p className="text-[11px] leading-snug text-[var(--text-muted)]">
@@ -606,26 +597,18 @@ export default function OptimizerStudio() {
 
       <div className="flex flex-col gap-2">
         {sectionTitle(t("Advanced"))}
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs text-[var(--text-soft)]">
-          {t("Preserve transparency")}
-          <input
-            type="checkbox"
-            checked={settings.preserveTransparency}
-            onChange={(e) =>
-              updateSettings({ preserveTransparency: e.target.checked })
-            }
-            className="accent-[var(--primary)]"
-          />
-        </label>
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs text-[var(--text-soft)]">
-          {t("Skip images that are already optimized")}
-          <input
-            type="checkbox"
-            checked={skipOptimized}
-            onChange={(e) => setSkipOptimized(e.target.checked)}
-            className="accent-[var(--primary)]"
-          />
-        </label>
+        <OptionCheckbox
+          checked={settings.preserveTransparency}
+          onChange={(preserveTransparency) => updateSettings({ preserveTransparency })}
+          label={t("Preserve transparency")}
+          justifyBetween
+        />
+        <OptionCheckbox
+          checked={skipOptimized}
+          onChange={setSkipOptimized}
+          label={t("Skip images that are already optimized")}
+          justifyBetween
+        />
         <p className="text-[11px] leading-snug text-[var(--text-muted)]">
           {t("Metadata (EXIF) is always stripped by the encoder — that is part of the saving.")}
         </p>
@@ -836,15 +819,13 @@ export default function OptimizerStudio() {
             )}
             {(item.status === "optimized" || item.status === "optimal") && (
               <>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--text-soft)]">
-                  <input
-                    type="checkbox"
+                <span className="text-[11px] font-medium">
+                  <OptionCheckbox
                     checked={item.approved}
-                    onChange={(e) => patchItem(item.key, { approved: e.target.checked })}
-                    className="accent-[var(--primary)]"
+                    onChange={(approved) => patchItem(item.key, { approved })}
+                    label={t("Approve")}
                   />
-                  {t("Approve")}
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() => void saveOne(item)}
@@ -1186,6 +1167,99 @@ function LibraryPicker({
 }
 
 /* ------------------------------------------------------------------ */
+
+/* House custom controls (no browser-default controls): the quality
+   slider and the option checkboxes render in the panel's own visual
+   language — RowCheckbox for ticks, a pointer/keyboard slider with
+   the primary track + thumb for quality. */
+function QualitySlider({
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  ariaLabel: string;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const clamp = (n: number) => Math.min(100, Math.max(1, Math.round(n)));
+  const fromPointer = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    onChange(clamp(1 + ((clientX - rect.left) / rect.width) * 99));
+  };
+  const pct = ((value - 1) / 99) * 100;
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      aria-valuemin={1}
+      aria-valuemax={100}
+      aria-valuenow={value}
+      className="relative h-5 flex-1 cursor-pointer touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] rounded-full"
+      onPointerDown={(e) => {
+        (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        fromPointer(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (e.buttons) fromPointer(e.clientX);
+      }}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 10 : 1;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); onChange(clamp(value + step)); }
+        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); onChange(clamp(value - step)); }
+        else if (e.key === "Home") { e.preventDefault(); onChange(1); }
+        else if (e.key === "End") { e.preventDefault(); onChange(100); }
+        else if (e.key === "PageUp") { e.preventDefault(); onChange(clamp(value + 10)); }
+        else if (e.key === "PageDown") { e.preventDefault(); onChange(clamp(value - 10)); }
+      }}
+    >
+      <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[var(--border)]" />
+      <span
+        className="absolute left-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[var(--primary)]"
+        style={{ width: `${pct}%` }}
+      />
+      <span
+        className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] shadow"
+        style={{ left: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+function OptionCheckbox({
+  checked,
+  onChange,
+  label,
+  justifyBetween = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  justifyBetween?: boolean;
+}) {
+  return (
+    <span
+      className={`flex cursor-pointer items-center gap-2 text-xs text-[var(--text-soft)] ${justifyBetween ? "justify-between" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      {justifyBetween ? (
+        <>
+          {label}
+          <RowCheckbox checked={checked} onChange={() => onChange(!checked)} ariaLabel={label} />
+        </>
+      ) : (
+        <>
+          <RowCheckbox checked={checked} onChange={() => onChange(!checked)} ariaLabel={label} />
+          {label}
+        </>
+      )}
+    </span>
+  );
+}
+
 /* Before/after comparison: slider + side-by-side, fit/actual zoom.   */
 /* ------------------------------------------------------------------ */
 
