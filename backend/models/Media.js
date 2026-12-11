@@ -139,13 +139,27 @@ const mediaSchema = new mongoose.Schema({
   // (originalSize = the original's bytes; savedPercent = how much
   // smaller the stored file is than that original); 'optimal' means
   // the optimizer ran and the original was already as small as the
-  // pipeline could make it, so the original was kept. Absent
-  // entirely on records the optimizer never touched — the admin
-  // shows no optimization badge for those, never a guessed one.
+  // pipeline could make it, so the original was kept. The
+  // original*/converted* facts carry the whole conversion story —
+  // what the file WAS (format, size, dimensions) and what it BECAME
+  // — so the admin can show "PNG · 4.2 MB · 4000×3000 → WebP ·
+  // 380 KB · 2560×1920" instead of a bare percentage. For 'optimal'
+  // the original* fields describe the checked file that was kept
+  // and converted* stay empty. Absent entirely on records the
+  // optimizer never touched — the admin shows no optimization badge
+  // for those, never a guessed one. Records optimized before these
+  // fields existed simply lack them; the admin shows what is known.
   optimization: {
     type: new mongoose.Schema({
       status: { type: String, enum: ['optimized', 'optimal'], required: true },
       originalSize: { type: Number },
+      originalFormat: { type: String },
+      originalWidth: { type: Number },
+      originalHeight: { type: Number },
+      convertedSize: { type: Number },
+      convertedFormat: { type: String },
+      convertedWidth: { type: Number },
+      convertedHeight: { type: Number },
       savedPercent: { type: Number },
       at: { type: Date, default: Date.now }
     }, { _id: false }),

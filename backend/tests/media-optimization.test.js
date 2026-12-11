@@ -94,6 +94,26 @@ describe('media optimization state', () => {
         expect(resMissing.status).toBe(404);
     });
 
+    test('mark-optimal records the checked file facts for the detail story', async () => {
+        const media = await makeMedia({
+            size: 380000,
+            extension: 'png',
+            mimeType: 'image/png',
+            dimensions: { width: 1200, height: 900 },
+        });
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimal' });
+        expect(res.status).toBe(200);
+        expect(res.body.optimization.originalFormat).toBe('png');
+        expect(res.body.optimization.originalWidth).toBe(1200);
+        expect(res.body.optimization.originalHeight).toBe(900);
+        // Nothing was converted — the converted side stays empty.
+        expect(res.body.optimization.convertedSize).toBeUndefined();
+        expect(res.body.optimization.convertedFormat).toBeUndefined();
+    });
+
     test('the endpoint requires a staff token', async () => {
         const media = await makeMedia();
         const res = await api()

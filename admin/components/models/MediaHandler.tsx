@@ -11,6 +11,7 @@ import {
   Trash2,
   Check,
   CheckCircle2,
+  ArrowRight,
   Lock,
   Zap,
   Loader2,
@@ -23,7 +24,11 @@ import Select from "@/components/ui/Select";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { mediaService, purposeFromAssetUrl } from "@/services/resourceRegistry";
-import { canvasProcessImage, processedNameFor } from "@/services/imageOptimizer";
+import {
+  canvasProcessImage,
+  processedNameFor,
+  type ProcessedImage,
+} from "@/services/imageOptimizer";
 import { useLanguage } from "@/services/i18n";
 
 /** One product in the Edit Media panel's "Used In" list. */
@@ -56,11 +61,17 @@ export type MediaUsageType = "product" | "brand" | "category";
 
 const EMPTY_USAGE: MediaUsage = { products: [], brands: [], categories: [] };
 
-/** Per-file image optimization settings (add mode, images only). */
+/**
+ * Per-file image optimization settings (images only). ONE switch and
+ * one format choice — the old Convert/Compress toggle pair overlapped
+ * (Compress did nothing while Convert was on) and confused everyone.
+ * `enabled` off = the original file is used untouched; on = the image
+ * is re-encoded into `format` ("original" = same format, compressed)
+ * at locked maximum quality, and kept only when smaller.
+ */
 export interface ImageOptimization {
-  convert: boolean;
+  enabled: boolean;
   format: "webp" | "jpeg" | "png" | "original";
-  compress: boolean;
 }
 
 export interface MediaItem {
@@ -93,6 +104,12 @@ export interface MediaItem {
   effSize?: number;
   effType?: string;
   effName?: string;
+  /** Processed output dimensions + the source dimensions they came
+   *  from — the from→to story the panel and detail show. */
+  effWidth?: number;
+  effHeight?: number;
+  srcWidth?: number;
+  srcHeight?: number;
   /** Object URL of the processed blob — what thumbnails/previews show
    *  once processing produced the file that will actually be used, so
    *  the user SEES the processed image, not the original. */
@@ -110,15 +127,30 @@ export interface MediaItem {
   savedOptimization?: {
     status?: string;
     originalSize?: number;
+    originalFormat?: string;
+    originalWidth?: number;
+    originalHeight?: number;
+    convertedSize?: number;
+    convertedFormat?: string;
+    convertedWidth?: number;
+    convertedHeight?: number;
     savedPercent?: number;
     at?: string;
   } | null;
   /**
    * Save-time optimizer outcome claim (add mode): set on the payload
    * handed to onSave so registration can store the state — the
-   * backend verifies it against the uploaded file's real size.
+   * backend verifies it against the uploaded file's real size. The
+   * original's format/dimensions travel with it so the record can
+   * tell the whole from→to story.
    */
-  optimization?: { outcome: "optimized" | "optimal"; originalSize?: number };
+  optimization?: {
+    outcome: "optimized" | "optimal";
+    originalSize?: number;
+    originalFormat?: string;
+    originalWidth?: number;
+    originalHeight?: number;
+  };
 }
 
 interface MediaHandlerModalProps {
@@ -134,19 +166,16 @@ interface MediaHandlerModalProps {
   onOpenUsage?: (type: MediaUsageType, id: string) => void;
 }
 
-type OptScope = "active" | "selected" | "all";
-
 const DEFAULT_OPT: ImageOptimization = {
-  convert: true,
+  enabled: true,
   format: "webp",
-  compress: true,
 };
 
 const FORMAT_OPTIONS: { value: ImageOptimization["format"]; label: string }[] = [
   { value: "webp", label: "WebP" },
   { value: "jpeg", label: "JPG" },
   { value: "png", label: "PNG" },
-  { value: "original", label: "Keep Original" },
+  { value: "original", label: "Keep original format" },
 ];
 
 const FORMAT_MIME: Record<string, string> = {
@@ -179,20 +208,17 @@ const formatBytes = (bytes?: number): string => {
 };
 
 /**
- * The MIME type this item would be processed into, or null when its
- * settings leave the file untouched (no conversion, no compression, or a
- * source format canvas cannot re-encode).
+ * The MIME type this item would be processed into, or null when the
+ * optimizer leaves the file untouched (switched off, or a source
+ * format canvas cannot re-encode — GIF/SVG).
  */
 const targetMimeFor = (item: MediaItem): string | null => {
   if (item.mediaCategory !== "image" || !item.file) return null;
   const opt = item.opt ?? DEFAULT_OPT;
-  if (opt.convert && opt.format !== "original") {
-    return FORMAT_MIME[opt.format] || null;
-  }
-  if (opt.compress && REENCODABLE.includes(item.file.type)) {
-    return item.file.type;
-  }
-  return null;
+  if (!opt.enabled) return null;
+  if (!REENCODABLE.includes(item.file.type)) return null;
+  if (opt.format === "original") return item.file.type;
+  return FORMAT_MIME[opt.format] || null;
 };
 
 // The optimizer's engine (canvasProcessImage, processedNameFor and
@@ -255,26 +281,15 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string>("");
-  const [scope, setScope] = useState<OptScope>("selected");
   const [isPreparing, setIsPreparing] = useState(false);
-  /** The optimizer's explicit Convert/Compress button is running. */
-  const [isOptimizing, setIsOptimizing] = useState(false);
-  /** Per-file progress of the button's run: files finished / total,
-   *  plus whether one is currently in flight (its segment shows half
-   *  full). Drives the fill INSIDE the Convert & Compress button. */
-  const [optProgress, setOptProgress] = useState<{
-    done: number;
-    total: number;
-    active: boolean;
-  } | null>(null);
   /** Edit mode: everything using this media item ("Used In" panel). */
   const [usage, setUsage] = useState<MediaUsage>(EMPTY_USAGE);
   const [usageLoading, setUsageLoading] = useState(false);
   /** Edit mode: the saved image file could not be fetched for the optimizer. */
   const [editFileFailed, setEditFileFailed] = useState(false);
 
-  /** Processed blobs by `${itemId}|${targetMime}`; null = processing failed. */
-  const processedBlobsRef = useRef<Map<string, Blob | null>>(new Map());
+  /** Processed results by `${itemId}|${targetMime}`; null = processing failed. */
+  const processedBlobsRef = useRef<Map<string, ProcessedImage | null>>(new Map());
   const processingKeysRef = useRef<Set<string>>(new Set());
 
   // Backdrop dismissal (Ahsan's rule: every popup closes on an outside
@@ -304,7 +319,12 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             previewUrl: initialData.previewUrl || initialData.url || "",
             mediaCategory: initialData.mediaCategory || "image",
             status: initialData.status || "published",
-            opt: { ...DEFAULT_OPT },
+            // Already optimized/checked records start with the switch
+            // OFF: opening Edit must not silently re-optimize the file.
+            opt: {
+              enabled: !initialData.optimization?.status,
+              format: "webp",
+            },
             savedOptimization: initialData.optimization ?? null,
           },
         ]);
@@ -314,9 +334,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         setSelectedIndex(0);
       }
       setErrorMessage("");
-      setScope("selected");
       setIsPreparing(false);
-      setIsOptimizing(false);
       setEditFileFailed(false);
       setUsage(EMPTY_USAGE);
     }
@@ -429,14 +447,14 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   const getProcessedBlob = async (
     item: MediaItem,
     mime: string,
-  ): Promise<Blob | null> => {
+  ): Promise<ProcessedImage | null> => {
     const key = `${item.id}|${mime}`;
     if (processedBlobsRef.current.has(key)) {
       return processedBlobsRef.current.get(key) ?? null;
     }
-    const blob = item.file ? await canvasProcessImage(item.file, mime) : null;
-    processedBlobsRef.current.set(key, blob);
-    return blob;
+    const result = item.file ? await canvasProcessImage(item.file, mime) : null;
+    processedBlobsRef.current.set(key, result);
+    return result;
   };
 
   /**
@@ -450,7 +468,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   const applyProcessedResult = (
     item: MediaItem,
     key: string,
-    blob: Blob | null,
+    result: ProcessedImage | null,
   ) => {
     const file = item.file;
     if (!file) return;
@@ -459,7 +477,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
       prev.map((it) => {
         if (it.id !== item.id) return it;
         if (`${it.id}|${targetMimeFor(it)}` !== key) return it;
-        if (!blob) {
+        if (!result) {
           if (it.effUrl) URL.revokeObjectURL(it.effUrl);
           return {
             ...it,
@@ -468,9 +486,14 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             effSize: undefined,
             effType: undefined,
             effName: undefined,
+            effWidth: undefined,
+            effHeight: undefined,
+            srcWidth: undefined,
+            srcHeight: undefined,
             effUrl: undefined,
           };
         }
+        const blob = result.blob;
         const useProcessed = blob.size < file.size;
         // The displayed image must BECOME the processed result: hand
         // the thumbnails/previews an object URL for the processed blob
@@ -493,79 +516,18 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           effSize: useProcessed ? blob.size : undefined,
           effType: useProcessed ? mime : undefined,
           effName: useProcessed ? processedNameFor(file.name, mime) : undefined,
+          effWidth: useProcessed ? result.width : undefined,
+          effHeight: useProcessed ? result.height : undefined,
+          // Source dimensions are known either way — the panel shows
+          // what was checked even when the original is kept.
+          srcWidth: result.sourceWidth,
+          srcHeight: result.sourceHeight,
           effUrl,
         };
       }),
     );
   };
 
-  /** Item indexes the current scope points at (same targeting as applyOpt). */
-  const scopeIndexes = (): number[] => {
-    const activeItem = mediaList[selectedIndex];
-    const primaryIndex =
-      activeItem && activeItem.mediaCategory === "image" && activeItem.file
-        ? selectedIndex
-        : mediaList.findIndex(
-            (it) => it.mediaCategory === "image" && it.file,
-          );
-    const targets = new Set<number>();
-    if (scope === "active") {
-      if (primaryIndex >= 0) targets.add(primaryIndex);
-    } else if (scope === "all") {
-      mediaList.forEach((_, i) => targets.add(i));
-    } else {
-      mediaList.forEach((item, i) => {
-        if (item.ticked) targets.add(i);
-      });
-      if (targets.size === 0 && primaryIndex >= 0) {
-        targets.add(primaryIndex);
-      }
-    }
-    return [...targets];
-  };
-
-  /**
-   * The optimizer panel's Convert/Compress button: runs the canvas
-   * pipeline for the given items NOW and waits for the results, so
-   * the sizes, savings and badges on screen are final when it
-   * finishes — not only at Save time. Results land in the same cache
-   * Save reads, so Save never reprocesses unchanged settings. A
-   * cached failure is retried (its cache entry is dropped first).
-   */
-  const runOptimizationNow = async (items: MediaItem[]) => {
-    const work = items.filter((it) => it.file && targetMimeFor(it));
-    if (!work.length || isOptimizing) return;
-    setIsOptimizing(true);
-    // Progress is real, per file: items whose processing already
-    // finished (background run or an earlier click) count as done
-    // immediately; each remaining file moves the fill as it completes.
-    let done = work.filter(
-      (it) => it.procKey === `${it.id}|${targetMimeFor(it)}`,
-    ).length;
-    setOptProgress({ done, total: work.length, active: done < work.length });
-    try {
-      for (const item of work) {
-        const mime = targetMimeFor(item);
-        if (!mime) continue;
-        const key = `${item.id}|${mime}`;
-        if (item.procKey === key) continue;
-        if (
-          processedBlobsRef.current.has(key) &&
-          processedBlobsRef.current.get(key) === null
-        ) {
-          processedBlobsRef.current.delete(key);
-        }
-        setOptProgress({ done, total: work.length, active: true });
-        const blob = await getProcessedBlob(item, mime);
-        applyProcessedResult(item, key, blob);
-        done += 1;
-        setOptProgress({ done, total: work.length, active: done < work.length });
-      }
-    } finally {
-      setIsOptimizing(false);
-      setOptProgress(null);
-    }
-  };
 
   /** True when processing already ran for the item's CURRENT settings
    *  and the original was kept because the result was not smaller. */
@@ -575,24 +537,6 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     return item.procKey === `${item.id}|${mime}`;
   };
 
-  /** The Convert/Compress button's label follows the panel's toggles. */
-  const optButtonLabel = (
-    opt: ImageOptimization,
-    running: boolean,
-  ): string => {
-    if (running) {
-      return opt.compress && !opt.convert ? t("Compressing…") : t("Converting…");
-    }
-    if (opt.convert && opt.compress) return t("Convert & Compress");
-    if (opt.convert) {
-      if (opt.format === "original") return t("Convert Image");
-      const label =
-        FORMAT_OPTIONS.find((f) => f.value === opt.format)?.label ?? "WebP";
-      return t("Convert to {format}").replace("{format}", label);
-    }
-    if (opt.compress) return t("Compress Image");
-    return t("Convert & Compress");
-  };
 
   // Process queued images in the background whenever their settings make
   // them eligible, so the before/after sizes and badges show real numbers.
@@ -797,41 +741,20 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     setSelectedIndex(0);
   };
 
-  /** Writes a settings patch to every file in the current scope. */
+  /**
+   * Writes a settings patch to every queued image. The settings are
+   * queue-wide — one switch, one format, for everything being
+   * uploaded; the old This/Selected/All scope chips only made a new
+   * person guess which images their change touched.
+   */
   const applyOpt = (patch: Partial<ImageOptimization>) => {
-    setMediaList((prev) => {
-      // "This Image" targets the active image; when the active file is
-      // not an image it falls back to the first queued image.
-      const activeItem = prev[selectedIndex];
-      const primaryIndex =
-        activeItem &&
-        activeItem.mediaCategory === "image" &&
-        activeItem.file
-          ? selectedIndex
-          : prev.findIndex(
-              (it) => it.mediaCategory === "image" && it.file,
-            );
-      const targets = new Set<number>();
-      if (scope === "active") {
-        if (primaryIndex >= 0) targets.add(primaryIndex);
-      } else if (scope === "all") {
-        prev.forEach((_, i) => targets.add(i));
-      } else {
-        prev.forEach((item, i) => {
-          if (item.ticked) targets.add(i);
-        });
-        // Nothing ticked — fall back to the primary image so the control
-        // the user is looking at still responds.
-        if (targets.size === 0 && primaryIndex >= 0) {
-          targets.add(primaryIndex);
-        }
-      }
-      return prev.map((item, i) =>
-        targets.has(i)
+    setMediaList((prev) =>
+      prev.map((item) =>
+        item.mediaCategory === "image" && item.file
           ? { ...item, opt: { ...(item.opt ?? DEFAULT_OPT), ...patch } }
           : item,
-      );
-    });
+      ),
+    );
   };
 
   /** Edit mode: optimization settings apply to the single edited image. */
@@ -862,7 +785,8 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         if (currentItem.mediaCategory === "image" && currentItem.file) {
           const mime = targetMimeFor(currentItem);
           if (mime) {
-            const blob = await getProcessedBlob(currentItem, mime);
+            const processed = await getProcessedBlob(currentItem, mime);
+            const blob = processed?.blob;
             if (blob && blob.size >= currentItem.file.size) {
               // The pipeline ran and the never-grow rule kept the
               // original — the "already optimal" outcome, recorded
@@ -950,9 +874,16 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         if (file && item.mediaCategory === "image") {
           const mime = targetMimeFor(item);
           if (mime) {
-            const blob = await getProcessedBlob(item, mime);
+            const processed = await getProcessedBlob(item, mime);
+            const blob = processed?.blob;
             if (blob && blob.size < file.size) {
-              optimization = { outcome: "optimized", originalSize: file.size };
+              optimization = {
+                outcome: "optimized",
+                originalSize: file.size,
+                originalFormat: file.type.split("/")[1] || undefined,
+                originalWidth: processed?.sourceWidth,
+                originalHeight: processed?.sourceHeight,
+              };
               file = new File([blob], processedNameFor(file.name, mime), {
                 type: mime,
               });
@@ -1303,177 +1234,243 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
     </div>
   );
 
-  /**
-   * The optimizer's explicit action button, pinned to the panel's
-   * bottom (mt-auto): pressing it runs the conversion/compression
-   * immediately for the panel's scope instead of waiting for Save.
-   * Its label follows the Convert/Compress toggles, and it shows
-   * progress while the pipeline runs.
+  /* ------------- Image Optimization panel (add + edit) -------------
+   * One switch, one format choice, and a result card that tells the
+   * whole story. Processing is automatic — there is no run button to
+   * guess at — and every state says plainly what happens to the file:
+   * optimized (from → to, with the saving), already optimal (checked,
+   * original kept), off, failed, or still working. The old panel's
+   * scope chips, overlapping Convert/Compress toggles and manual
+   * Convert button are gone: they were the confusion.
    */
-  const renderOptRunButton = (
-    opt: ImageOptimization,
-    disabled: boolean,
-    onRun: () => void,
-  ) => {
-    // The progress fill lives INSIDE the button: a lighter shade of
-    // the button's own colour sweeping left → right behind the label,
-    // sized by the real per-file progress (an in-flight file holds
-    // its segment at half). The label carries the percentage.
-    const pct =
-      optProgress && optProgress.total > 0
-        ? Math.min(
-            100,
-            Math.round(
-              ((optProgress.done + (optProgress.active ? 0.5 : 0)) /
-                optProgress.total) *
-                100,
-            ),
-          )
-        : 0;
-    return (
-      <div className="mt-auto pt-1">
-        <button
-          type="button"
-          disabled={disabled || isOptimizing}
-          onClick={onRun}
-          className="relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:bg-[var(--primary-dark)] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isOptimizing && (
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 bg-white/30 transition-[width] duration-500 ease-out"
-              style={{ width: `${pct}%` }}
-            />
-          )}
-          <span className="relative z-10 flex items-center justify-center gap-2">
-            {isOptimizing ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Zap size={16} className="fill-current" />
-            )}
-            {optButtonLabel(opt, isOptimizing)}
-            {isOptimizing && optProgress ? ` ${pct}%` : ""}
-          </span>
-        </button>
-      </div>
-    );
+
+  type OptState =
+    | "optimized"
+    | "optimal"
+    | "pending"
+    | "failed"
+    | "off"
+    | "unsupported";
+
+  const optStateOf = (item: MediaItem): OptState => {
+    if (!item.file) return "unsupported";
+    const opt = item.opt ?? DEFAULT_OPT;
+    if (!opt.enabled) return "off";
+    if (!REENCODABLE.includes(item.file.type)) return "unsupported";
+    if (item.procFailed) return "failed";
+    if (effectiveOf(item)?.size !== undefined) return "optimized";
+    if (keptOriginal(item)) return "optimal";
+    return "pending";
   };
 
+  /** "PNG · 4.2 MB · 4000 × 3000" — one side of a conversion. */
+  const fileFacts = (
+    formatLabel: string,
+    size?: number,
+    width?: number,
+    height?: number,
+  ): string =>
+    [
+      formatLabel,
+      size !== undefined ? formatBytes(size) : null,
+      width && height ? `${width} × ${height}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  const mimeLabel = (mime?: string): string =>
+    MIME_LABEL[mime || ""] ||
+    (mime ? (mime.split("/")[1] || "").toUpperCase() : "—");
+
+  const formatWord = (format?: string): string => {
+    if (!format) return "—";
+    const word = format.toLowerCase();
+    return word === "jpg" || word === "jpeg"
+      ? "JPG"
+      : word === "webp"
+        ? "WebP"
+        : word.toUpperCase();
+  };
+
+  /** Panel header + the one switch + format choice + locked quality. */
+  const renderOptControls = (
+    panelOpt: ImageOptimization,
+    apply: (patch: Partial<ImageOptimization>) => void,
+    toggleLabel: string,
+  ) => (
+    <>
+      <div className="flex shrink-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
+            <Zap size={14} className="fill-current" />
+            {t("Image Optimization")}
+          </h3>
+          <p className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
+            {t("Makes images smaller so pages load faster. Quality stays full — only the size goes down.")}
+          </p>
+        </div>
+        <Toggle
+          on={panelOpt.enabled}
+          onToggle={() => apply({ enabled: !panelOpt.enabled })}
+          label={toggleLabel}
+        />
+      </div>
+
+      {panelOpt.enabled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[var(--text-soft)]">
+            {t("Convert to:")}
+          </span>
+          {FORMAT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => apply({ format: option.value })}
+              className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-all ${
+                panelOpt.format === option.value
+                  ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
+              }`}
+            >
+              {option.value === "original" ? t(option.label) : option.label}
+              {option.value === "webp" && (
+                <span
+                  className={`text-[9px] font-bold uppercase ${
+                    panelOpt.format === "webp" ? "text-white/85" : "text-[var(--primary)]"
+                  }`}
+                >
+                  {t("Best")}
+                </span>
+              )}
+              {panelOpt.format === option.value && (
+                <Check size={11} strokeWidth={3.5} />
+              )}
+            </button>
+          ))}
+          <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-[var(--primary)]">
+            <Lock size={10} />
+            {t("Quality: MAXIMUM (100%)")}
+          </span>
+        </div>
+      )}
+    </>
+  );
+
   /**
-   * The optimizer panel's status banner — ONE plain line, readable
-   * at a glance, saying what will happen to this image (or, in edit
-   * mode, what an earlier run already did to the record). The
-   * before/after box keeps the full numbers; this is the headline
-   * the owner asked for: did it optimize, or not, and by how much.
+   * The result card for ONE image — the permanent, plain answer to
+   * "did it optimize, and what did it become?". `footer` carries the
+   * queue total (add mode) or the on-save note (edit mode).
    */
-  const renderOptStatusBanner = (
-    item: MediaItem | null,
-    bannerMode: "add" | "edit",
-  ) => {
-    if (!item || item.mediaCategory !== "image") return null;
-    const banner = (
+  const renderOptResultCard = (item: MediaItem, footer?: React.ReactNode) => {
+    const state = optStateOf(item);
+    const file = item.file;
+    const fromFacts = file
+      ? fileFacts(mimeLabel(file.type), file.size, item.srcWidth, item.srcHeight)
+      : "";
+    const savedPct =
+      state === "optimized" && file && item.effSize !== undefined
+        ? Math.round((1 - item.effSize / file.size) * 100)
+        : null;
+
+    const head = (
       tone: "green" | "red" | "neutral" | "pending",
       Icon: React.ElementType,
       text: string,
       spin = false,
     ) => (
-      <div
-        className={`flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${
+      <p
+        className={`flex items-center gap-1.5 text-[13px] font-semibold ${
           tone === "green"
-            ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600"
+            ? "text-emerald-600"
             : tone === "red"
-              ? "border-red-500/30 bg-red-500/10 text-red-500"
+              ? "text-red-500"
               : tone === "pending"
-                ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
+                ? "text-[var(--primary)]"
+                : "text-[var(--text)]"
         }`}
       >
         <Icon size={15} className={`shrink-0 ${spin ? "animate-spin" : ""}`} />
-        <span>{text}</span>
-      </div>
+        {text}
+        {savedPct !== null && savedPct > 0 && (
+          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+            −{savedPct}%
+          </span>
+        )}
+      </p>
     );
 
-    if (item.file) {
-      if (item.procFailed) {
-        return banner(
-          "red",
-          AlertCircle,
-          t("Optimization failed — the original file will be used."),
-        );
-      }
-      const eff = effectiveOf(item);
-      if (eff) {
-        if (eff.size !== undefined) {
-          const pct = Math.round((1 - eff.size / item.file.size) * 100);
-          return banner(
-            "green",
-            CheckCircle2,
-            t("Optimized: {from} → {to} (−{pct}%)")
-              .replace("{from}", formatBytes(item.file.size))
-              .replace("{to}", formatBytes(eff.size))
-              .replace("{pct}", String(Math.max(0, pct))) +
-              (bannerMode === "edit"
-                ? t(" — replaces the saved file on Save")
-                : ""),
-          );
-        }
-        return banner("pending", Loader2, t("Optimizing…"), true);
-      }
-      if (keptOriginal(item)) {
-        return banner(
-          "neutral",
-          Check,
-          bannerMode === "edit"
-            ? t("Already optimal — the saved file stays as it is.")
-            : t("Already optimal — the original file will be kept."),
-        );
-      }
-    }
-
-    // No live result this session — in edit mode the record's saved
-    // state still speaks for itself.
-    const saved = item.savedOptimization;
-    if (saved?.status === "optimized") {
-      const when = saved.at
-        ? new Date(saved.at).toLocaleDateString()
-        : "";
-      return banner(
-        "green",
-        CheckCircle2,
-        t("Optimized — saved {pct}% (was {size})")
-          .replace("{pct}", String(saved.savedPercent ?? 0))
-          .replace("{size}", formatBytes(saved.originalSize)) +
-          (when ? ` · ${when}` : ""),
-      );
-    }
-    if (saved?.status === "optimal") {
-      const when = saved.at
-        ? new Date(saved.at).toLocaleDateString()
-        : "";
-      return banner(
-        "neutral",
-        Check,
-        t("Already optimal — the original was kept.") +
-          (when ? ` · ${when}` : ""),
-      );
-    }
-
-    if (item.file) {
-      const opt = item.opt ?? DEFAULT_OPT;
-      if (!opt.convert && !opt.compress) {
-        return banner(
-          "neutral",
-          Info,
-          t("Optimization is off — the original file will be used."),
-        );
-      }
-      if (targetMimeFor(item)) {
-        return banner("pending", Loader2, t("Optimizing…"), true);
-      }
-    }
-    return null;
+    return (
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
+        <p className="mb-1.5 max-w-full truncate font-medium text-[var(--text)]">
+          {item.title}
+        </p>
+        {state === "optimized" ? (
+          <>
+            {head("green", CheckCircle2, t("Optimized"))}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[var(--text-muted)] line-through">
+                {fromFacts}
+              </span>
+              <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="font-bold text-emerald-600">
+                {fileFacts(
+                  mimeLabel(item.effType),
+                  item.effSize,
+                  item.effWidth,
+                  item.effHeight,
+                )}
+              </span>
+            </div>
+          </>
+        ) : state === "optimal" ? (
+          <>
+            {head("neutral", Check, t("Already optimal"))}
+            <p className="mt-1 text-[var(--text-muted)]">
+              {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
+                "{facts}",
+                fromFacts,
+              )}
+            </p>
+          </>
+        ) : state === "pending" ? (
+          <>
+            {head("pending", Loader2, t("Optimizing…"), true)}
+            <p className="mt-1 text-[var(--text-muted)]">{fromFacts}</p>
+          </>
+        ) : state === "failed" ? (
+          <>
+            {head(
+              "red",
+              AlertCircle,
+              t("Optimization failed — the original file will be used."),
+            )}
+            <p className="mt-1 text-[var(--text-muted)]">{fromFacts}</p>
+          </>
+        ) : state === "off" ? (
+          <>
+            {head("neutral", Info, t("Optimization is off"))}
+            <p className="mt-1 text-[var(--text-muted)]">
+              {t("The original file will be used as it is.")} {fromFacts}
+            </p>
+          </>
+        ) : (
+          <>
+            {head("neutral", Info, t("Not optimized"))}
+            <p className="mt-1 text-[var(--text-muted)]">
+              {t("Optimization does not apply to this file type.")} {fromFacts}
+            </p>
+          </>
+        )}
+        {footer}
+      </div>
+    );
   };
 
+  /**
+   * Add-mode panel: the switch and format apply to every queued
+   * image; the card shows the selected image's own result and the
+   * queue's total saving underneath.
+   */
   const renderOptimizationPanel = (forcedOverlayText?: string) => {
     const imageItems = mediaList.filter(
       (item) => item.mediaCategory === "image" && item.file,
@@ -1483,35 +1480,30 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
       currentItem.mediaCategory === "image" &&
       currentItem.file
     );
-    // The panel always works on an image when one is queued: the active
-    // image, or the first queued image when the active file is something
-    // else (video, document…). Only a queue with zero images shows the
-    // "images only" note.
     const displayItem: MediaItem | null =
       (activeIsImage ? currentItem : imageItems[0]) ?? null;
     const usingFallback = !!displayItem && !activeIsImage;
     const panelOpt: ImageOptimization = displayItem?.opt ?? DEFAULT_OPT;
-    const optimizedCount = imageItems.filter(willOptimize).length;
-    const originalCount = imageItems.length - optimizedCount;
-    const totalOriginal = mediaList.reduce(
+
+    const optimizedItems = imageItems.filter(
+      (item) => optStateOf(item) === "optimized",
+    );
+    const pendingCount = imageItems.filter(
+      (item) => optStateOf(item) === "pending",
+    ).length;
+    const totalOriginal = imageItems.reduce(
       (sum, item) => sum + (item.file?.size ?? 0),
       0,
     );
-    const totalEffective = mediaList.reduce((sum, item) => {
-      if (!item.file) return sum;
+    const totalEffective = imageItems.reduce((sum, item) => {
       const eff = effectiveOf(item);
-      return sum + (eff?.size ?? item.file.size);
+      return sum + (eff?.size ?? item.file?.size ?? 0);
     }, 0);
-    const displayEff = displayItem ? effectiveOf(displayItem) : null;
-    const displayOriginalSize = displayItem?.file?.size;
-    const displaySavedPct =
-      displayEff?.size !== undefined && displayOriginalSize
-        ? Math.round((1 - displayEff.size / displayOriginalSize) * 100)
-        : null;
+    const totalSavedPct =
+      totalOriginal > 0 && totalEffective < totalOriginal
+        ? Math.round((1 - totalEffective / totalOriginal) * 100)
+        : 0;
 
-    // With no image in the queue the panel still renders in full — a
-    // light veil covers it until an image arrives. Edit mode forces the
-    // veil with its own text: optimization only applies to new uploads.
     const showOptimizerOverlay = forcedOverlayText
       ? true
       : imageItems.length === 0;
@@ -1523,206 +1515,48 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             showOptimizerOverlay ? "pointer-events-none" : ""
           }`}
         >
-        <h3 className="flex shrink-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
-          <Zap size={14} className="fill-current" />
-          {t("Image Optimization")}
-          <span className="rounded-full bg-[var(--primary)] px-1.5 py-px text-[9px] font-bold text-white">
-            {t("NEW")}
-          </span>
-        </h3>
+          {renderOptControls(panelOpt, applyOpt, t("Optimize images"))}
 
-          <>
-            {renderOptStatusBanner(displayItem, "add")}
-            {/* Scope */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-[var(--text-soft)]">
-                {t("Apply to:")}
-              </span>
-              {(
-                [
-                  { value: "active", label: t("This Image") },
-                  { value: "selected", label: t("Selected ({count})").replace("{count}", String(tickedCount)) },
-                  { value: "all", label: t("All Images") },
-                ] as { value: OptScope; label: string }[]
-              ).map((chip) => (
-                <button
-                  key={chip.value}
-                  type="button"
-                  onClick={() => setScope(chip.value)}
-                  className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-all ${
-                    scope === chip.value
-                      ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
-                  }`}
-                >
-                  {chip.label}
-                  {scope === chip.value && <Check size={11} strokeWidth={3.5} />}
-                </button>
-              ))}
-            </div>
+          {usingFallback && (
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {t("Selected file is not an image — showing the first image.")}
+            </p>
+          )}
 
-            {/* Convert */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-[var(--text)]">
-                  {t("Convert to WebP")}
-                </p>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {t("Smaller size, same quality — pages load faster")}
-                </p>
-              </div>
-              <Toggle
-                on={panelOpt.convert}
-                onToggle={() => applyOpt({ convert: !panelOpt.convert })}
-                label={t("Convert to WebP")}
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {FORMAT_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  disabled={!panelOpt.convert}
-                  onClick={() => applyOpt({ format: option.value })}
-                  className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-all ${
-                    panelOpt.format === option.value
-                      ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
-                  } ${!panelOpt.convert ? "cursor-not-allowed opacity-50" : ""}`}
-                >
-                  {option.value === "original" ? t(option.label) : option.label}
-                  {panelOpt.format === option.value && (
-                    <Check size={11} strokeWidth={3.5} />
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {/* Compress */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-[var(--text)]">
-                  {t("Compress Image")}
-                </p>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {t("Quality stays at MAX — only the size goes down")}
-                </p>
-              </div>
-              <Toggle
-                on={panelOpt.compress}
-                onToggle={() => applyOpt({ compress: !panelOpt.compress })}
-                label={t("Compress Image")}
-              />
-            </div>
-
-            {/* Locked quality bar */}
-            <div>
-              <div className="h-1.5 rounded-full bg-[var(--primary)]" />
-              <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                <span>{t("Smaller size")}</span>
-                <span className="flex items-center gap-1 font-semibold text-[var(--primary)]">
-                  {t("Quality: MAXIMUM (100%)")}
-                  <Lock size={10} />
-                </span>
-                <span>{t("Full quality")}</span>
-              </div>
-            </div>
-
-            {/* Before / after — shows the display image (the active
-                image, or the first queued image as a fallback). With no
-                image queued, a placeholder box sits under the veil. */}
-            {usingFallback && (
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {t("Selected file is not an image — showing the first image.")}
-              </p>
-            )}
-            {displayItem ? (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="max-w-[40%] truncate font-medium text-[var(--text)]">
-                  {displayItem?.title}
-                </span>
-                {displayItem?.procFailed ? (
-                  <span className="rounded-full bg-black/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
-                    {t("Original — processing failed")}
+          {displayItem ? (
+            renderOptResultCard(
+              displayItem,
+              imageItems.length > 1 ? (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--border)] pt-2">
+                  <span className="font-semibold text-[var(--text)]">
+                    {pendingCount > 0
+                      ? t("Optimizing {count} images…").replace(
+                          "{count}",
+                          String(pendingCount),
+                        )
+                      : t("{done} of {total} images optimized")
+                          .replace("{done}", String(optimizedItems.length))
+                          .replace("{total}", String(imageItems.length))}
                   </span>
-                ) : displayEff ? (
-                  <span className="flex items-center gap-2">
-                    <span className="text-[var(--text-muted)] line-through">
-                      {formatBytes(displayOriginalSize)}
+                  <span className="font-medium text-[var(--text-soft)]">
+                    {formatBytes(totalOriginal)} →{" "}
+                    <span className="font-bold text-emerald-600">
+                      {formatBytes(totalEffective)}
                     </span>
-                    <span>→</span>
-                    <span className="font-bold text-green-600">
-                      {displayEff.size !== undefined
-                        ? `~${formatBytes(displayEff.size)} ${MIME_LABEL[displayEff.type] || ""}`
-                        : t("Converting to {format}…").replace("{format}", MIME_LABEL[displayEff.type] || t("optimized"))}
-                    </span>
-                    {displaySavedPct !== null && displaySavedPct > 0 && (
-                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                        −{displaySavedPct}%
+                    {totalSavedPct > 0 && (
+                      <span className="ml-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                        −{totalSavedPct}%
                       </span>
                     )}
                   </span>
-                ) : (
-                  <span className="flex items-center gap-2">
-                    <span className="font-medium text-[var(--text-soft)]">
-                      {formatBytes(displayOriginalSize)}
-                    </span>
-                    <span className="rounded-full bg-black/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
-                      {displayItem && keptOriginal(displayItem)
-                        ? t("Already optimal — original kept")
-                        : t("Original")}
-                    </span>
-                  </span>
-                )}
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-[var(--border)] pt-2">
-                <span className="font-semibold text-[var(--text)]">
-                  {t("Total ({optimized} optimized, {original} original)").replace("{optimized}", String(optimizedCount)).replace("{original}", String(originalCount))}
-                </span>
-                <span className="font-medium text-[var(--text-soft)]">
-                  {formatBytes(totalOriginal)} →{" "}
-                  <span className="font-bold text-[var(--primary)]">
-                    ~{formatBytes(totalEffective)}
-                  </span>
-                </span>
-              </div>
+                </div>
+              ) : undefined,
+            )
+          ) : (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-muted)]">
+              {t("No image")}
             </div>
-            ) : (
-              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-[var(--text-muted)]">
-                    {t("No image")}
-                  </span>
-                  <span className="text-[var(--text-muted)]">—</span>
-                </div>
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-[var(--border)] pt-2">
-                  <span className="font-semibold text-[var(--text)]">
-                    {t("Total ({optimized} optimized, {original} original)").replace("{optimized}", String(optimizedCount)).replace("{original}", String(originalCount))}
-                  </span>
-                  <span className="text-[var(--text-muted)]">—</span>
-                </div>
-              </div>
-            )}
-
-            {/* Run button — pinned to the bottom of the panel: runs
-                the pipeline for the current scope right now. */}
-            {renderOptRunButton(
-              panelOpt,
-              !displayItem ||
-                (!panelOpt.convert && !panelOpt.compress) ||
-                !scopeIndexes().some((i) => {
-                  const it = mediaList[i];
-                  return it && it.file && targetMimeFor(it);
-                }),
-              () =>
-                runOptimizationNow(
-                  scopeIndexes()
-                    .map((i) => mediaList[i])
-                    .filter(Boolean),
-                ),
-            )}
-          </>
+          )}
         </div>
 
         {showOptimizerOverlay && (
@@ -1965,24 +1799,86 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
   };
 
   /**
-   * Edit mode optimization panel — the SAME controls as add mode
-   * (convert, format, compress, locked max quality, before/after with
-   * real sizes), minus the scope chips: there is only one image. It
-   * works on the saved image fetched into a File, through the same
-   * processing pipeline; on save, a smaller processed file replaces
+   * Edit-mode panel: the same switch, format choice and result card
+   * as add mode, for the one saved image. When the record already
+   * carries a verified outcome, the switch starts OFF and the card
+   * shows that saved conversion — opening Edit to change a title
+   * must not silently re-optimize the file. Switching it on runs the
+   * pipeline on the saved image; on Save, a smaller result replaces
    * the stored file behind the same record.
    */
   const renderEditOptimizationPanel = () => {
     const item = currentItem;
     const panelOpt: ImageOptimization = item?.opt ?? DEFAULT_OPT;
-    const eff = item ? effectiveOf(item) : null;
-    const originalSize = item?.file?.size;
-    const savedPct =
-      eff?.size !== undefined && originalSize
-        ? Math.round((1 - eff.size / originalSize) * 100)
-        : null;
     const fileReady = Boolean(item?.file);
-    const replacementPending = Boolean(eff);
+    const saved = item?.savedOptimization;
+    const liveState = item && fileReady ? optStateOf(item) : null;
+    const showSaved = Boolean(
+      saved?.status && (!panelOpt.enabled || liveState === "off"),
+    );
+
+    const savedCard = saved?.status ? (
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
+        <p className="mb-1.5 max-w-full truncate font-medium text-[var(--text)]">
+          {item?.title}
+        </p>
+        {saved.status === "optimized" ? (
+          <>
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-600">
+              <CheckCircle2 size={15} className="shrink-0" />
+              {t("Optimized")}
+              {typeof saved.savedPercent === "number" && saved.savedPercent > 0 && (
+                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                  −{saved.savedPercent}%
+                </span>
+              )}
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[var(--text-muted)] line-through">
+                {fileFacts(
+                  formatWord(saved.originalFormat),
+                  saved.originalSize,
+                  saved.originalWidth,
+                  saved.originalHeight,
+                )}
+              </span>
+              <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="font-bold text-emerald-600">
+                {fileFacts(
+                  formatWord(saved.convertedFormat),
+                  saved.convertedSize,
+                  saved.convertedWidth,
+                  saved.convertedHeight,
+                )}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+              <Check size={15} className="shrink-0" />
+              {t("Already optimal")}
+            </p>
+            <p className="mt-1 text-[var(--text-muted)]">
+              {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
+                "{facts}",
+                fileFacts(
+                  formatWord(saved.originalFormat),
+                  saved.originalSize,
+                  saved.originalWidth,
+                  saved.originalHeight,
+                ),
+              )}
+            </p>
+          </>
+        )}
+        {saved.at && (
+          <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+            {new Date(saved.at).toLocaleDateString()}
+          </p>
+        )}
+      </div>
+    ) : null;
 
     return (
       <div className="relative flex min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--primary)] bg-[var(--primary)]/5">
@@ -1991,152 +1887,26 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
             fileReady ? "" : "pointer-events-none"
           }`}
         >
-          <h3 className="flex shrink-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary)]">
-            <Zap size={14} className="fill-current" />
-            {t("Image Optimization")}
-            <span className="rounded-full bg-[var(--primary)] px-1.5 py-px text-[9px] font-bold text-white">
-              {t("NEW")}
-            </span>
-          </h3>
+          {renderOptControls(panelOpt, applyEditOpt, t("Optimize this image"))}
 
-          {renderOptStatusBanner(item, "edit")}
-
-          {/* Convert */}
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-[var(--text)]">
-                {t("Convert to WebP")}
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {t("Smaller size, same quality — pages load faster")}
-              </p>
+          {!fileReady ? (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs font-medium text-[var(--text-muted)]">
+              {editFileFailed
+                ? t("The image file could not be loaded, so optimization is unavailable.")
+                : t("Loading image…")}
             </div>
-            <Toggle
-              on={panelOpt.convert}
-              onToggle={() => applyEditOpt({ convert: !panelOpt.convert })}
-              label={t("Convert to WebP")}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {FORMAT_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                disabled={!panelOpt.convert}
-                onClick={() => applyEditOpt({ format: option.value })}
-                className={`flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-all ${
-                  panelOpt.format === option.value
-                    ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-soft)]"
-                } ${!panelOpt.convert ? "cursor-not-allowed opacity-50" : ""}`}
-              >
-                {option.value === "original" ? t(option.label) : option.label}
-                {panelOpt.format === option.value && (
-                  <Check size={11} strokeWidth={3.5} />
-                )}
-              </button>
-            ))}
-          </div>
-
-          {/* Compress */}
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-[var(--text)]">
-                {t("Compress Image")}
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {t("Quality stays at MAX — only the size goes down")}
-              </p>
-            </div>
-            <Toggle
-              on={panelOpt.compress}
-              onToggle={() => applyEditOpt({ compress: !panelOpt.compress })}
-              label={t("Compress Image")}
-            />
-          </div>
-
-          {/* Locked quality bar */}
-          <div>
-            <div className="h-1.5 rounded-full bg-[var(--primary)]" />
-            <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-              <span>{t("Smaller size")}</span>
-              <span className="flex items-center gap-1 font-semibold text-[var(--primary)]">
-                {t("Quality: MAXIMUM (100%)")}
-                <Lock size={10} />
-              </span>
-              <span>{t("Full quality")}</span>
-            </div>
-          </div>
-
-          {/* Before / after for the edited image */}
-          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
-            {!fileReady ? (
-              <p className="font-medium text-[var(--text-muted)]">
-                {editFileFailed
-                  ? t("The image file could not be loaded, so optimization is unavailable.")
-                  : t("Loading image…")}
-              </p>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="max-w-[40%] truncate font-medium text-[var(--text)]">
-                    {item?.title}
-                  </span>
-                  {item?.procFailed ? (
-                    <span className="rounded-full bg-black/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
-                      {t("Original — processing failed")}
-                    </span>
-                  ) : eff ? (
-                    <span className="flex items-center gap-2">
-                      <span className="text-[var(--text-muted)] line-through">
-                        {formatBytes(originalSize)}
-                      </span>
-                      <span>→</span>
-                      <span className="font-bold text-green-600">
-                        {eff.size !== undefined
-                          ? `~${formatBytes(eff.size)} ${MIME_LABEL[eff.type] || ""}`
-                          : t("Converting to {format}…").replace("{format}", MIME_LABEL[eff.type] || t("optimized"))}
-                      </span>
-                      {savedPct !== null && savedPct > 0 && (
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                          −{savedPct}%
-                        </span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <span className="font-medium text-[var(--text-soft)]">
-                        {formatBytes(originalSize)}
-                      </span>
-                      <span className="rounded-full bg-black/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--text-soft)]">
-                        {item && keptOriginal(item)
-                          ? t("Already optimal — original kept")
-                          : t("Original")}
-                      </span>
-                    </span>
-                  )}
-                </div>
-                {replacementPending && (
-                  <p className="mt-2 border-t border-dashed border-[var(--border)] pt-2 text-[11px] text-[var(--text-muted)]">
-                    {t("This image will be replaced with the optimized version on save.")}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Run button — same as add mode: process the saved image
-              immediately and show the result; Save still commits the
-              replacement. */}
-          {renderOptRunButton(
-            panelOpt,
-            !fileReady ||
-              (!panelOpt.convert && !panelOpt.compress) ||
-              !(item && targetMimeFor(item)),
-            () => {
-              if (item) runOptimizationNow([item]);
-            },
-          )}
+          ) : showSaved ? (
+            savedCard
+          ) : item ? (
+            renderOptResultCard(
+              item,
+              liveState === "optimized" ? (
+                <p className="mt-2.5 border-t border-dashed border-[var(--border)] pt-2 text-[11px] text-[var(--text-muted)]">
+                  {t("On save, the saved file will be replaced with this optimized version.")}
+                </p>
+              ) : undefined,
+            )
+          ) : null}
         </div>
       </div>
     );

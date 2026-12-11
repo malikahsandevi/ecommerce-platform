@@ -1,15 +1,24 @@
 // components/models/MediaOptimizationSection.tsx
 //
-// The Media detail popup's Image Optimization section: the record's
-// PERSISTED optimizer state in plain words, and — for an image the
-// optimizer has never run on — the Optimize button itself, right
-// where the user is looking at the image. The run goes through the
-// shared pipeline (services/imageOptimizer): a smaller result is
-// swapped in behind the same record, a not-smaller result marks the
-// record already-optimal, and a failure says so plainly and changes
-// nothing.
+// The Media detail popup's Image Optimization section. It tells the
+// WHOLE story in plain words, from the record's persisted facts:
+// what the file WAS and what it BECAME ("PNG · 4.2 MB · 4000 × 3000
+// → WebP · 380 KB · 2560 × 1920, −91%"), or what was checked and
+// kept when it was already optimal, or — for an image the optimizer
+// never ran on — its current facts and the Optimize button right
+// where the user is looking. The run goes through the shared
+// pipeline (services/imageOptimizer); the result replaces this
+// section's content in place, so the confirmation is permanent,
+// never a toast that disappears.
 import React, { useState } from "react";
-import { AlertCircle, Check, CheckCircle2, Loader2, Zap } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Loader2,
+  Zap,
+} from "lucide-react";
 import Button from "@/components/ui/Button";
 import {
   DetailSectionCard,
@@ -32,6 +41,31 @@ const formatSize = (bytes?: number): string => {
   return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 };
 
+/** "PNG · 4.2 MB · 4000 × 3000" — one side of a conversion. Parts the
+ *  record does not carry (older records) are simply left out. */
+const fileFacts = (
+  format?: string,
+  size?: number,
+  width?: number,
+  height?: number,
+): string =>
+  [
+    format ? formatWord(format) : null,
+    size !== undefined ? formatSize(size) : null,
+    width && height ? `${width} × ${height}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+const formatWord = (format: string): string => {
+  const word = format.toLowerCase();
+  return word === "jpg" || word === "jpeg"
+    ? "JPG"
+    : word === "webp"
+      ? "WebP"
+      : word.toUpperCase();
+};
+
 const OPTIMIZABLE_MIMES = ["image/jpeg", "image/png", "image/webp"];
 
 const SpinLoader = () => <Loader2 className="h-4 w-4 shrink-0 animate-spin" />;
@@ -52,10 +86,29 @@ export default function MediaOptimizationSection({
   const [failed, setFailed] = useState(false);
 
   const opt = record.optimization as
-    | { status?: string; originalSize?: number; savedPercent?: number; at?: string }
+    | {
+        status?: string;
+        originalSize?: number;
+        originalFormat?: string;
+        originalWidth?: number;
+        originalHeight?: number;
+        convertedSize?: number;
+        convertedFormat?: string;
+        convertedWidth?: number;
+        convertedHeight?: number;
+        savedPercent?: number;
+        at?: string;
+      }
     | undefined;
   const optimizable = OPTIMIZABLE_MIMES.includes(record.mimeType || "");
   const when = opt?.at ? new Date(opt.at).toLocaleDateString() : "";
+  const currentFacts = fileFacts(
+    record.extension ||
+      (record.mimeType ? String(record.mimeType).split("/")[1] : undefined),
+    record.size,
+    record.dimensions?.width,
+    record.dimensions?.height,
+  );
 
   const runOptimize = async () => {
     if (running) return;
@@ -66,9 +119,6 @@ export default function MediaOptimizationSection({
     if (result.outcome === "optimized" || result.outcome === "optimal") {
       if (result.record) onChanged(result.record as MediaRecord);
     } else {
-      // 'failed' (fetch/process/upload went wrong) — and 'skipped'
-      // cannot occur here: the button only renders for optimizable
-      // images with a URL. Either way: plain failure, nothing changed.
       setFailed(true);
     }
   };
@@ -83,17 +133,36 @@ export default function MediaOptimizationSection({
               <CheckCircle2 size={17} />
             </span>
             <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-[var(--text)]">
-                {t("Optimized — saved {pct}%")
-                  .replace("{pct}", String(opt.savedPercent ?? 0))}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {t("Original size {size}").replace(
-                  "{size}",
-                  formatSize(opt.originalSize),
+              <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                {t("Optimized")}
+                {typeof opt.savedPercent === "number" && opt.savedPercent > 0 && (
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                    −{opt.savedPercent}%
+                  </span>
                 )}
-                {when ? ` · ${when}` : ""}
               </p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                <span className="text-[var(--text-muted)] line-through">
+                  {fileFacts(
+                    opt.originalFormat,
+                    opt.originalSize,
+                    opt.originalWidth,
+                    opt.originalHeight,
+                  ) || t("Original size {size}").replace("{size}", formatSize(opt.originalSize))}
+                </span>
+                <ArrowRight size={13} className="shrink-0 text-[var(--text-muted)]" />
+                <span className="font-bold text-emerald-600">
+                  {fileFacts(
+                    opt.convertedFormat,
+                    opt.convertedSize ?? record.size,
+                    opt.convertedWidth ?? record.dimensions?.width,
+                    opt.convertedHeight ?? record.dimensions?.height,
+                  )}
+                </span>
+              </div>
+              {when && (
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">{when}</p>
+              )}
             </div>
           </div>
         ) : opt?.status === "optimal" ? (
@@ -106,7 +175,15 @@ export default function MediaOptimizationSection({
                 {t("Already optimal")}
               </p>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {t("The optimizer checked this image and kept the original.")}
+                {t("Checked: {facts} — it cannot get smaller, so the original is kept.").replace(
+                  "{facts}",
+                  fileFacts(
+                    opt.originalFormat,
+                    opt.originalSize ?? record.size,
+                    opt.originalWidth ?? record.dimensions?.width,
+                    opt.originalHeight ?? record.dimensions?.height,
+                  ) || currentFacts,
+                )}
                 {when ? ` · ${when}` : ""}
               </p>
             </div>
@@ -121,6 +198,7 @@ export default function MediaOptimizationSection({
                 {optimizable
                   ? t("Make this image smaller without losing quality.")
                   : t("Optimization does not apply to this file type.")}
+                {currentFacts ? ` ${currentFacts}` : ""}
               </p>
               {failed && (
                 <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-500">

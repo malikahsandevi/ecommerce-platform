@@ -592,9 +592,13 @@ export function CreateTable<T extends Record<string, any>>({
                             <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full border text-[10px] font-bold bg-[var(--surface)] text-[var(--text-soft)] border-[var(--border)]">
                               {t(text)}
                             </span>
+                          ) : text === "Not optimized" ? (
+                            <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full border border-dashed text-[10px] font-bold text-[var(--text-muted)] border-[var(--border)]">
+                              {t(text)}
+                            </span>
                           ) : (
                             <span className="whitespace-nowrap text-[var(--text-muted)]">
-                              {text === "—" ? "—" : t(text)}
+                              —
                             </span>
                           )}
                         </td>

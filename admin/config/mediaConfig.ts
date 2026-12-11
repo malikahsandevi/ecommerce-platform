@@ -24,6 +24,13 @@ export interface MediaItem {
   optimization?: {
     status?: string;
     originalSize?: number;
+    originalFormat?: string;
+    originalWidth?: number;
+    originalHeight?: number;
+    convertedSize?: number;
+    convertedFormat?: string;
+    convertedWidth?: number;
+    convertedHeight?: number;
     savedPercent?: number;
     at?: string;
   } | null;
@@ -154,27 +161,8 @@ export const mediaConfig = {
       "Media Type": media.mimeType || "—",
       Extension: media.extension || "—",
       Size: formatSize(media.size),
-      // The optimizer's state, in the same plain words as the
-      // library column — plus the original size and the date when
-      // the record carries a verified outcome.
-      ...(isImage(media)
-        ? {
-            Optimization:
-              media.optimization?.status === "optimized"
-                ? `Optimized — saved ${media.optimization.savedPercent ?? 0}%`
-                : media.optimization?.status === "optimal"
-                  ? "Already optimal — original kept"
-                  : "Not optimized",
-            ...(media.optimization?.status === "optimized"
-              ? {
-                  "Original Size": formatSize(media.optimization.originalSize),
-                  "Optimized On": media.optimization.at
-                    ? new Date(media.optimization.at).toLocaleDateString()
-                    : "—",
-                }
-              : {}),
-          }
-        : {}),
+      // The optimizer's story (from → to) lives in the detail
+      // popup's Image Optimization section — not duplicated here.
       Dimensions: dimensionsText(media),
       Storage: media.storageType || "—",
       "Alt Text": effectiveAlt(media) || "—",

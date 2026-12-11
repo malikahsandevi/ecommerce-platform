@@ -37,6 +37,20 @@ export const ENCODE_QUALITY = 0.95;
 export const MAX_DIMENSION = 2560;
 
 /**
+ * One processing run's full result: the processed blob AND the
+ * conversion facts (source and output dimensions) — the caller
+ * needs them to tell the from→to story truthfully ("PNG · 4000×3000
+ * → WebP · 2560×1920"), which a bare blob cannot.
+ */
+export interface ProcessedImage {
+  blob: Blob;
+  sourceWidth: number;
+  sourceHeight: number;
+  width: number;
+  height: number;
+}
+
+/**
  * Re-encodes an image through a canvas at the optimizer's locked
  * maximum quality (see ENCODE_QUALITY), shrinking the long edge to
  * MAX_DIMENSION when the source is larger. The export also strips
@@ -45,7 +59,7 @@ export const MAX_DIMENSION = 2560;
 export const canvasProcessImage = (
   file: File,
   targetMime: string,
-): Promise<Blob | null> =>
+): Promise<ProcessedImage | null> =>
   new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -73,7 +87,17 @@ export const canvasProcessImage = (
         canvas.toBlob(
           (blob) => {
             URL.revokeObjectURL(url);
-            resolve(blob);
+            resolve(
+              blob
+                ? {
+                    blob,
+                    sourceWidth: img.naturalWidth,
+                    sourceHeight: img.naturalHeight,
+                    width: canvas.width,
+                    height: canvas.height,
+                  }
+                : null,
+            );
           },
           targetMime,
           ENCODE_QUALITY,
@@ -116,6 +140,9 @@ export interface OptimizeResult {
    *  state without refetching. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   record?: any;
+  /** Bytes saved by an 'optimized' run (original − stored), for the
+   *  summary a bulk run reports. */
+  savedBytes?: number;
 }
 
 /**
@@ -153,12 +180,12 @@ export async function optimizeExistingMedia(record: {
     const file = new File([blob], name, { type: mime });
     const processed = await canvasProcessImage(file, LIBRARY_TARGET_MIME);
     if (!processed) return { outcome: "failed" };
-    if (processed.size >= file.size) {
+    if (processed.blob.size >= file.size) {
       const updated = await mediaService.markOptimal(id);
       return { outcome: "optimal", record: updated };
     }
     const optimizedFile = new File(
-      [processed],
+      [processed.blob],
       processedNameFor(name, LIBRARY_TARGET_MIME),
       { type: LIBRARY_TARGET_MIME },
     );
@@ -180,7 +207,11 @@ export async function optimizeExistingMedia(record: {
           : undefined,
       filename: String(uploaded.public_id || "").split("/").pop() || undefined,
     });
-    return { outcome: "optimized", record: updated };
+    return {
+      outcome: "optimized",
+      record: updated,
+      savedBytes: Math.max(0, file.size - (uploaded.bytes || processed.blob.size)),
+    };
   } catch {
     return { outcome: "failed" };
   }

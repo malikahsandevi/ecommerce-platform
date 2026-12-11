@@ -1478,11 +1478,14 @@ const PageLayout: React.FC = () => {
     let optimal = 0;
     let failed = 0;
     let skipped = 0;
+    let savedBytes = 0;
     try {
       for (const row of rows) {
         const result = await optimizeExistingMedia(row);
-        if (result.outcome === "optimized") optimized += 1;
-        else if (result.outcome === "optimal") optimal += 1;
+        if (result.outcome === "optimized") {
+          optimized += 1;
+          savedBytes += result.savedBytes || 0;
+        } else if (result.outcome === "optimal") optimal += 1;
         else if (result.outcome === "failed") failed += 1;
         else skipped += 1;
       }
@@ -1490,7 +1493,20 @@ const PageLayout: React.FC = () => {
       setIsSaving(false);
     }
     const parts: string[] = [];
-    if (optimized) parts.push(t("{count} optimized").replace("{count}", String(optimized)));
+    if (optimized) {
+      const saved =
+        savedBytes > 0
+          ? ` (${t("saved {size}").replace(
+              "{size}",
+              savedBytes >= 1024 * 1024
+                ? `${(savedBytes / (1024 * 1024)).toFixed(1)} MB`
+                : `${Math.max(1, Math.round(savedBytes / 1024))} KB`,
+            )})`
+          : "";
+      parts.push(
+        t("{count} optimized").replace("{count}", String(optimized)) + saved,
+      );
+    }
     if (optimal) parts.push(t("{count} already optimal").replace("{count}", String(optimal)));
     if (skipped) parts.push(t("{count} skipped").replace("{count}", String(skipped)));
     if (failed) parts.push(t("{count} failed").replace("{count}", String(failed)));
@@ -2004,6 +2020,7 @@ const PageLayout: React.FC = () => {
 
         try {
           let uploaded = 0;
+          let optimized = 0;
           for (const item of mediaData) {
             const file = item.file as File | undefined;
             if (!file) continue;
@@ -2018,12 +2035,23 @@ const PageLayout: React.FC = () => {
               optimization: item.optimization,
             });
             uploaded++;
+            if (
+              (item.optimization as { outcome?: string } | undefined)
+                ?.outcome === "optimized"
+            ) {
+              optimized++;
+            }
           }
           if (!uploaded) throw new Error(t("Pick a file before saving."));
+          // The toast confirms the optimization too — a new person
+          // must not have to hunt the library to learn it happened.
           toast.success(
-            uploaded === 1
+            (uploaded === 1
               ? t("Media uploaded.")
-              : t("{count} media uploaded.").replace("{count}", String(uploaded)),
+              : t("{count} media uploaded.").replace("{count}", String(uploaded))) +
+              (optimized
+                ? ` ${t("{count} optimized").replace("{count}", String(optimized))}.`
+                : ""),
           );
           setIsModalOpen(false);
           reload();

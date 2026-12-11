@@ -486,18 +486,39 @@ router.get('/upload-signature', protect, requireStaff, requirePermission('Media'
 // Cloudinary's VERIFIED byte size before it is stored. 'optimized'
 // is only honoured when the claimed original is genuinely larger
 // than the stored file — the saved % is then computed here, from
-// the verified size, never taken from the client. 'optimal' records
-// that the optimizer ran and kept the original (its size IS the
-// stored size). Anything else (no claim, a claim that contradicts
-// the verified size) stores nothing: an unmarked record.
-const optimizationForRegister = (claim, storedBytes) => {
+// the verified size, never taken from the client. The conversion
+// story is stored whole: the original's format/dimensions come from
+// the claim (display metadata about a file only the browser ever
+// saw — sanitized to a short format word and positive integers),
+// while the converted side is read from Cloudinary's own verified
+// resource facts. 'optimal' records that the optimizer ran and kept
+// the original — the checked file IS the stored file, so its facts
+// are the verified ones. Anything else (no claim, a claim that
+// contradicts the verified size) stores nothing: an unmarked record.
+const cleanFormat = (value) => {
+    const format = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10);
+    return format || undefined;
+};
+const cleanDimension = (value) => {
+    const n = Math.round(Number(value));
+    return Number.isFinite(n) && n > 0 && n <= 100000 ? n : undefined;
+};
+const optimizationForRegister = (claim, resource) => {
     if (!claim || typeof claim !== 'object') return undefined;
+    const storedBytes = resource?.bytes || 0;
     if (claim.outcome === 'optimized') {
         const originalSize = Number(claim.originalSize);
         if (Number.isFinite(originalSize) && storedBytes > 0 && originalSize > storedBytes) {
             return {
                 status: 'optimized',
                 originalSize,
+                originalFormat: cleanFormat(claim.originalFormat),
+                originalWidth: cleanDimension(claim.originalWidth),
+                originalHeight: cleanDimension(claim.originalHeight),
+                convertedSize: storedBytes,
+                convertedFormat: cleanFormat(resource.format),
+                convertedWidth: cleanDimension(resource.width),
+                convertedHeight: cleanDimension(resource.height),
                 savedPercent: Math.round((1 - storedBytes / originalSize) * 100),
                 at: new Date(),
             };
@@ -505,7 +526,15 @@ const optimizationForRegister = (claim, storedBytes) => {
         return undefined;
     }
     if (claim.outcome === 'optimal') {
-        return { status: 'optimal', originalSize: storedBytes, savedPercent: 0, at: new Date() };
+        return {
+            status: 'optimal',
+            originalSize: storedBytes,
+            originalFormat: cleanFormat(resource.format),
+            originalWidth: cleanDimension(resource.width),
+            originalHeight: cleanDimension(resource.height),
+            savedPercent: 0,
+            at: new Date(),
+        };
     }
     return undefined;
 };
@@ -654,7 +683,7 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             status: ['published', 'draft', 'archived'].includes(status) ? status : 'published',
             // Set only when the upload carried an optimizer outcome
             // that the verified size backs up (see the helper above).
-            optimization: optimizationForRegister(optimizationClaim, resource.bytes || 0),
+            optimization: optimizationForRegister(optimizationClaim, resource),
         });
 
         res.status(201).json(media);
@@ -931,6 +960,10 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
         const oldPath = media.path;
         const oldMimeType = media.mimeType;
         const oldSize = media.size;
+        const oldExtension = media.extension;
+        const oldDimensions = media.dimensions
+            ? { width: media.dimensions.width, height: media.dimensions.height }
+            : undefined;
         // The entry the OLD asset lives on — its destroy must run
         // against that account, not the replacement's.
         const oldEntry = await entryForMedia(media);
@@ -959,20 +992,35 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
         // the record's own previous size against the replacement's
         // real bytes. A smaller replacement marks the record
         // optimized; the recorded original is the TRUE original (an
-        // earlier optimization's originalSize wins over the
-        // intermediate size), so the saved % is always measured
-        // against the file the library originally held.
+        // earlier optimization's original facts win over the
+        // intermediate file's), so the saved % and the from→to story
+        // are always measured against the file the library originally
+        // held. Every fact here is server-known: the old record's
+        // stored extension/dimensions/size, the new resource's
+        // verified format/dimensions/bytes.
         if (typeof oldSize === 'number' && typeof media.size === 'number' && media.size < oldSize) {
-            const trueOriginal =
-                media.optimization?.status === 'optimized' &&
-                typeof media.optimization.originalSize === 'number' &&
-                media.optimization.originalSize > oldSize
-                    ? media.optimization.originalSize
-                    : oldSize;
+            const prev = media.optimization?.status === 'optimized' ? media.optimization : null;
+            const keepPrevOriginal =
+                prev && typeof prev.originalSize === 'number' && prev.originalSize > oldSize;
             media.optimization = {
                 status: 'optimized',
-                originalSize: trueOriginal,
-                savedPercent: Math.round((1 - media.size / trueOriginal) * 100),
+                originalSize: keepPrevOriginal ? prev.originalSize : oldSize,
+                originalFormat: keepPrevOriginal
+                    ? prev.originalFormat
+                    : cleanFormat(oldExtension),
+                originalWidth: keepPrevOriginal
+                    ? prev.originalWidth
+                    : cleanDimension(oldDimensions?.width),
+                originalHeight: keepPrevOriginal
+                    ? prev.originalHeight
+                    : cleanDimension(oldDimensions?.height),
+                convertedSize: media.size,
+                convertedFormat: cleanFormat(media.extension),
+                convertedWidth: cleanDimension(media.dimensions?.width),
+                convertedHeight: cleanDimension(media.dimensions?.height),
+                savedPercent: Math.round(
+                    (1 - media.size / (keepPrevOriginal ? prev.originalSize : oldSize)) * 100,
+                ),
                 at: new Date(),
             };
         }
@@ -1039,9 +1087,16 @@ router.put('/:id/optimization', protect, requirePermission('Media', 'edit'), asy
             return res.status(400).json({ message: 'Only the already-optimal outcome can be recorded here.' });
         }
         if (media.optimization?.status !== 'optimized') {
+            // The checked file IS the stored file — record its facts
+            // so the detail can say exactly what was checked and kept
+            // ("PNG · 380 KB · 1200×900 — already as small as
+            // possible"), not just the bare outcome.
             media.optimization = {
                 status: 'optimal',
                 originalSize: media.size,
+                originalFormat: cleanFormat(media.extension),
+                originalWidth: cleanDimension(media.dimensions?.width),
+                originalHeight: cleanDimension(media.dimensions?.height),
                 savedPercent: 0,
                 at: new Date(),
             };
