@@ -816,7 +816,7 @@ export const mediaService = {
     const sigRes = await apiClient.get('/media/upload-signature', {
       params: { ...(purpose ? { purpose } : {}), size: file.size },
     });
-    const { signature, timestamp, apiKey, cloudName, folder, type, entry, storageWarning } = sigRes.data;
+    const { signature, timestamp, apiKey, cloudName, folder, type, entry, storageWarning, uploadPublicId } = sigRes.data;
 
     const form = new FormData();
     form.append('file', file);
@@ -827,6 +827,9 @@ export const mediaService = {
     // Part of the backend's signature: the upload lands as an
     // authenticated-type asset (only reachable through signed URLs).
     if (type) form.append('type', String(type));
+    // Server-minted public_id (part of the signature): registration
+    // proves ownership of exactly this asset.
+    if (uploadPublicId) form.append('public_id', String(uploadPublicId));
 
     try {
       const res = await axios.post(

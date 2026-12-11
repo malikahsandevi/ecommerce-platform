@@ -69,7 +69,7 @@ const WRITABLE_FIELDS_BY_MODEL = {
     Category: ['name', 'slug', 'description', 'image', 'parent', 'alsoParents', 'metaTitle', 'metaDescription', 'isActive', 'sortOrder'],
     Brand: ['name', 'slug', 'description', 'logo', 'website', 'metaTitle', 'metaDescription', 'isActive'],
     Coupon: ['code', 'description', 'discountType', 'discountValue', 'minPurchaseAmount', 'minOrderAmount', 'firstOrderOnly', 'maxDiscountAmount', 'usageLimit', 'perCustomerLimit', 'validFrom', 'validUntil', 'applicableProducts', 'applicableCategories', 'applicableUsers', 'isActive', 'showOnStorefront', 'isWelcome'],
-    Media: ['filename', 'originalName', 'url', 'path', 'mimeType', 'size', 'extension', 'dimensions', 'storageType', 'entityType', 'entityId', 'variants', 'title', 'altText', 'description', 'tags', 'status', 'isActive', 'isPublic', 'visibility'],
+    Media: ['filename', 'originalName', 'url', 'path', 'mimeType', 'size', 'extension', 'dimensions', 'storageType', 'storageEntry', 'entityType', 'entityId', 'variants', 'title', 'altText', 'description', 'tags', 'status', 'isActive', 'isPublic', 'visibility'],
 };
 const NEVER_WRITABLE = new Set([
     '_id', 'id', 'code', 'publicId', 'previousSlugs', '__v',
@@ -85,7 +85,11 @@ const pickWritableFields = (Model, body) => {
     for (const [key, value] of Object.entries(source)) {
         // Coupon's `code` is its customer-facing redeem code (panel-editable);
         // every other model's code is the server-generated public id.
-        if (NEVER_WRITABLE.has(key) && !(Model.modelName === 'Coupon' && key === 'code')) continue;
+        if (NEVER_WRITABLE.has(key)
+            && !(Model.modelName === 'Coupon' && key === 'code')
+            // Media storageEntry only reaches here after the route's
+            // ownership-claim check matched it against the claim.
+            && !(Model.modelName === 'Media' && key === 'storageEntry')) continue;
         if (allowed ? allowed.includes(key) : Boolean(Model.schema?.path(key))) {
             clean[key] = value;
         }

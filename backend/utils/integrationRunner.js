@@ -44,6 +44,7 @@ const resolveBaseUrl = (definition, values) => {
 
 // SSRF guard: integrations may only call public http(s) services —
 // never loopback / private-network addresses on the host.
+const { parsePublicHttpUrl } = require('./ssrfGuard');
 const assertPublicUrl = (url) => {
     let parsed;
     try {
@@ -51,16 +52,9 @@ const assertPublicUrl = (url) => {
     } catch {
         throw new RunnerError(400, 'Integration URL is invalid.');
     }
-    const host = parsed.hostname.toLowerCase();
-    const isPrivateHost =
-        host === 'localhost' ||
-        host.endsWith('.local') ||
-        /^127\./.test(host) ||
-        /^10\./.test(host) ||
-        /^192\.168\./.test(host) ||
-        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-        host === '::1';
-    if (!['http:', 'https:'].includes(parsed.protocol) || isPrivateHost) {
+    // Shared SSRF literal checks (scheme, credentials, private /
+    // loopback / link-local / metadata host literals).
+    if (!parsePublicHttpUrl(url)) {
         throw new RunnerError(400, 'Integration URL must be a public http(s) address.');
     }
     return parsed;

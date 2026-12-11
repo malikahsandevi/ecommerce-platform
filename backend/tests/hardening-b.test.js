@@ -250,3 +250,109 @@ describe('9. cart/wishlist draft leak', () => {
         expect(JSON.stringify(me.body)).not.toContain('Secret Draft');
     });
 });
+
+describe('5. media register asset claiming ownership', () => {
+    test('cannot register another user\'s or an unclaimed asset; own claim works once', async () => {
+        const Setting = require('../models/Setting');
+        const Media = require('../models/Media');
+        const MediaUploadClaim = require('../models/MediaUploadClaim');
+        await Setting.updateOne({}, {
+            $set: {
+                integrations: [{
+                    serviceSlug: 'cloudinary', subService: 'cloudinary',
+                    usageType: 'STORAGE', title: 'Cloudinary', isConnected: true,
+                    fields: { cloudName: 'testcloud', apiKey: 'key', apiSecret: 'secret' },
+                }],
+            },
+        });
+        await require('../utils/credentials').refreshCredentials(true);
+
+        // No claim at all for this publicId.
+        const unclaimed = await api().post('/api/media/register').set(bearer(sa))
+            .send({ publicId: 'ecommerce-media/library/someone-elses', entry: 'cloudinary' });
+        expect(unclaimed.status).toBe(403);
+        expect(unclaimed.body.message).toMatch(/not uploaded by you/);
+
+        // A claim minted for a DIFFERENT user.
+        await MediaUploadClaim.create({
+            publicId: 'ecommerce-media/library/theirs', storageEntry: 'cloudinary',
+            uploadedBy: seedIds().staff, expiresAt: new Date(Date.now() + 3600e3),
+        });
+        const theirs = await api().post('/api/media/register').set(bearer(sa))
+            .send({ publicId: 'ecommerce-media/library/theirs', entry: 'cloudinary' });
+        expect(theirs.status).toBe(403);
+
+        // Already-registered asset cannot be claimed again.
+        await Media.create({
+            filename: 'taken', originalName: 'taken.jpg',
+            url: 'https://res.cloudinary.com/testcloud/image/upload/ecommerce-media/library/taken.jpg',
+            path: 'ecommerce-media/library/taken', mimeType: 'image/jpeg',
+            size: 10, extension: 'jpg', storageType: 'cloud',
+            storageEntry: 'cloudinary', uploadedBy: seedIds().staff,
+        });
+        const dup = await api().post('/api/media/register').set(bearer(sa))
+            .send({ publicId: 'ecommerce-media/library/taken', entry: 'cloudinary' });
+        expect(dup.status).toBe(409);
+
+        // Own claim: generic create succeeds once, uploadedBy forced.
+        await MediaUploadClaim.create({
+            publicId: 'ecommerce-media/library/mine', storageEntry: 'cloudinary',
+            uploadedBy: seedIds().sa, expiresAt: new Date(Date.now() + 3600e3),
+        });
+        const mine = await api().post('/api/media').set(bearer(sa)).send({
+            filename: 'mine', originalName: 'mine.jpg',
+            url: 'https://res.cloudinary.com/testcloud/image/upload/ecommerce-media/library/mine.jpg',
+            path: 'ecommerce-media/library/mine', mimeType: 'image/jpeg',
+            size: 10, extension: 'jpg', storageType: 'cloud',
+            storageEntry: 'cloudinary', uploadedBy: seedIds().staff,
+        });
+        expect(mine.status).toBe(201);
+        expect(String(mine.body.uploadedBy)).toBe(seedIds().sa);
+        const again = await api().post('/api/media').set(bearer(sa)).send({
+            filename: 'mine', originalName: 'mine.jpg',
+            url: 'https://res.cloudinary.com/testcloud/image/upload/ecommerce-media/library/mine.jpg',
+            path: 'ecommerce-media/library/mine', mimeType: 'image/jpeg',
+            size: 10, extension: 'jpg', storageType: 'cloud', storageEntry: 'cloudinary',
+        });
+        expect(again.status).toBe(409);
+    });
+});
+
+describe('6. product import SSRF guard', () => {
+    test('private, metadata, non-http and DNS-rebinding image URLs are refused', async () => {
+        const { checkPublicUrl, isBlockedIp } = require('../utils/ssrfGuard');
+        expect(isBlockedIp('169.254.169.254')).toBe(true);
+        expect(isBlockedIp('::ffff:127.0.0.1')).toBe(true);
+        expect(await checkPublicUrl('http://169.254.169.254/latest/meta-data/')).toBe(false);
+        expect(await checkPublicUrl('http://127.0.0.1:27099/')).toBe(false);
+        expect(await checkPublicUrl('http://localhost/admin')).toBe(false);
+        expect(await checkPublicUrl('file:///etc/passwd')).toBe(false);
+        expect(await checkPublicUrl('gopher://example.com/')).toBe(false);
+        expect(await checkPublicUrl('https://user:pass@example.com/x.jpg')).toBe(false);
+        // DNS rebinding: a public-looking name resolving privately.
+        const dns = require('dns');
+        const original = dns.promises.lookup;
+        dns.promises.lookup = async () => [{ address: '10.0.0.7', family: 4 }];
+        try {
+            expect(await checkPublicUrl('https://rebind.example.test/x.jpg')).toBe(false);
+        } finally {
+            dns.promises.lookup = original;
+        }
+    });
+
+    test('import skips SSRF image URLs with a warning, row still imports', async () => {
+        const res = await api().post('/api/products/import').set(bearer(sa)).send({
+            rows: [{
+                name: 'SSRF Widget', sku: 'HARDB-SSRF', description: 'widget',
+                category: 'Rice & Grains', price: '10', stock: '1',
+                images: 'http://169.254.169.254/latest/meta-data/|http://127.0.0.1/secret',
+                status: 'draft',
+            }],
+        });
+        expect(res.status).toBe(200);
+        expect(res.body.imported).toBe(1);
+        expect(res.body.warnings.length).toBe(2);
+        const product = await Product.findOne({ sku: 'HARDB-SSRF' }).lean();
+        expect(product.images || []).toEqual([]);
+    });
+});
