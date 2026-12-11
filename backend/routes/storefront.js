@@ -28,6 +28,11 @@ const {
     requireCustomer,
     registerCustomer,
     loginCustomer,
+    verifyCustomerTwoFactor,
+    setupCustomerTwoFactor,
+    enableCustomerTwoFactor,
+    disableCustomerTwoFactor,
+    customerTwoFactorStatus,
     forgotCustomerPassword,
     resetCustomerPassword,
     getMe,
@@ -229,6 +234,7 @@ router.post('/reviews', reviewSignInGate, protect, requireCustomer, submitReview
 // Customer accounts.
 router.post('/auth/register', registerCustomer);
 router.post('/auth/login', loginCustomer);
+router.post('/auth/2fa/verify', verifyCustomerTwoFactor);
 // Server-side logout: bumps the account's token generation so every
 // earlier session token dies immediately.
 router.post('/auth/logout', protect, requireCustomer, async (req, res) => {
@@ -247,6 +253,10 @@ router.put('/me', protect, requireCustomer, updateMe);
 router.post('/me/avatar', protect, requireCustomer, updateMyAvatar);
 router.put('/me/password', protect, requireCustomer, changeMyPassword);
 router.put('/me/cart', protect, requireCustomer, updateCart);
+router.get('/me/2fa', protect, requireCustomer, customerTwoFactorStatus);
+router.post('/me/2fa/setup', protect, requireCustomer, setupCustomerTwoFactor);
+router.post('/me/2fa/enable', protect, requireCustomer, enableCustomerTwoFactor);
+router.post('/me/2fa/disable', protect, requireCustomer, disableCustomerTwoFactor);
 router.put('/me/wishlist', protect, requireCustomer, updateWishlist);
 router.get('/me/orders', protect, requireCustomer, getMyOrders);
 router.get('/me/orders/:id', protect, requireCustomer, getMyOrder);

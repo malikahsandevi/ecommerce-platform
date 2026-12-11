@@ -1660,11 +1660,157 @@ const loginCustomer = async (req, res) => {
             return res.status(401).json({ message: 'Invalid email or password.' });
         }
         await clearThrottle(throttleKeys);
+        // Optional customer 2FA: an enrolled account owes a code
+        // before any session exists (temp token, 5 minutes).
+        if (user.twoFactorEnabled) {
+            const tempToken = jwt.sign(
+                { id: user._id, purpose: 'customer-2fa' },
+                await getJwtSignSecret(),
+                { expiresIn: '5m' },
+            );
+            return res.json({ twoFactorRequired: true, tempToken });
+        }
         return res.json(await customerSession(user));
     } catch (error) {
         if (error.code === 'JWT_SIGNING_DISABLED') return sendError(res, error, 403);
         return sendError(res, error, 500);
     }
+};
+
+// ── Optional customer two-factor authentication ────────────────────
+// Same TOTP + recovery-code machinery as staff, opt-in per customer
+// from the account page. Setup stores an unconfirmed secret; only a
+// live code enables it. Disabling needs the account password.
+const { authenticator } = require('otplib');
+authenticator.options = { window: 1 };
+const QRCode = require('qrcode');
+const {
+    generateRecoveryCodeSet,
+    matchRecoveryCode,
+} = require('../utils/recoveryCodes');
+
+const generateCustomerTotpKey = () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bytes = crypto.randomBytes(20);
+    let secret = '';
+    let buffer = 0;
+    let bits = 0;
+    for (const byte of bytes) {
+        buffer = (buffer << 8) | byte;
+        bits += 8;
+        while (bits >= 5) {
+            secret += alphabet[(buffer >>> (bits - 5)) & 31];
+            bits -= 5;
+        }
+    }
+    if (bits > 0) secret += alphabet[(buffer << (5 - bits)) & 31];
+    return secret;
+};
+
+const verifyCustomerTwoFactor = async (req, res) => {
+    try {
+        const { tempToken, code } = req.body || {};
+        if (!tempToken || !code) {
+            return res.status(400).json({ message: 'A verification code is required.' });
+        }
+        let decoded;
+        try {
+            decoded = jwt.verify(String(tempToken), await getJwtSecret(), {
+                algorithms: ['HS256'],
+            });
+        } catch {
+            return res.status(401).json({ message: 'This sign-in attempt expired — sign in again.' });
+        }
+        if (decoded.purpose !== 'customer-2fa') {
+            return res.status(401).json({ message: 'This sign-in attempt expired — sign in again.' });
+        }
+        const throttleKeys = [`customer-2fa:${decoded.id}`, `customer-2fa-ip:${getClientIp(req)}`];
+        const lock = await throttleLock(throttleKeys);
+        if (lock.locked) return res.status(429).json({ message: lock.message });
+        const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED })
+            .select('+twoFactorSecret +twoFactorRecoveryCodes');
+        if (!user || user.role !== 'Customer' || !user.twoFactorEnabled || !user.twoFactorSecret) {
+            return res.status(400).json({ message: 'Two-factor authentication is not enabled for this account.' });
+        }
+        const submitted = String(code).trim();
+        if (authenticator.check(submitted, user.twoFactorSecret)) {
+            await clearThrottle(throttleKeys);
+            return res.json(await customerSession(user));
+        }
+        const recoveryIndex = matchRecoveryCode(user.twoFactorRecoveryCodes, submitted);
+        if (recoveryIndex >= 0) {
+            user.twoFactorRecoveryCodes[recoveryIndex].usedAt = new Date();
+            await user.save();
+            await clearThrottle(throttleKeys);
+            return res.json(await customerSession(user));
+        }
+        await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
+        return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
+    } catch (error) {
+        if (error.code === 'JWT_SIGNING_DISABLED') return sendError(res, error, 403);
+        return sendError(res, error, 500);
+    }
+};
+
+const setupCustomerTwoFactor = async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id).select('+twoFactorSecret');
+        if (user.twoFactorEnabled) {
+            return res.status(400).json({ message: 'Two-factor authentication is already enabled.' });
+        }
+        const secret = generateCustomerTotpKey();
+        user.twoFactorSecret = secret;
+        await user.save();
+        const otpauthUrl = authenticator.keyuri(user.email, 'Ecom Store', secret);
+        const qrCode = await QRCode.toDataURL(otpauthUrl);
+        return res.json({ secret, otpauthUrl, qrCode, enabled: false });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+const enableCustomerTwoFactor = async (req, res) => {
+    try {
+        const code = String(req.body?.code || '').trim();
+        const user = await User.findById(req.user._id).select('+twoFactorSecret');
+        if (user.twoFactorEnabled) {
+            return res.status(400).json({ message: 'Two-factor authentication is already enabled.' });
+        }
+        if (!user.twoFactorSecret) {
+            return res.status(400).json({ message: 'Start the setup first, then confirm with a code.' });
+        }
+        if (!authenticator.check(code, user.twoFactorSecret)) {
+            return res.status(400).json({ message: 'Invalid verification code — check your authenticator app and try again.' });
+        }
+        user.twoFactorEnabled = true;
+        const recovery = generateRecoveryCodeSet();
+        user.twoFactorRecoveryCodes = recovery.records;
+        await user.save();
+        return res.json({ enabled: true, recoveryCodes: recovery.plain });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+const disableCustomerTwoFactor = async (req, res) => {
+    try {
+        const password = String(req.body?.password || '');
+        const user = await User.findById(req.user._id).select('+password +twoFactorSecret');
+        if (!(await user.comparePassword(password))) {
+            return res.status(401).json({ message: 'Password is incorrect.' });
+        }
+        user.twoFactorEnabled = false;
+        user.twoFactorSecret = null;
+        user.twoFactorRecoveryCodes = [];
+        await user.save();
+        return res.json({ enabled: false });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
+const customerTwoFactorStatus = async (req, res) => {
+    return res.json({ enabled: Boolean(req.user.twoFactorEnabled) });
 };
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -2116,6 +2262,11 @@ module.exports = {
     requireCustomer,
     registerCustomer,
     loginCustomer,
+    verifyCustomerTwoFactor,
+    setupCustomerTwoFactor,
+    enableCustomerTwoFactor,
+    disableCustomerTwoFactor,
+    customerTwoFactorStatus,
     forgotCustomerPassword,
     resetCustomerPassword,
     getMe,

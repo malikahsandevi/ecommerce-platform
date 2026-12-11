@@ -59,3 +59,44 @@ describe('paypal webhook', () => {
         expect(res.status).toBe(503);
     });
 });
+
+describe('customer two-factor authentication', () => {
+    const { authenticator } = require('otplib');
+    let token;
+    let secret;
+    const email = `twofa-${Date.now()}@test.local`;
+
+    test('register, set up and enable 2FA', async () => {
+        const reg = await api()
+            .post('/api/storefront/auth/register')
+            .send({ firstName: 'Two', lastName: 'Factor', email, password: 'secret123' });
+        expect(reg.status).toBeLessThan(300);
+        token = reg.body.token;
+        expect(token).toBeTruthy();
+        const setup = await api()
+            .post('/api/storefront/me/2fa/setup')
+            .set({ Authorization: `Bearer ${token}` })
+            .send({});
+        expect(setup.status).toBe(200);
+        secret = setup.body.secret;
+        const enable = await api()
+            .post('/api/storefront/me/2fa/enable')
+            .set({ Authorization: `Bearer ${token}` })
+            .send({ code: authenticator.generate(secret) });
+        expect(enable.status).toBe(200);
+        expect(enable.body.recoveryCodes.length).toBeGreaterThan(0);
+    });
+
+    test('login now owes a code, verify completes it', async () => {
+        const login = await api()
+            .post('/api/storefront/auth/login')
+            .send({ email, password: 'secret123' });
+        expect(login.body.twoFactorRequired).toBe(true);
+        expect(login.body.token).toBeUndefined();
+        const verify = await api()
+            .post('/api/storefront/auth/2fa/verify')
+            .send({ tempToken: login.body.tempToken, code: authenticator.generate(secret) });
+        expect(verify.status).toBe(200);
+        expect(verify.body.token).toBeTruthy();
+    });
+});
