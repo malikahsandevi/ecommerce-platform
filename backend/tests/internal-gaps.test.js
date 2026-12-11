@@ -115,3 +115,63 @@ describe('httpOnly session cookie', () => {
         expect(me.body.email).toBe(email);
     });
 });
+
+describe('account settings backend', () => {
+    let token;
+    const email = `acct-${Date.now()}@test.local`;
+    const auth = () => ({ Authorization: `Bearer ${token}` });
+
+    test('stats, prefs, cards, sessions', async () => {
+        const reg = await api()
+            .post('/api/storefront/auth/register')
+            .send({ firstName: 'Acct', lastName: 'Test', email, password: 'secret123' });
+        token = reg.body.token;
+        const stats = await api().get('/api/storefront/me/stats').set(auth());
+        expect(stats.status).toBe(200);
+        expect(stats.body.tier).toBe('New Member');
+        expect(stats.body.totalOrders).toBe(0);
+
+        const prefs = await api()
+            .put('/api/storefront/me/notification-prefs')
+            .set(auth())
+            .send({ specialOffers: false });
+        expect(prefs.body.notificationPrefs.specialOffers).toBe(false);
+        expect(prefs.body.notificationPrefs.orderUpdates).toBe(true);
+
+        const card = await api()
+            .post('/api/storefront/me/cards')
+            .set(auth())
+            .send({ brand: 'Visa', last4: '4242', expMonth: 12, expYear: 2030 });
+        expect(card.status).toBe(201);
+        expect(card.body.cards[0].isDefault).toBe(true);
+
+        const sessions = await api().get('/api/storefront/me/sessions').set(auth());
+        expect(sessions.body.sessions.length).toBeGreaterThanOrEqual(1);
+    });
+
+    test('delete account needs password and then login fails', async () => {
+        const wrong = await api()
+            .post('/api/storefront/me/delete-account')
+            .set(auth())
+            .send({ password: 'wrong-password' });
+        expect(wrong.status).toBe(401);
+        const del = await api()
+            .post('/api/storefront/me/delete-account')
+            .set(auth())
+            .send({ password: 'secret123' });
+        expect(del.status).toBe(200);
+        const login = await api()
+            .post('/api/storefront/auth/login')
+            .send({ email, password: 'secret123' });
+        expect(login.status).toBe(401);
+    });
+});
+
+describe('background jobs', () => {
+    test('enqueue and run a job to done', async () => {
+        const { enqueueJob, runDueJobs } = require('../utils/jobs');
+        await enqueueJob('cleanup-reservations');
+        const result = await runDueJobs();
+        expect(result.done).toBeGreaterThanOrEqual(1);
+    });
+});

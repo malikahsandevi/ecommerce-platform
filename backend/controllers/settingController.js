@@ -828,6 +828,23 @@ const normalizeSection = (section, value, currentValue) => {
     if (section === 'general' && value.monthlyTarget !== undefined) {
         normalized.monthlyTarget = parseCurrencyNumber(value.monthlyTarget, 'monthlyTarget');
     }
+    if (section === 'general' && value.exchangeRates !== undefined) {
+        normalized.exchangeRates = (Array.isArray(value.exchangeRates)
+            ? value.exchangeRates
+            : []
+        )
+            .filter(
+                (entry) =>
+                    entry &&
+                    /^[A-Za-z]{3}$/.test(String(entry.code || '')) &&
+                    Number(entry.rate) > 0,
+            )
+            .slice(0, 10)
+            .map((entry) => ({
+                code: String(entry.code).toUpperCase(),
+                rate: Number(entry.rate),
+            }));
+    }
     if (section === 'paymentGateways') {
         // Legacy flags (inert since 2026-12-07, see the sections
         // set above). Only genuine booleans may land in them —

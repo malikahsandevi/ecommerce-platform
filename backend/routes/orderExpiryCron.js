@@ -14,5 +14,22 @@ router.post('/order-expiry', cronOrderExpiry);
 // Abandoned-cart reminders share the same scheduler + secret.
 router.get('/abandoned-carts', cronAbandonedCarts);
 router.post('/abandoned-carts', cronAbandonedCarts);
+// Background job queue runner (same scheduler + secret).
+const cronJobs = async (req, res) => {
+    try {
+        const { cronAuthorized, backupConfigOf, getSettingsDoc } = require('../controllers/autoBackupController');
+        const config = backupConfigOf(await getSettingsDoc());
+        if (!cronAuthorized(req, config)) {
+            return res.status(401).json({ status: 'unauthorized' });
+        }
+        const { runDueJobs } = require('../utils/jobs');
+        return res.json({ status: 'done', ...(await runDueJobs()) });
+    } catch (error) {
+        console.error(`[jobs] run failed: ${error.message}`);
+        return res.json({ status: 'failed' });
+    }
+};
+router.get('/jobs', cronJobs);
+router.post('/jobs', cronJobs);
 
 module.exports = router;

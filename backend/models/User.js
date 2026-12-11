@@ -214,6 +214,25 @@ const userSchema = new mongoose.Schema(
     // When the saved cart last changed, and when the abandoned-cart
     // reminder for the current cart was sent (one per cart).
     cartUpdatedAt: { type: Date, default: null },
+    // Customer notification preferences (account settings toggles).
+    notificationPrefs: {
+        orderUpdates: { type: Boolean, default: true },
+        specialOffers: { type: Boolean, default: true },
+        productUpdates: { type: Boolean, default: false },
+    },
+    // Saved payment cards — METADATA ONLY (brand + last 4 + expiry).
+    // A full card number is never accepted or stored.
+    savedCards: [
+        {
+            brand: { type: String, default: 'Card' },
+            last4: { type: String, required: true },
+            expMonth: { type: Number, required: true },
+            expYear: { type: Number, required: true },
+            holderName: { type: String, default: '' },
+            isDefault: { type: Boolean, default: false },
+        },
+    ],
+    passwordChangedAt: { type: Date, default: null },
     cartReminderSentAt: { type: Date, default: null },
     welcomeCoupon: {
       type: mongoose.Schema.Types.ObjectId,

@@ -193,6 +193,16 @@ const settingSchema = new mongoose.Schema(
       // money figure with this currency's symbol; stored amounts are
       // plain numbers and are never converted.
       currency: { type: String, default: "PKR" },
+      // Display-currency conversion: rates the owner sets by hand
+      // (1 unit of store currency = rate units of the display
+      // currency). Storefront prices can be VIEWED converted;
+      // orders always charge in the store currency.
+      exchangeRates: [
+        {
+          code: { type: String, required: true },
+          rate: { type: Number, required: true },
+        },
+      ],
       // Returns window (Phase 11): days after delivery during which
       // a customer may request a return. Default 14.
       returnWindowDays: { type: Number, default: 14 },

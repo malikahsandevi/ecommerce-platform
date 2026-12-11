@@ -378,6 +378,15 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
     monthlyTarget: String(data?.monthlyTarget ?? ""),
   }));
   const [pickerTarget, setPickerTarget] = useState<"logo" | "favicon" | null>(null);
+  const [exchangeRates, setExchangeRates] = useState<Array<{ code: string; rate: string }>>(
+    () =>
+      Array.isArray(data?.exchangeRates)
+        ? (data.exchangeRates as Array<{ code?: unknown; rate?: unknown }>).map((entry) => ({
+            code: String(entry.code ?? ""),
+            rate: String(entry.rate ?? ""),
+          }))
+        : [],
+  );
 
   // The media picker already closes on a backdrop click; Escape closes
   // it too while it is the open popup on this page.
@@ -466,6 +475,69 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
             {t("Every price and total in the panel is shown in this currency. Amounts are never converted — only the symbol changes.")}
           </p>
         </div>
+        <div className="lg:col-span-2">
+          <p className="text-sm font-medium text-[var(--text-primary)]">
+            {t("Display Currencies (storefront conversion)")}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            {t("Shoppers can view prices converted at these rates. Orders always charge in the store currency. Rate = how many units of the display currency equal 1 unit of store currency.")}
+          </p>
+          <div className="mt-3 space-y-3">
+            {exchangeRates.map((entry, index) => (
+              <div key={index} className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[200px] flex-1">
+                  <SettingsSelect
+                    label={t("Currency")}
+                    value={entry.code}
+                    options={CURRENCY_OPTIONS}
+                    onChange={(code) =>
+                      setExchangeRates((current) =>
+                        current.map((row, i) => (i === index ? { ...row, code } : row)),
+                      )
+                    }
+                    searchable
+                    searchPlaceholder="Search currencies..."
+                  />
+                </div>
+                <div className="min-w-[160px] flex-1">
+                  <SettingsInput
+                    label={t("Rate")}
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="e.g. 0.0036"
+                    value={entry.rate}
+                    onChange={(event) =>
+                      setExchangeRates((current) =>
+                        current.map((row, i) =>
+                          i === index ? { ...row, rate: event.target.value } : row,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExchangeRates((current) => current.filter((_, i) => i !== index))
+                  }
+                  className="pb-2 text-sm text-[var(--text-muted)] transition hover:text-red-500"
+                >
+                  {t("Remove")}
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() =>
+                setExchangeRates((current) => [...current, { code: "USD", rate: "" }])
+              }
+              className="text-sm font-medium text-[var(--primary)]"
+            >
+              + {t("Add display currency")}
+            </button>
+          </div>
+        </div>
         <MediaUrlField
           label="Store Logo URL"
           value={form.logo}
@@ -497,6 +569,9 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
         onSave={() => {
           onSave({
             ...form,
+            exchangeRates: exchangeRates
+              .filter((entry) => entry.code && Number(entry.rate) > 0)
+              .map((entry) => ({ code: entry.code, rate: Number(entry.rate) })),
             monthlyTarget:
               form.monthlyTarget.trim() === ""
                 ? 0

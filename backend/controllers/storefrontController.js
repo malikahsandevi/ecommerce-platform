@@ -204,6 +204,12 @@ const getStoreConfig = async (req, res) => {
             logo: general.logo || '',
             favicon: general.favicon || '',
             currency: general.currency || 'PKR',
+            exchangeRates: (general.exchangeRates || [])
+                .filter((entry) => entry.code && Number(entry.rate) > 0)
+                .map((entry) => ({
+                    code: String(entry.code).toUpperCase(),
+                    rate: Number(entry.rate),
+                })),
             timeZone: general.timeZone || 'Asia/Karachi',
             contactEmail: general.storeEmail || '',
             phone: general.phone || '',
@@ -1619,6 +1625,7 @@ const registerCustomer = async (req, res) => {
         }
         const session = await customerSession(user);
         require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        await require('./accountSettingsController').recordLoginSession(req, user);
         return res.status(201).json({ ...session, welcomeCoupon });
     } catch (error) {
         sendError(res, error, 400);
@@ -1674,6 +1681,7 @@ const loginCustomer = async (req, res) => {
         }
         const session = await customerSession(user);
         require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        await require('./accountSettingsController').recordLoginSession(req, user);
         return res.json(session);
     } catch (error) {
         if (error.code === 'JWT_SIGNING_DISABLED') return sendError(res, error, 403);
@@ -1741,6 +1749,7 @@ const verifyCustomerTwoFactor = async (req, res) => {
             await clearThrottle(throttleKeys);
             const session = await customerSession(user);
         require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        await require('./accountSettingsController').recordLoginSession(req, user);
         return res.json(session);
         }
         const recoveryIndex = matchRecoveryCode(user.twoFactorRecoveryCodes, submitted);
@@ -1750,6 +1759,7 @@ const verifyCustomerTwoFactor = async (req, res) => {
             await clearThrottle(throttleKeys);
             const session = await customerSession(user);
         require('../utils/sessionCookie').setSessionCookie(req, res, session.token);
+        await require('./accountSettingsController').recordLoginSession(req, user);
         return res.json(session);
         }
         await recordThrottleFailure(lockoutEntries(throttleKeys[0], throttleKeys[1]));
@@ -2088,6 +2098,7 @@ const changeMyPassword = async (req, res) => {
             return res.status(400).json({ message: 'Your current password is incorrect.' });
         }
         user.password = String(newPassword);
+        user.passwordChangedAt = new Date();
         user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
         return res.json({ message: 'Your password has been changed.' });
