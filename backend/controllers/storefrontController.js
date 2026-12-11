@@ -637,13 +637,18 @@ async function findOrCreateCustomer(customer = {}) {
 // is what keeps a staff token from acting as a shopper here — and a
 // purpose-scoped temp token never counts as a session.
 async function optionalCustomer(req) {
-    const header = req.headers.authorization || '';
-    if (!header.startsWith('Bearer ')) return null;
+    // Same session validation as protect: Bearer OR httpOnly
+    // cookie, token version (logout/password change revokes),
+    // anonymised accounts never count as signed in.
+    const token = require('../utils/sessionCookie').tokenFromRequest(req);
+    if (!token) return null;
     try {
-        const decoded = jwt.verify(header.slice(7), await getJwtSecret(), { algorithms: ['HS256'] });
+        const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
         if (decoded.purpose) return null;
         const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED });
-        return user && user.role === 'Customer' && user.isActive !== false ? user : null;
+        if (!user || user.role !== 'Customer' || user.isActive === false || user.anonymised) return null;
+        if ((decoded.tv || 0) !== (user.tokenVersion || 0)) return null;
+        return user;
     } catch {
         return null;
     }

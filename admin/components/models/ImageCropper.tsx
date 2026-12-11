@@ -235,7 +235,7 @@ export const ImageCropper: React.FC<ImageCropperProps> = ({
           >
             {natural ? (
               <>
-                <img
+                <img loading="lazy" decoding="async"
                   src={imageUrl}
                   alt=""
                   draggable={false}

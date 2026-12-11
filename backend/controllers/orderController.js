@@ -296,7 +296,7 @@ const maybeAutoBook = async (order, config) => {
         const items = (order.items || []).map((item) => {
             const quantity = Number(item.quantity);
             if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) {
-                return res.status(400).json({ message: 'Invalid item quantity — each item quantity must be a whole number between 1 and 999.' });
+                throw new Error('Invalid item quantity on order — auto-booking skipped.');
             }
             pieces += quantity;
             weight += (weightById.get(String(item.product)) || 0) * quantity;

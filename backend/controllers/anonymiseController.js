@@ -187,6 +187,7 @@ const anonymiseCustomer = async (req, res) => {
                         phone: '',
                         avatar: 'default-avatar.png',
                         addresses: [],
+                        savedCards: [],
                         wishlist: [],
                         favorites: [],
                         liked: [],
@@ -205,6 +206,7 @@ const anonymiseCustomer = async (req, res) => {
                         anonymisedAt: now,
                         anonymisedBy: req.user._id,
                     },
+                    $inc: { tokenVersion: 1 },
                 },
                 opts,
             );

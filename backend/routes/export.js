@@ -35,12 +35,13 @@ const SEGMENT_MODULES = {
     coupons: 'Coupons',
     orders: 'Orders',
     users: 'Customers',
+    customers: 'Customers',
     reviews: 'Reviews',
     media: 'Media',
 };
 const requireExportPermission = async (req, res, next) => {
     const module = SEGMENT_MODULES[String(req.params.module || '').toLowerCase()];
-    if (!module) return next();
+    if (!module) return res.status(404).json({ message: 'Unknown export module.' });
     try {
         const allowed = await roleHasPermission(req.user.role, module, 'export');
         if (!allowed) {

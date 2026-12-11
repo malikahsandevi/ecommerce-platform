@@ -80,7 +80,7 @@ async function fetchOrders() {
 async function fetchUsers() {
     // Credential material is excluded at the query — it can never
     // reach the sheet, whatever columns are defined below.
-    const docs = await User.find({ ...NOT_DELETED }).select(
+    const docs = await User.find({ ...NOT_DELETED, role: 'Customer' }).select(
         '-password -twoFactorSecret -passwordResetTokenHash -passwordResetExpires',
     );
     await User.withCodes(docs);
@@ -394,5 +394,8 @@ const exportModule = async (req, res) => {
         return sendError(res, error, 500);
     }
 };
+
+// The panel exports customers through the `users` segment.
+SPECS.users = SPECS.customers;
 
 module.exports = { exportModule };

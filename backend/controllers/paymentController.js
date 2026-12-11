@@ -80,9 +80,17 @@ const reconcileRefund = async (event, refund, object) => {
             : refund.status === 'failed' || refund.status === 'canceled'
               ? 'failed'
               : 'pending';
+    // A succeeded refund never regresses on a later pending/failed
+    // event, and partial refunds accumulate toward the total.
+    if (order.refundStatus === 'succeeded' && status !== 'succeeded') return;
+    const isNewRefund = order.refundId !== refund.id;
     order.refundId = refund.id;
     if (refund.amount !== undefined) {
-        order.refundAmount = fromMinorUnits(refund.amount, refund.currency);
+        const amount = fromMinorUnits(refund.amount, refund.currency);
+        order.refundAmount =
+            isNewRefund && status === 'succeeded' && order.refundAmount
+                ? Math.round((order.refundAmount + amount) * 100) / 100
+                : amount;
     }
     order.refundCurrency = String(refund.currency || order.refundCurrency || '').toUpperCase() || undefined;
     order.refundStatus = status;
@@ -121,7 +129,7 @@ const reconcileRefund = async (event, refund, object) => {
  * events need no such gate ('succeeded' IS the settlement).
  */
 const sessionProvesPayment = (object) =>
-    object.object !== 'checkout.session' || object.payment_status !== 'unpaid';
+    object.object !== 'checkout.session' || object.payment_status === 'paid';
 
 /**
  * Finds the order a success event belongs to. First by the gateway
@@ -206,7 +214,7 @@ const stripeWebhook = async (req, res) => {
             // refund.*: the object IS the refund.
             const refund =
                 event.type === 'charge.refunded'
-                    ? (Array.isArray(object.refunds?.data) ? object.refunds.data[object.refunds.data.length - 1] : null)
+                    ? (Array.isArray(object.refunds?.data) ? object.refunds.data[0] : null)
                     : object;
             if (refund) await reconcileRefund(event, refund, object);
             return res.status(200).json({ received: true });
@@ -244,6 +252,18 @@ const stripeWebhook = async (req, res) => {
             return res.status(200).json({ received: true });
         }
 
+        // Amount + currency must match the order total: a cheaper
+        // payment from another flow on the same Stripe account
+        // must never settle this order.
+        const paidMinor = object.amount_total ?? object.amount_received ?? object.amount;
+        if (paidMinor != null && Math.abs(paidMinor - Math.round((order.total || 0) * 100)) > 1) {
+            console.log(`Stripe webhook: amount mismatch for order ${order.orderNumber} — NOT marked paid.`);
+            return res.status(200).json({ received: true });
+        }
+        if (object.currency && order.currency && object.currency.toUpperCase() !== order.currency.toUpperCase()) {
+            console.log(`Stripe webhook: currency mismatch for order ${order.orderNumber} — NOT marked paid.`);
+            return res.status(200).json({ received: true });
+        }
         order.paymentStatus = 'paid';
         order.paymentDate = event.created ? new Date(event.created * 1000) : new Date();
         if (!order.paymentId && paymentIntentId) order.paymentId = paymentIntentId;

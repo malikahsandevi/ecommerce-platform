@@ -38,6 +38,7 @@ export default function SystemErrorsPage() {
   const [unresolved, setUnresolved] = useState(0);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState<"unresolved" | "resolved" | "all">("unresolved");
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -49,17 +50,20 @@ export default function SystemErrorsPage() {
       const { data } = await apiClient.get("/errors", { params });
       setErrors(data.errors || []);
       setUnresolved(data.unresolved || 0);
+      setForbidden(false);
+      setLoadFailed(false);
     } catch (error: unknown) {
       const status = (error as { response?: { status?: number } })?.response?.status;
       if (status === 401 || status === 403) setForbidden(true);
+      else setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   }, [filter]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (isAuthenticated && canView) void load();
+  }, [load, isAuthenticated, canView]);
 
   const toggleResolved = async (entry: ErrorEntry) => {
     try {
@@ -148,6 +152,12 @@ export default function SystemErrorsPage() {
         {loading ? (
           <p className="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-muted)]">
             <Loader2 size={15} className="animate-spin" /> {t("Loading…")}
+          </p>
+        ) : loadFailed ? (
+          <p className="flex items-center justify-center gap-2 py-10 text-sm font-medium text-red-500">
+            <AlertTriangle size={17} />
+            {t("Could not load errors — the store may not be healthy.")}
+            <button type="button" onClick={() => void load()} className="underline font-semibold">{t("Retry")}</button>
           </p>
         ) : errors.length === 0 ? (
           <p className="flex items-center justify-center gap-2 py-10 text-sm font-medium text-emerald-600">

@@ -117,7 +117,8 @@ router.route('/integrations/:serviceSlug')
 // per-save security check.
 router.route('/:id')
     .get(requirePermission('Settings', 'view'), requireSettingsUnlock, getSettingById)
-    .put(requirePermission('Settings', 'edit'), requireSettingsSavePassword, updateSettingById)
-    .delete(requirePermission('Settings', 'delete'), requireSettingsSavePassword, genericController.remove);
+    .put(requirePermission('Settings', 'edit'), requireSettingsSavePassword, updateSettingById);
+    // No DELETE: settings is a singleton — hard-deleting it would
+    // wipe integrations + credentials and recreate defaults.
 
 module.exports = router;

@@ -198,13 +198,19 @@ const loginAdmin = async (req, res) => {
         const envAdminPass = process.env.ADMIN_PASSWORD || '';
 
         // Check for admin user in DB first
-        let adminUser = await User.findOne({ email, ...NOT_DELETED }).select('+password');
+        const normalizedEmail = email.trim().toLowerCase();
+        let adminUser = await User.findOne({ email: normalizedEmail, ...NOT_DELETED }).select('+password');
 
         // Auto-seed admin user from .env if it doesn't exist and credentials match the .env request
         if (!adminUser && !process.env.ADMIN_PASSWORD) {
-            return res.status(500).json({ message: 'No admin account exists yet. Set ADMIN_PASSWORD in the environment to seed the first Super Admin, then try again.' });
+            const anyAdmin = await User.exists({ role: 'Super Admin', ...NOT_DELETED });
+            if (!anyAdmin) {
+                return res.status(500).json({ message: 'No admin account exists yet. Set ADMIN_PASSWORD in the environment to seed the first Super Admin, then try again.' });
+            }
+            await recordThrottleFailure(throttleKeys);
+            return res.status(401).json({ message: 'Invalid email or password' });
         }
-        if (!adminUser && email === envAdminEmail && password === envAdminPass) {
+        if (!adminUser && normalizedEmail === envAdminEmail.toLowerCase() && password === envAdminPass) {
             if (envAdminPass.length < 6) {
                 // A configured seed password the account schema itself
                 // would refuse: fail closed with an operator-actionable

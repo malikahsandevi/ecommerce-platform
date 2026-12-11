@@ -37,6 +37,7 @@ import type { SettingsDocument, SettingsSection, SettingsUser, UpdateUserValues 
 import { useAdminAuth } from "@/services/authContext";
 import { applyAppearance, type AppearanceSettings } from "@/services/appearance";
 import { applyLanguage, useLanguage } from "@/services/i18n";
+import { applyStoreCurrency } from "@/services/currency";
 import { toast } from "@/components/ui/Toast";
 import { SettingsPanel } from "../../components/layout/SettingsPanels";
 
@@ -104,6 +105,7 @@ export default function SettingsPage() {
   // this page shows the lock screen and no settings data is loaded
   // (the API refuses the full read with 403 SETTINGS_LOCKED anyway).
   const [locked, setLocked] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadSettings = useCallback(() => {
     setLoading(true);
@@ -112,6 +114,7 @@ export default function SettingsPage() {
       .then((data) => {
         setSettings(data);
         setLocked(false);
+        setLoadFailed(false);
       })
       .catch((loadError: unknown) => {
         if (isSettingsLockedError(loadError)) {
@@ -122,6 +125,7 @@ export default function SettingsPage() {
         } else if (!isUnauthorizedError(loadError)) {
           // A 401 belongs to the auth layer (session-expired notice +
           // login popup) — no second toast from here.
+          setLoadFailed(true);
           toast.error(loadError instanceof Error ? extractApiError(loadError) : t("Unable to load settings."));
         }
       })
@@ -210,8 +214,9 @@ export default function SettingsPage() {
       // Language too: saving General re-renders the whole shell in
       // the chosen language without waiting for a reload.
       if (section === "general") {
-        const language = (updated.general as { language?: string } | undefined)?.language;
-        if (language) applyLanguage(language);
+        const general = updated.general as { language?: string; currency?: string } | undefined;
+        if (general?.language) applyLanguage(general.language);
+        if (general?.currency) applyStoreCurrency(general.currency);
       }
       toast.success(t("Settings saved."));
     } catch (saveError) {
@@ -498,6 +503,18 @@ export default function SettingsPage() {
             void loadSettings();
           }}
         />
+      </main>
+    );
+  }
+
+  if (loadFailed && !locked) {
+    return (
+      <main className="bg-[var(--background)] p-3 flex flex-col gap-3">
+        <TopBar title={t("Settings")} subtitle={t("Manage your store settings and preferences")} user={topBarUser} />
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center flex flex-col items-center gap-3">
+          <p className="text-sm font-semibold text-red-500">{t("Settings could not be loaded. Nothing was changed.")}</p>
+          <button type="button" onClick={() => void loadSettings()} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white">{t("Retry")}</button>
+        </div>
       </main>
     );
   }

@@ -1285,14 +1285,14 @@ function CompareModal({
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <img loading="lazy" decoding="async"
                 src={item.previewUrl}
                 alt={t("Original")}
                 draggable={false}
                 className={zoomActual ? "block max-w-none" : "block w-full"}
               />
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <img loading="lazy" decoding="async"
                 src={item.resultUrl}
                 alt={t("Optimized")}
                 draggable={false}
@@ -1316,7 +1316,7 @@ function CompareModal({
             <div className={`grid gap-3 ${zoomActual ? "grid-cols-1" : "sm:grid-cols-2"}`}>
               <figure className="overflow-auto rounded-xl">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <img loading="lazy" decoding="async"
                   src={item.previewUrl}
                   alt={t("Original")}
                   className={zoomActual ? "max-w-none" : "w-full"}
@@ -1327,7 +1327,7 @@ function CompareModal({
               </figure>
               <figure className="overflow-auto rounded-xl">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <img loading="lazy" decoding="async"
                   src={item.resultUrl}
                   alt={t("Optimized")}
                   className={zoomActual ? "max-w-none" : "w-full"}

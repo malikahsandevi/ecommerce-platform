@@ -577,12 +577,9 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
                 ? 0
                 : Number(form.monthlyTarget) || 0,
           });
-          // Apply the currency right away so every money figure in the
-          // panel follows the setting without waiting for a reload.
-          applyStoreCurrency(form.currency);
-          // Same for the language: the shell re-renders in the chosen
-          // language (and direction) the moment General is saved.
-          applyLanguage(form.language);
+          // Currency/language apply in saveSection AFTER the save
+          // is confirmed — cancelling the password must not leave
+          // the panel in an unsaved currency/language.
         }}
         saving={saving}
       />

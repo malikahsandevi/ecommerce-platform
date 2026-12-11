@@ -225,7 +225,9 @@ function transformProductPayload(data: any) {
   // Optional numeric fields left blank in the form arrive as "" — drop them
   // so Mongoose does not cast them into values its validators reject.
   for (const key of ['comparePrice', 'costPrice', 'weight']) {
-    if (payload[key] === '' || payload[key] === null) delete payload[key];
+    // Explicit null so clearing the field on edit actually clears
+    // the stored value (a missing key would keep it).
+    if (payload[key] === '' || payload[key] === undefined) payload[key] = null;
   }
 
   return payload;
@@ -305,7 +307,7 @@ function transformCouponPayload(data: any) {
     payload.perCustomerLimit = null;
   }
   if (payload.maxDiscountAmount === '' || payload.maxDiscountAmount === 0) {
-    delete payload.maxDiscountAmount;
+    payload.maxDiscountAmount = null;
   }
   // Phase 7: blank minimum = NO minimum (stored null); a typed amount
   // is sent as a number. The backend mirrors it into the legacy
