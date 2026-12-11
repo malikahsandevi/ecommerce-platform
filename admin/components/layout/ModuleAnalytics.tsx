@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { Area, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import Select from "@/components/ui/Select";
 import DateRangePicker, { formatRangeDayShort, type DateRange } from "@/components/ui/DateRangePicker";
@@ -251,6 +251,102 @@ const BreakdownChart: React.FC<BreakdownSpec> = ({ title, metric, rows, labelMap
   );
 };
 
+// Growth-over-time multi-line (Ahsan 2026-12-12): top brands /
+// categories' daily revenue lines so growth per entity is visible
+// and comparable in one graph, dashboard chart language.
+type GrowthSpec = { labels: string[]; series: Array<Record<string, string | number>> };
+const GrowthChart: React.FC<{ growth: GrowthSpec; title: string }> = ({ growth, title }) => {
+  const { t } = useLanguage();
+  useStoreCurrency();
+  const color = useAdminColor();
+  const data = growth.series.map((d) => ({
+    ...d,
+    label: formatRangeDayShort(String(d.date ?? "")) || String(d.date ?? ""),
+  }));
+  const axisTicks = buildAxisTicks(data.map((d) => String(d.label)));
+  const colors = growth.labels.map((_, i) => rampColor(color, i, Math.max(growth.labels.length, 2)));
+  return (
+    <div>
+      <p className="text-xs font-semibold text-(--text)">{t(title)}</p>
+      <div className="mt-1.5 mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-(--text-muted)">
+        {growth.labels.map((label, i) => (
+          <span key={label} className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-4 border-t-[2.5px] rounded" style={{ borderColor: colors[i] }} />
+            {label}
+          </span>
+        ))}
+      </div>
+      <div className="h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={CHART_MARGIN}>
+            <CartesianGrid {...CHART_GRID} />
+            <XAxis dataKey="label" tick={CHART_TICK} axisLine={false} tickLine={false} dy={4} tickMargin={4} ticks={axisTicks} interval={0} angle={-35} textAnchor="end" height={52} />
+            <YAxis tick={CHART_TICK} axisLine={CHART_AXIS_LINE} tickLine={false} width={54} tickMargin={6} tickFormatter={(v: number) => formatMoneyCompact(v)} />
+            <Tooltip
+              cursor={chartCursor(color)}
+              content={({ active, payload, label }) =>
+                active && payload?.length ? (
+                  <ChartTooltipShell label={String(label ?? "")}>
+                    {payload.map((entry) => (
+                      <p key={String(entry.dataKey)} className="text-[12px] font-semibold" style={{ color: entry.color }}>
+                        {String(entry.dataKey)}: {formatMoney(Number(entry.value) || 0, 2)}
+                      </p>
+                    ))}
+                  </ChartTooltipShell>
+                ) : null
+              }
+            />
+            {growth.labels.map((label, i) => (
+              <Line key={label} type="monotone" dataKey={label} stroke={colors[i]} strokeWidth={2.5} dot={false} activeDot={{ r: 4, stroke: "#fff", strokeWidth: 2 }} />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+};
+
+// Comparison rows (Ahsan 2026-12-12): rank, products, sales, share
+// and growth vs the previous equal-length period — the numbers an
+// admin actually compares brands/categories by.
+type ComparisonRow = { label: string; products: number; sales: number; units: number; share: number; growth: number | null };
+const ComparisonList: React.FC<{ rows: ComparisonRow[]; title: string }> = ({ rows, title }) => {
+  const { t } = useLanguage();
+  useStoreCurrency();
+  const color = useAdminColor();
+  const max = Math.max(...rows.map((r) => r.sales), 1);
+  return (
+    <div>
+      <p className="mb-2 text-xs font-semibold text-(--text)">{t(title)}</p>
+      <ul className="space-y-3">
+        {rows.map((r, i) => {
+          const c = rampColor(color, i, Math.max(rows.length, 2));
+          const up = (r.growth ?? 0) >= 0;
+          return (
+            <li key={r.label}>
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="w-4 shrink-0 font-bold text-(--text-muted)">{i + 1}</span>
+                <span className="min-w-0 flex-1 truncate font-medium text-(--text)">{r.label}</span>
+                <span className="shrink-0 text-(--text-muted)">{r.products} {t("Products").toLowerCase()}</span>
+                <span className="shrink-0 font-semibold text-(--text)">{formatMoneyCompact(r.sales)}</span>
+                <span className="shrink-0 text-(--text-muted)">{r.share}%</span>
+                {r.growth !== null && (
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 font-bold ${up ? "bg-emerald-500/15 text-emerald-600" : "bg-red-500/15 text-red-600"}`}>
+                    {up ? "▲" : "▼"} {Math.abs(r.growth)}%
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 ml-6 h-2 overflow-hidden rounded-full" style={{ backgroundColor: `color-mix(in srgb, ${c} 15%, transparent)` }}>
+                <div className="h-full rounded-full" style={{ width: `${(r.sales / max) * 100}%`, backgroundImage: `linear-gradient(90deg, ${tint(c, 0.35)}, ${c})` }} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};
+
 export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stacked?: boolean }> = ({ endpoint, stacked = false }) => {
   const { t } = useLanguage(); useStoreCurrency();
   const color = useAdminColor();
@@ -334,7 +430,11 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
             {kpis.map(([k, v]) => (
               <div key={k} className="rounded-xl border border-(--border) px-3 py-2">
                 <p className="text-[10px] font-medium text-(--text-muted)">{t(k)}</p>
-                <p className="text-sm font-bold text-(--text)">{/revenue|discount|spend/i.test(k) ? formatMoney(Number(v), 2) : Number(v).toLocaleString()}</p>
+                <p className="text-sm font-bold text-(--text)">
+                  {/growth/i.test(k) ? (
+                    <span className={Number(v) >= 0 ? "text-emerald-600" : "text-red-600"}>{Number(v) >= 0 ? "▲" : "▼"} {Math.abs(Number(v))}%</span>
+                  ) : /revenue|discount|spend|sales/i.test(k) ? formatMoney(Number(v), 2) : Number(v).toLocaleString()}
+                </p>
               </div>
             ))}
             {kpis.length === 0 && <p className="text-sm text-(--text-muted)">{t("No analytics data yet.")}</p>}
@@ -353,6 +453,16 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
               {series.length > 0 && (
                 <div className={!stacked && chartCount === 1 ? "md:col-span-2" : undefined}>
                   <SeriesChart series={series} color={color} money={seriesMoney} />
+                </div>
+              )}
+              {(endpoint.includes("/brands") || endpoint.includes("/categories")) && data?.growth?.labels?.length > 0 && (
+                <div className={!stacked ? "md:col-span-2" : undefined}>
+                  <GrowthChart growth={data.growth} title={endpoint.includes("/brands") ? "Brand Growth Over Time" : "Category Growth Over Time"} />
+                </div>
+              )}
+              {(endpoint.includes("/brands") || endpoint.includes("/categories")) && Array.isArray(data?.comparison) && data.comparison.length > 0 && (
+                <div className={!stacked ? "md:col-span-2" : undefined}>
+                  <ComparisonList rows={data.comparison} title={endpoint.includes("/brands") ? "Brand Comparison" : "Category Comparison"} />
                 </div>
               )}
               {breakdowns.map((d, i) => (

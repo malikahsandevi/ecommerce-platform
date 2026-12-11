@@ -27,6 +27,15 @@ async function resolveWindow(req) {
   if (from && to) filter.createdAt = { $gte: tzMidnightUtc(from, tz), $lt: tzMidnightUtc(addDaysToDayKey(to, 1), tz) };
   return { tz, from, to, filter, range: from ? range : 'all' };
 }
+// Previous equal-length window for period-over-period comparison.
+function prevWindow(w) {
+  if (!w.from || !w.to) return null;
+  const days = Math.round((Date.parse(`${w.to}T00:00:00Z`) - Date.parse(`${w.from}T00:00:00Z`)) / 86400000) + 1;
+  const prevTo = addDaysToDayKey(w.from, -1);
+  const prevFrom = addDaysToDayKey(prevTo, -(days - 1));
+  return { from: prevFrom, to: prevTo, filter: { createdAt: { $gte: tzMidnightUtc(prevFrom, w.tz), $lt: tzMidnightUtc(addDaysToDayKey(prevTo, 1), w.tz) } } };
+}
+const deltaPct = (cur, prev) => (prev > 0 ? round2(((cur - prev) / prev) * 100) : cur > 0 ? 100 : 0);
 function dailySeries(docs, tz, from, to, valueFn) {
   if (!from || !to) { // all: bucket by actual days present
     const map = new Map();
@@ -69,12 +78,73 @@ const customersAnalytics = wrap(async (req, res, w) => {
 });
 const catBrand = (kind) => wrap(async (req, res, w) => {
   const Model = kind === 'categories' ? Category : Brand; const field = kind === 'categories' ? 'category' : 'brand';
-  const [docs, products, orders] = await Promise.all([Model.find({ ...NOT_DELETED }).lean(), Product.find({ ...NOT_DELETED }).lean(), Order.find({ ...w.filter, ...NOT_DELETED }).lean()]);
-  const perDoc = docs.map((d) => ({ label: d.name || String(d._id), value: products.filter((p) => String(p[field]) === String(d._id)).length, isSub: kind === 'categories' ? Boolean(d.parent) : undefined }));
+  const prev = prevWindow(w);
+  const [docs, products, orders, prevOrders] = await Promise.all([
+    Model.find({ ...NOT_DELETED }).lean(), Product.find({ ...NOT_DELETED }).lean(),
+    Order.find({ ...w.filter, ...NOT_DELETED }).lean(),
+    prev ? Order.find({ ...prev.filter, ...NOT_DELETED }).lean() : Promise.resolve([]),
+  ]);
+  const perDoc = docs.map((d) => ({ label: d.name || String(d._id), value: products.filter((p) => String(p[field]) === String(d._id)).length, isSub: kind === 'categories' ? Boolean(d.parent) : undefined }))
+    .sort((a, b) => b.value - a.value);
   const prodById = new Map(products.map((p) => [String(p._id), p]));
-  const sales = new Map(); for (const o of orders.filter(counted)) for (const it of o.items || []) { const p = prodById.get(String(it.product)); if (!p?.[field]) continue; const k = String(p[field]); sales.set(k, round2((sales.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0))); }
+  const salesOf = (list) => {
+    const sales = new Map(); const units = new Map();
+    for (const o of list.filter(counted)) for (const it of o.items || []) {
+      const p = prodById.get(String(it.product)); if (!p?.[field]) continue;
+      const k = String(p[field]);
+      sales.set(k, round2((sales.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0)));
+      units.set(k, (units.get(k) || 0) + (Number(it.quantity) || 0));
+    }
+    return { sales, units };
+  };
+  const cur = salesOf(orders); const before = salesOf(prevOrders);
   const nameOf = (id) => docs.find((d) => String(d._id) === id)?.name || id;
-  res.json({ range: { from: w.from, to: w.to }, kpis: { total: docs.length, totalProducts: products.length }, productsPer: perDoc, salesPer: [...sales.entries()].map(([id, value]) => ({ label: nameOf(id), value })).sort((a, b) => b.value - a.value).slice(0, 8) });
+  const totalSales = round2([...cur.sales.values()].reduce((s, v) => s + v, 0));
+  const prevTotalSales = round2([...before.sales.values()].reduce((s, v) => s + v, 0));
+  // Comparison table: every doc with sales or products, ranked,
+  // with share + growth vs the previous equal-length period.
+  const comparison = docs.map((d) => {
+    const id = String(d._id);
+    const sales = cur.sales.get(id) || 0; const prevSales = before.sales.get(id) || 0;
+    return {
+      label: d.name || id, products: products.filter((p) => String(p[field]) === id).length,
+      sales, prevSales, units: cur.units.get(id) || 0,
+      share: totalSales > 0 ? round2((sales / totalSales) * 100) : 0,
+      growth: prev ? deltaPct(sales, prevSales) : null,
+    };
+  }).filter((r) => r.sales > 0 || r.products > 0).sort((a, b) => b.sales - a.sales || b.products - a.products);
+  // Growth over time: daily revenue lines for the top 5 sellers.
+  const topIds = comparison.filter((r) => r.sales > 0).slice(0, 5)
+    .map((r) => String(docs.find((d) => (d.name || String(d._id)) === r.label)?._id));
+  const growthSeries = dailySeries(orders.filter(counted), w.tz, w.from, w.to, null).map((d) => {
+    const row = { date: d.date };
+    for (const id of topIds) row[nameOf(id)] = 0;
+    return row;
+  });
+  const rowByDate = new Map(growthSeries.map((r) => [r.date, r]));
+  for (const o of orders.filter(counted)) {
+    const row = rowByDate.get(dayInTimezone(o.createdAt, w.tz)); if (!row) continue;
+    for (const it of o.items || []) {
+      const p = prodById.get(String(it.product)); if (!p?.[field]) continue;
+      const label = nameOf(String(p[field]));
+      if (label in row) row[label] = round2(row[label] + (Number(it.price) || 0) * (Number(it.quantity) || 0));
+    }
+  }
+  const fastest = [...comparison].filter((r) => r.growth !== null && r.prevSales > 0).sort((a, b) => b.growth - a.growth)[0] || null;
+  res.json({
+    range: { from: w.from, to: w.to }, prevRange: prev ? { from: prev.from, to: prev.to } : null,
+    kpis: { total: docs.length, totalProducts: products.length, totalSales, salesGrowth: prev ? deltaPct(totalSales, prevTotalSales) : null },
+    productsPer: perDoc,
+    salesPer: comparison.filter((r) => r.sales > 0).slice(0, 8).map((r) => ({ label: r.label, value: r.sales })),
+    comparison: comparison.slice(0, 10),
+    growth: { labels: topIds.map(nameOf), series: growthSeries },
+    insights: {
+      topSeller: comparison.find((r) => r.sales > 0) || null,
+      fastestGrowing: fastest,
+      withProducts: perDoc.filter((r) => r.value > 0).length,
+      withoutProducts: perDoc.filter((r) => r.value === 0).length,
+    },
+  });
 });
 const couponsAnalytics = wrap(async (req, res, w) => {
   const [coupons, orders] = await Promise.all([Coupon.find({ ...NOT_DELETED }).lean(), Order.find({ ...w.filter, coupon: { $ne: null }, ...NOT_DELETED }).lean()]);
