@@ -6,7 +6,7 @@ const Order = require('../models/Order');
 const Review = require('../models/Review');
 const User = require('../models/User');
 const { NOT_DELETED } = require('../utils/softDelete');
-const { roleHasPermission } = require('../utils/permissions');
+const { getEffectivePermissions } = require('../utils/permissions');
 const { getStorageEntries, resolveUploadTargetDetailed } = require('../utils/credentials');
 
 const router = express.Router();
@@ -48,6 +48,20 @@ const displayName = (user) => {
 // Read markers live on the client (per device + user).
 router.get('/', async (req, res) => {
     try {
+        // Permission shaping: a feed item is only built from data the
+        // caller's role may view in its own module — stock needs
+        // Products, orders need Orders, reviews need Reviews, new
+        // customers need Customers, storage rotation needs Media.
+        // Disallowed sources are not even queried.
+        const perms = await getEffectivePermissions(req.user.role).catch(() => ({}));
+        const can = (module) => Boolean(perms?.[module]?.view);
+        const canProducts = can('Products');
+        const canOrders = can('Orders');
+        const canReviews = can('Reviews');
+        const canCustomers = can('Customers');
+        const canMedia = can('Media');
+        const none = Promise.resolve([]);
+        const zero = Promise.resolve(0);
         const [
             outOfStock,
             lowStock,
@@ -56,33 +70,33 @@ router.get('/', async (req, res) => {
             pendingCount,
             newCustomers,
         ] = await Promise.all([
-            Product.find({ stock: 0, ...NOT_DELETED })
+            canProducts ? Product.find({ stock: 0, ...NOT_DELETED })
                 .sort({ updatedAt: -1 })
                 .limit(FEED_LIMIT)
                 .select('name stock updatedAt code')
-                .lean(),
-            Product.find({ stock: { $gte: 1, $lte: LOW_STOCK_MAX }, ...NOT_DELETED })
+                .lean() : none,
+            canProducts ? Product.find({ stock: { $gte: 1, $lte: LOW_STOCK_MAX }, ...NOT_DELETED })
                 .sort({ stock: 1, updatedAt: -1 })
                 .limit(FEED_LIMIT)
                 .select('name stock updatedAt code')
-                .lean(),
-            Order.find({ status: { $nin: ['delivered', 'cancelled', 'refunded'] }, ...NOT_DELETED })
+                .lean() : none,
+            canOrders ? Order.find({ status: { $nin: ['delivered', 'cancelled', 'refunded'] }, ...NOT_DELETED })
                 .sort({ createdAt: -1 })
                 .limit(5)
                 .select('orderNumber status createdAt')
-                .lean(),
-            Review.find({ status: 'pending', ...NOT_DELETED })
+                .lean() : none,
+            canReviews ? Review.find({ status: 'pending', ...NOT_DELETED })
                 .sort({ createdAt: -1 })
                 .limit(FEED_LIMIT)
                 .populate('product', 'name')
                 .populate('user', 'firstName lastName username email avatar')
-                .lean(),
-            Review.countDocuments({ status: 'pending', ...NOT_DELETED }),
-            User.find({ role: 'Customer', ...NOT_DELETED })
+                .lean() : none,
+            canReviews ? Review.countDocuments({ status: 'pending', ...NOT_DELETED }) : zero,
+            canCustomers ? User.find({ role: 'Customer', ...NOT_DELETED })
                 .sort({ createdAt: -1 })
                 .limit(5)
                 .select('firstName lastName username email createdAt avatar')
-                .lean(),
+                .lean() : none,
         ]);
 
         const notifications = [];
@@ -141,7 +155,7 @@ router.get('/', async (req, res) => {
         // pinned destination never produces one). A storage check
         // must never break the feed, hence the guarded block.
         try {
-            const storageEntries = await getStorageEntries();
+            const storageEntries = canMedia ? await getStorageEntries() : [];
             const usable = storageEntries.filter(
                 (entry) => entry.subService === 'cloudinary' && entry.configured && entry.isConnected,
             );
@@ -165,7 +179,7 @@ router.get('/', async (req, res) => {
 
         notifications.sort((a, b) => new Date(b.time) - new Date(a.time));
 
-        const canViewCustomers = await roleHasPermission(req.user.role, 'Customers', 'view').catch(() => false);
+        const canViewCustomers = canCustomers;
         const inbox = [];
         for (const r of pendingReviews) {
             inbox.push({

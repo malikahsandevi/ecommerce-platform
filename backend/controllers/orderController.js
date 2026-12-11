@@ -400,24 +400,44 @@ const getOrderById = async (req, res) => {
 // @access  Admin (router requires a signed-in staff token)
 const createOrder = async (req, res) => {
     try {
-        const data = { ...req.body };
-
-        // The trash stamps are server-owned (soft delete writes them,
-        // the Deleted Items restore clears them): a create body must
-        // never smuggle them in — an order born with a deletedAt would
-        // be invisible everywhere while its stock and coupon effects
-        // still ran.
-        delete data.deletedAt;
-        delete data.deletedBy;
-        delete data.deletedUniques;
-        delete data.deletedLinks;
-        // The shipping snapshots are server-owned too: they record
-        // what the shared calculator priced (utils/shipping), so a
-        // create body may CHOOSE a method / delivery option (the id
-        // fields) but never name them or price them itself.
-        delete data.shippingMethodName;
-        delete data.deliveryOptionName;
-        delete data.deliveryZoneName;
+        // Mass-assignment allowlist: a create body may only carry the
+        // fields the admin form / storefront checkout legitimately
+        // choose. Server-owned state never rides along — trash
+        // stamps, shipping snapshots (the calculator names/prices
+        // them), money already recomputed below (subtotal/discount/
+        // total/coupon), payment/refund settlement fields, delivery
+        // and review-request stamps, currency (the store's), public
+        // code and timestamps. `couponGuest`/`idempotencyKey` are the
+        // storefront's internal placement flags, consumed below.
+        const ORDER_CREATE_FIELDS = [
+            'user', 'items', 'orderNumber', 'status', 'paymentMethod',
+            'paymentStatus', 'shippingAddress', 'billingAddress',
+            'shippingCarrier', 'courierId', 'trackingNumber',
+            'shippingMethodId', 'deliveryOptionId', 'couponCode',
+            'couponGuest', 'idempotencyKey', 'tax', 'shippingCost',
+            'customerNote', 'adminNote',
+        ];
+        const data = {};
+        for (const field of ORDER_CREATE_FIELDS) {
+            if (req.body && field in req.body) data[field] = req.body[field];
+        }
+        // Addresses keep only their address fields.
+        for (const key of ['shippingAddress', 'billingAddress']) {
+            if (data[key] && typeof data[key] === 'object') {
+                const addr = {};
+                for (const field of ['street', 'city', 'state', 'zipCode', 'country', 'phone', 'firstName', 'lastName', 'name']) {
+                    if (field in data[key]) addr[field] = data[key][field];
+                }
+                data[key] = addr;
+            }
+        }
+        // Caller-set money inputs can never go negative.
+        for (const key of ['tax', 'shippingCost']) {
+            if (data[key] !== undefined) {
+                const amount = Number(data[key]);
+                data[key] = Number.isFinite(amount) && amount > 0 ? amount : 0;
+            }
+        }
 
         if (!Array.isArray(data.items) || data.items.length === 0) {
             return res.status(400).json({ message: 'An order needs at least one item.' });
@@ -498,7 +518,7 @@ const createOrder = async (req, res) => {
                 lineTotal: price * quantity,
             });
             pricedItems.push({
-                ...item,
+                product: product._id,
                 name: item.name || product.name,
                 sku: variantItem ? variantItem.sku || product.sku : item.sku || product.sku,
                 price,

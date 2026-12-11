@@ -4,6 +4,7 @@ const { paletteById, paletteByPrimary, resolvePaletteId } = require('../config/p
 const { protect, optionalProtect } = require('../middleware/auth');
 const { syncReservations } = require('../utils/reservations');
 const { requireStaff } = require('../middleware/admin');
+const { requirePermission } = require('../middleware/permissions');
 const { orderLimiter, paymentLimiter, guestTrackLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
 const {
@@ -151,7 +152,9 @@ router.post('/newsletter', orderLimiter, async (req, res) => {
     }
 });
 
-router.get('/newsletter/subscribers', protect, requireStaff, async (req, res) => {
+// Subscriber emails are customer data: staff alone is not enough —
+// the caller must hold Customers view, like every other customer read.
+router.get('/newsletter/subscribers', protect, requireStaff, requirePermission('Customers', 'view'), async (req, res) => {
     try {
         const NewsletterSubscriber = require('../models/NewsletterSubscriber');
         const subscribers = await NewsletterSubscriber.find({ active: true })

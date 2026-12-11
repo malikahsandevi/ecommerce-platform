@@ -1,6 +1,7 @@
 const { User, Product, Order, ActivityLog, Category, Setting } = require('../models');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { getEffectivePermissions } = require('../utils/permissions');
 const {
     dayInTimezone,
     addDaysToDayKey,
@@ -386,24 +387,59 @@ const getDashboardData = async (req, res) => {
             )
             .slice(0, 5);
 
+        // Permission shaping: Dashboard view alone does not entitle a
+        // role to every module's figures. Each block below is zeroed /
+        // emptied unless the caller may view its source module
+        // (revenue figures follow Orders or Reports). Response shape
+        // is unchanged so the panel renders honest empty states.
+        const perms = await getEffectivePermissions(req.user?.role).catch(() => ({}));
+        const can = (module) => Boolean(perms?.[module]?.view);
+        const canOrders = can('Orders');
+        const canRevenue = canOrders || can('Reports');
+        const canCustomers = can('Customers');
+        const canProducts = can('Products');
+        const canCategories = can('Categories');
+        const zeroSeries = (series) => series.map((row) => ({
+            ...row,
+            revenue: canRevenue ? row.revenue : 0,
+            orders: canOrders ? row.orders : 0,
+        }));
+        const zeroComparison = { current: 0, previous: 0, pct: null };
+        const shapedRecentOrders = !canOrders ? [] : recentOrders.map((order) => {
+            const plain = typeof order.toObject === 'function' ? order.toObject() : { ...order };
+            if (!canCustomers && plain.user && typeof plain.user === 'object') {
+                const { email, avatar, ...rest } = plain.user;
+                plain.user = rest;
+            }
+            return plain;
+        });
+
         res.json({
             stats: {
-                totalRevenue,
-                totalOrders,
-                totalCustomers,
-                totalProducts
+                totalRevenue: canRevenue ? totalRevenue : 0,
+                totalOrders: canOrders ? totalOrders : 0,
+                totalCustomers: canCustomers ? totalCustomers : 0,
+                totalProducts: canProducts ? totalProducts : 0
             },
-            recentOrders,
-            activityLogs: activityFeed,
-            topCategories,
-            totalSales,
-            revenueSeries,
-            dailySeries,
-            comparisons,
-            monthlyTarget,
-            ordersByStatus,
-            inventory,
-            newestCustomers
+            recentOrders: shapedRecentOrders,
+            activityLogs: can('Activity') ? activityFeed : [],
+            topCategories: !canCategories ? [] : topCategories.map((row) => ({
+                ...row,
+                revenue: canRevenue ? row.revenue : 0,
+                products: canProducts ? row.products : 0,
+            })),
+            totalSales: canRevenue ? totalSales : 0,
+            revenueSeries: zeroSeries(revenueSeries),
+            dailySeries: zeroSeries(dailySeries),
+            comparisons: {
+                revenue: canRevenue ? comparisons.revenue : zeroComparison,
+                orders: canOrders ? comparisons.orders : zeroComparison,
+                customers: canCustomers ? comparisons.customers : zeroComparison,
+            },
+            monthlyTarget: canRevenue ? monthlyTarget : { target: 0, revenueThisMonth: 0, percentage: null, vsLastMonthPct: null },
+            ordersByStatus: canOrders ? ordersByStatus : [],
+            inventory: canProducts ? inventory : { total: 0, published: 0, inStock: 0, lowStock: 0, outOfStock: 0 },
+            newestCustomers: canCustomers ? newestCustomers : []
         });
 
     } catch (error) {
@@ -467,6 +503,9 @@ const getRevenueRange = async (req, res) => {
                 },
             },
         ]);
+        const perms = await getEffectivePermissions(req.user?.role).catch(() => ({}));
+        const canOrders = Boolean(perms?.Orders?.view);
+        const canRevenue = canOrders || Boolean(perms?.Reports?.view);
         const byDay = new Map(rows.map((row) => [row._id, row]));
         const series = [];
         for (let i = 0; i < dayCount; i++) {
@@ -475,8 +514,8 @@ const getRevenueRange = async (req, res) => {
             series.push({
                 date: key,
                 day: `${Number(key.slice(8, 10))} ${MONTH_NAMES[Number(key.slice(5, 7)) - 1]}`,
-                revenue: row ? round2(row.revenue) : 0,
-                orders: row ? row.orders : 0,
+                revenue: canRevenue && row ? round2(row.revenue) : 0,
+                orders: canOrders && row ? row.orders : 0,
             });
         }
         res.json({ from, to, series });

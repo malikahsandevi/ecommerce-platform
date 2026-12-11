@@ -58,6 +58,41 @@ const stripServerOwnedFields = (body) => {
     return clean;
 };
 
+// Mass-assignment allowlists: a generic create/update body may only
+// carry the fields the panel legitimately edits for that model.
+// Everything else — identity (_id, code/publicId), slug history
+// (previousSlugs, written server-side on rename), counters
+// (usedCount/usageCount), ownership (uploadedBy, forced to the
+// caller), storage internals and timestamps — is dropped, never
+// stored, however the body spells it.
+const WRITABLE_FIELDS_BY_MODEL = {
+    Category: ['name', 'slug', 'description', 'image', 'parent', 'alsoParents', 'metaTitle', 'metaDescription', 'isActive', 'sortOrder'],
+    Brand: ['name', 'slug', 'description', 'logo', 'website', 'metaTitle', 'metaDescription', 'isActive'],
+    Coupon: ['code', 'description', 'discountType', 'discountValue', 'minPurchaseAmount', 'minOrderAmount', 'firstOrderOnly', 'maxDiscountAmount', 'usageLimit', 'perCustomerLimit', 'validFrom', 'validUntil', 'applicableProducts', 'applicableCategories', 'applicableUsers', 'isActive', 'showOnStorefront', 'isWelcome'],
+    Media: ['filename', 'originalName', 'url', 'path', 'mimeType', 'size', 'extension', 'dimensions', 'storageType', 'entityType', 'entityId', 'variants', 'title', 'altText', 'description', 'tags', 'status', 'isActive', 'isPublic', 'visibility'],
+};
+const NEVER_WRITABLE = new Set([
+    '_id', 'id', 'code', 'publicId', 'previousSlugs', '__v',
+    'createdAt', 'updatedAt', 'deletedAt', 'deletedBy',
+    'deletedUniques', 'deletedLinks', 'usedCount', 'usageCount',
+    'uploadedBy', 'storageEntry', 'gridFsFileId',
+    'optimization', 'optimizationHistory',
+]);
+const pickWritableFields = (Model, body) => {
+    const source = stripServerOwnedFields(body);
+    const allowed = WRITABLE_FIELDS_BY_MODEL[Model.modelName];
+    const clean = {};
+    for (const [key, value] of Object.entries(source)) {
+        // Coupon's `code` is its customer-facing redeem code (panel-editable);
+        // every other model's code is the server-generated public id.
+        if (NEVER_WRITABLE.has(key) && !(Model.modelName === 'Coupon' && key === 'code')) continue;
+        if (allowed ? allowed.includes(key) : Boolean(Model.schema?.path(key))) {
+            clean[key] = value;
+        }
+    }
+    return clean;
+};
+
 // Shared CRUD for the simple catalogue modules. Models carrying the
 // soft-delete fields (utils/softDelete) read as if trashed records do
 // not exist and their DELETE stamps the record instead of removing
@@ -105,7 +140,8 @@ const genericController = (Model) => {
         },
         create: async (req, res) => {
             try {
-                const body = stripServerOwnedFields(req.body);
+                const body = pickWritableFields(Model, req.body);
+                if (Model.modelName === 'Media' && req.user?._id) body.uploadedBy = req.user._id;
                 if (hasSlug) {
                     body.slug = await resolveSlug(Model, { slug: body.slug, name: body.name });
                 }
@@ -117,7 +153,7 @@ const genericController = (Model) => {
         },
         update: async (req, res) => {
             try {
-                const body = stripServerOwnedFields(req.body);
+                const body = pickWritableFields(Model, req.body);
                 // An absent slug key leaves the stored slug alone; an
                 // emptied one regenerates from the current name (the
                 // body's name when present, else the stored record's).
