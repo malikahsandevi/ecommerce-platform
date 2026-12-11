@@ -266,7 +266,7 @@ const importProducts = async (req, res) => {
         const [categories, brands, existing] = await Promise.all([
             Category.find({ ...NOT_DELETED }).select('name slug parent').lean(),
             Brand.find({ ...NOT_DELETED }).select('name slug').lean(),
-            Product.find({ ...NOT_DELETED }).select('sku slug').lean(),
+            Product.find({ ...NOT_DELETED }).select('sku slug previousSlugs').lean(),
         ]);
         const categoryByKey = new Map();
         for (const cat of categories) {
@@ -279,7 +279,9 @@ const importProducts = async (req, res) => {
             brandByKey.set((brand.slug || '').toLowerCase(), brand);
         }
         const existingSkus = new Set(existing.map((p) => String(p.sku).toLowerCase()));
-        const existingSlugs = new Set(existing.map((p) => p.slug));
+        // Previous slugs are reserved (they still redirect to their
+        // product) — an import may not take one either.
+        const existingSlugs = new Set(existing.flatMap((p) => [p.slug, ...(p.previousSlugs || [])]));
         const fileSkus = new Set();
         const fileSlugs = new Set();
 

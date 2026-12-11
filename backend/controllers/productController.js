@@ -171,6 +171,9 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
     delete normalized.deletedBy;
     delete normalized.deletedUniques;
     delete normalized.deletedLinks;
+    // Slug history is server-written on rename only — a body carrying
+    // previousSlugs could reserve/steal other records' redirects.
+    delete normalized.previousSlugs;
 
     // The rating aggregates are server-owned too (Phase C, PC3-01):
     // they are recomputed from approved reviews by the review sync —

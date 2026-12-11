@@ -106,7 +106,7 @@ describe('2. permission shaping + allowlists', () => {
 
     test('user serializer is an allowlist', async () => {
         await User.updateOne({ _id: seedIds().custA }, {
-            $set: { tokenVersion: 7, savedCards: [{ brand: 'visa', last4: '4242' }] },
+            $set: { tokenVersion: 7, savedCards: [{ brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030 }] },
         });
         const res = await api().get(`/api/users/${seedIds().custA}`).set(bearer(sa));
         expect(res.status).toBe(200);
@@ -161,5 +161,92 @@ describe('2. permission shaping + allowlists', () => {
         expect(res.body.tax).toBe(0);
         expect(res.body.discount).toBe(0);
         expect(res.body.subtotal).toBe(5999);
+    });
+});
+
+describe('3. previous-slug reservation', () => {
+    test('another record cannot take a previous slug (brand/category/product)', async () => {
+        const brand = await Brand.create({ name: 'Old Brand', slug: 'old-brand', previousSlugs: ['legacy-brand'] });
+        const res = await api().post('/api/brands').set(bearer(sa))
+            .send({ name: 'Legacy Brand', slug: 'legacy-brand' });
+        expect(res.status).toBe(201);
+        expect(res.body.slug).toBe('legacy-brand-2');
+
+        await Category.create({ name: 'Old Cat', slug: 'old-cat', previousSlugs: ['legacy-cat'] });
+        const cat = await api().post('/api/categories').set(bearer(sa))
+            .send({ name: 'Legacy Cat', slug: 'legacy-cat' });
+        expect(cat.status).toBe(201);
+        expect(cat.body.slug).toBe('legacy-cat-2');
+
+        await Product.updateOne({ _id: seedIds().p1 }, { $set: { previousSlugs: ['legacy-rice'] } });
+        const prod = await api().post('/api/products').set(bearer(sa)).send({
+            name: 'Legacy Rice', slug: 'legacy-rice', sku: 'HARDB-LEGACY',
+            description: 'x', price: 10, stock: 1, category: seedIds().category,
+            status: 'draft', previousSlugs: ['basmati-rice-5kg'],
+        });
+        expect(prod.status).toBe(201);
+        expect(prod.body.slug).toBe('legacy-rice-2');
+        expect(prod.body.previousSlugs || []).not.toContain('basmati-rice-5kg');
+
+        // The owner itself may reclaim its own previous slug.
+        const reclaim = await api().put(`/api/brands/${brand._id}`).set(bearer(sa))
+            .send({ name: 'Old Brand', slug: 'legacy-brand' });
+        expect(reclaim.status).toBe(200);
+        expect(reclaim.body.slug).toBe('legacy-brand');
+    });
+});
+
+describe('4. TOTP replay prevention', () => {
+    test('a used code cannot be replayed; the next step works', async () => {
+        const { authenticator } = require('otplib');
+        authenticator.options = { window: 1 };
+        const { verifyAndClaimTotp } = require('../utils/totp');
+        const secret = authenticator.generateSecret();
+        const user = await User.create({
+            username: 'totpuser', email: 'totp@test.local', password: seedIds().password,
+            role: 'Customer', twoFactorEnabled: true, twoFactorSecret: secret,
+        });
+        const code = authenticator.generate(secret);
+        const doc = await User.findById(user._id).select('+twoFactorSecret');
+        expect(await verifyAndClaimTotp(User, doc, code)).toBe(true);
+        // Replay of the exact same code, and a concurrent-style second claim.
+        expect(await verifyAndClaimTotp(User, doc, code)).toBe(false);
+        const stored = await User.findById(user._id).select('+twoFactorLastUsedStep').lean();
+        expect(stored.twoFactorLastUsedStep).toBeGreaterThan(0);
+        // An older-step code is also dead after a newer claim.
+        const older = authenticator.generate(secret, Date.now() - 30000);
+        if (older !== code) expect(await verifyAndClaimTotp(User, doc, older)).toBe(false);
+    });
+});
+
+describe('9. cart/wishlist draft leak', () => {
+    test('draft products cannot be saved and never surface in me/cart/wishlist', async () => {
+        const draft = await Product.create({
+            name: 'Secret Draft', slug: 'secret-draft', sku: 'HARDB-DRAFT',
+            description: 'unpublished', price: 123, stock: 5,
+            category: seedIds().category, status: 'draft',
+        });
+        const token = await customerLogin(seedIds().custAEmail, seedIds().password);
+        const cartRes = await api().put('/api/storefront/me/cart').set(bearer(token))
+            .send({ items: [{ product: String(draft._id), quantity: 1 }, { product: seedIds().p2, quantity: 1 }] });
+        expect(cartRes.status).toBe(200);
+        expect(cartRes.body.cart.map((l) => l.product.slug)).toEqual([seedIds().p2Slug]);
+
+        const wishRes = await api().put('/api/storefront/me/wishlist').set(bearer(token))
+            .send({ productIds: [String(draft._id), seedIds().p2] });
+        expect(wishRes.body.wishlist.map((p) => p.slug)).toEqual([seedIds().p2Slug]);
+
+        // Even if a draft is already stored (unpublished after saving),
+        // /me must not leak it.
+        await User.updateOne({ _id: seedIds().custA }, {
+            $set: {
+                cart: [{ product: draft._id, quantity: 1, variant: '' }],
+                wishlist: [draft._id],
+            },
+        });
+        const me = await api().get('/api/storefront/me').set(bearer(token));
+        expect(me.body.cart).toEqual([]);
+        expect(me.body.wishlist).toEqual([]);
+        expect(JSON.stringify(me.body)).not.toContain('Secret Draft');
     });
 });

@@ -197,6 +197,7 @@ const anonymiseCustomer = async (req, res) => {
                         password: deadCredential,
                         twoFactorEnabled: false,
                         twoFactorSecret: null,
+                        twoFactorLastUsedStep: null,
                         twoFactorRecoveryCodes: [],
                         passwordResetTokenHash: null,
                         passwordResetExpires: null,

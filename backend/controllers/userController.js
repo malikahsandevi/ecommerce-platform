@@ -552,6 +552,7 @@ const resetUserTwoFactor = async (req, res) => {
 
         target.twoFactorEnabled = false;
         target.twoFactorSecret = null;
+        target.twoFactorLastUsedStep = null;
         // Recovery codes die with the delete (GAP B) — they belong
         // to the old enrolment; the member gets a fresh set when
         // they enrol again at their next sign-in.
