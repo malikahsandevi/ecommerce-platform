@@ -1332,7 +1332,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           {t("Image Optimization")}
         </h3>
         <p className="mt-1 text-[11px] leading-snug text-[var(--text-muted)]">
-          {t("Makes images smaller so pages load faster. Quality stays full — only the size goes down.")}
+          {t("Makes images smaller so pages load faster. The highest quality that shrinks the file is used automatically.")}
         </p>
       </div>
 
@@ -1368,7 +1368,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
           ))}
         <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-[var(--primary)]">
           <Lock size={10} />
-          {t("Quality: MAXIMUM (100%)")}
+          {t("Quality: AUTO — best result")}
         </span>
       </div>
     </>

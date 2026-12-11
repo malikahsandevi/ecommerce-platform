@@ -3,32 +3,38 @@
 // The image optimizer's engine, shared by the Media upload/edit
 // panel (components/models/MediaHandler) and the Media library's
 // Optimize actions (the detail popup's button and the bulk action).
-// One pipeline everywhere: a canvas re-encode at the locked quality
-// below, the long edge capped, and the never-grow rule — a processed
+// One pipeline everywhere: a canvas re-encode walking the quality
+// ladder below, the long edge capped, and the never-grow rule — a processed
 // file that is not smaller than the original is discarded and the
 // original is kept.
 import { mediaService, purposeFromAssetUrl } from "./resourceRegistry";
 
 /**
- * The encoder quality handed to canvas.toBlob — the optimizer's one
- * locked quality level. It is NOT 1.0, deliberately: in Chrome a WebP
- * quality of 1.0 switches the encoder into LOSSLESS mode, whose
- * output is several times LARGER than any lossy source photo
- * (measured on this pipeline: a 3.3 MB camera JPEG "converted" to a
- * 10.9 MB WebP after ~54 s of encoding; a 71 KB WebP became 303 KB).
- * The processed file then never beats the original, the never-grow
- * rule keeps the original every time, and the optimizer observably
- * does nothing — the defect the owner reported. 0.95 is the top of
- * the lossy range: visually indistinguishable from the source and
- * genuinely smaller. PNG ignores the quality argument (its encode is
- * always lossless); JPEG follows the same constant so its same-format
- * re-encode can also come out smaller than a typical camera file.
+ * The quality ladder the encoder walks. It is NOT 1.0, deliberately:
+ * in Chrome a WebP quality of 1.0 switches the encoder into LOSSLESS
+ * mode, whose output is several times LARGER than any lossy source
+ * photo (measured: a 3.3 MB camera JPEG "converted" to a 10.9 MB
+ * WebP). And a single fixed high quality (the old 0.95) is nearly as
+ * useless on already-compressed images: the owner's 800×800, 94.6 KB
+ * category JPEG came out of a 0.95 WebP encode at 138.3 KB — BIGGER —
+ * so the never-grow rule kept the original and the optimizer
+ * observably did nothing, again.
+ *
+ * A real optimizer (TinyPNG, Squoosh) adapts: it tries the highest
+ * quality first and steps down until the output is genuinely smaller
+ * than the source, keeping the FIRST (highest-quality) encode that
+ * beats the original. Big camera files win at the top of the ladder;
+ * tight web images step down to the 0.72–0.84 range where WebP is
+ * still visually clean and finally smaller. Only when even the last
+ * step cannot beat the original is the image truly already optimal,
+ * and then the smallest attempt is reported so the user sees the
+ * best the tool could do. PNG ignores quality (always lossless), so
+ * it encodes once.
  */
-export const ENCODE_QUALITY = 0.95;
+export const QUALITY_LADDER = [0.92, 0.88, 0.84, 0.8, 0.76, 0.72];
 
 /**
- * Long-edge cap for processed output, in pixels (the settled rule:
- * quality never drops — dimensions/size may). Phone and camera
+ * Long-edge cap for processed output, in pixels. Phone and camera
  * photos now run 4000px+, and no storefront slot displays anywhere
  * near that; capping the long edge at 2560px is what makes the size
  * win decisive on high-resolution photos and keeps the encode fast.
@@ -48,13 +54,16 @@ export interface ProcessedImage {
   sourceHeight: number;
   width: number;
   height: number;
+  /** The ladder quality that produced this blob (lossy targets). */
+  quality?: number;
 }
 
 /**
- * Re-encodes an image through a canvas at the optimizer's locked
- * maximum quality (see ENCODE_QUALITY), shrinking the long edge to
- * MAX_DIMENSION when the source is larger. The export also strips
- * embedded metadata (EXIF and friends), which is part of the saving.
+ * Re-encodes an image through a canvas, walking QUALITY_LADDER until
+ * the output is smaller than the source file (highest quality that
+ * shrinks wins), shrinking the long edge to MAX_DIMENSION when the
+ * source is larger. The export also strips embedded metadata (EXIF
+ * and friends), which is part of the saving.
  */
 export const canvasProcessImage = (
   file: File,
@@ -84,24 +93,44 @@ export const canvasProcessImage = (
           ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (blob) => {
+        const encode = (quality?: number): Promise<Blob | null> =>
+          new Promise((done) => canvas.toBlob(done, targetMime, quality));
+        void (async () => {
+          try {
+            const base = {
+              sourceWidth: img.naturalWidth,
+              sourceHeight: img.naturalHeight,
+              width: canvas.width,
+              height: canvas.height,
+            };
+            if (targetMime === "image/png") {
+              const blob = await encode();
+              resolve(blob ? { blob, ...base } : null);
+              return;
+            }
+            // Walk the ladder: first encode that beats the source
+            // file wins. Keep the smallest attempt so an
+            // already-optimal verdict reports the best try.
+            let smallest: ProcessedImage | null = null;
+            for (const quality of QUALITY_LADDER) {
+              const blob = await encode(quality);
+              if (!blob) continue;
+              const result: ProcessedImage = { blob, ...base, quality };
+              if (!smallest || blob.size < smallest.blob.size) {
+                smallest = result;
+              }
+              if (blob.size < file.size) {
+                resolve(result);
+                return;
+              }
+            }
+            resolve(smallest);
+          } catch {
+            resolve(null);
+          } finally {
             URL.revokeObjectURL(url);
-            resolve(
-              blob
-                ? {
-                    blob,
-                    sourceWidth: img.naturalWidth,
-                    sourceHeight: img.naturalHeight,
-                    width: canvas.width,
-                    height: canvas.height,
-                  }
-                : null,
-            );
-          },
-          targetMime,
-          ENCODE_QUALITY,
-        );
+          }
+        })();
       } catch {
         URL.revokeObjectURL(url);
         resolve(null);
