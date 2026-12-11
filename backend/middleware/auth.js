@@ -42,6 +42,11 @@ const protect = async (req, res, next) => {
         if (user.isActive === false) {
             return res.status(401).json({ message: 'Not authorized — this account has been deactivated.' });
         }
+        // Server-side logout: a token from an older session
+        // generation (before logout / password change) is dead.
+        if ((decoded.tv || 0) !== (user.tokenVersion || 0)) {
+            return res.status(401).json({ message: 'Not authorized — session ended. Please sign in again.' });
+        }
         req.user = user;
         next();
     } catch (error) {
@@ -60,7 +65,7 @@ const optionalProtect = async (req, res, next) => {
         const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
         if (decoded.purpose) return next();
         const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED }).select('-password');
-        if (user && !user.anonymised && user.isActive !== false) req.user = user;
+        if (user && !user.anonymised && user.isActive !== false && (decoded.tv || 0) === (user.tokenVersion || 0)) req.user = user;
     } catch {
         // Guest treatment.
     }

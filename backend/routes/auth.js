@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
     loginAdmin,
+    logout,
     forgotPassword,
     resetPassword,
     verifyTwoFactorLogin,
@@ -17,6 +18,7 @@ const { protect } = require('../middleware/auth');
 const { requireStaff } = require('../middleware/admin');
 
 router.post('/login', loginAdmin);
+router.post('/logout', protect, logout);
 
 // Password reset — request the emailed link, then complete the reset
 // with the token from it. Both public: the generic response (request)

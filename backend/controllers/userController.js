@@ -439,6 +439,7 @@ const updateUser = async (req, res) => {
         target.set(updateData);
         if (wantsPasswordChange) {
             target.password = password;
+            target.tokenVersion = (target.tokenVersion || 0) + 1;
         }
         await target.save();
 

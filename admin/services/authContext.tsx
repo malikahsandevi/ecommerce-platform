@@ -49,6 +49,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const clearNotice = useCallback(() => setSessionNotice(null), []);
 
   const logout = useCallback(() => {
+    // End the session server-side too (kills every token for this
+    // account); best-effort — local sign-out happens regardless.
+    apiClient.post('/auth/logout').catch(() => {});
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminUser');
     setIsAuthenticated(false);

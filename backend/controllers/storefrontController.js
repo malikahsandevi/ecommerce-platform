@@ -1440,7 +1440,7 @@ const customerSession = async (user) => ({
     email: user.email,
     role: user.role,
     avatar: user.avatar,
-    token: jwt.sign({ id: user._id }, await getJwtSignSecret(), { expiresIn: '30d' }),
+    token: jwt.sign({ id: user._id, tv: user.tokenVersion || 0 }, await getJwtSignSecret(), { expiresIn: '30d' }),
 });
 
 const publicCustomer = (user) => ({
@@ -1728,6 +1728,7 @@ const resetCustomerPassword = async (req, res) => {
         // The pre-save hook bcrypt-hashes the new password; clearing
         // the token fields makes the link single-use.
         user.password = String(password);
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         user.passwordResetTokenHash = null;
         user.passwordResetExpires = null;
         await user.save();

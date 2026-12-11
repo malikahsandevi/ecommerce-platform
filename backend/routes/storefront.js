@@ -182,6 +182,17 @@ router.post('/reviews', reviewSignInGate, protect, requireCustomer, submitReview
 // Customer accounts.
 router.post('/auth/register', registerCustomer);
 router.post('/auth/login', loginCustomer);
+// Server-side logout: bumps the account's token generation so every
+// earlier session token dies immediately.
+router.post('/auth/logout', protect, requireCustomer, async (req, res) => {
+    try {
+        const User = require('../models/User');
+        await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+        return res.json({ ok: true });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+});
 router.post('/auth/forgot-password', forgotCustomerPassword);
 router.post('/auth/reset-password', resetCustomerPassword);
 router.get('/me', protect, requireCustomer, getMe);

@@ -148,6 +148,10 @@ const userSchema = new mongoose.Schema(
 
     // Account Status
     isActive: { type: Boolean, default: true },
+    // Session generation: tokens carry it as `tv`; logout and every
+    // password change bump it, killing every earlier token at once
+    // (server-side logout). Legacy tokens without `tv` count as 0.
+    tokenVersion: { type: Number, default: 0 },
     isVerified: { type: Boolean, default: false },
 
     // Anonymisation (Phase 14) — set ONCE by POST /api/users/:id/

@@ -59,10 +59,12 @@ const generateTotpKey = () => {
 // service is toggled OFF in the panel, getJwtSignSecret throws
 // JWT_SIGNING_DISABLED and no new tokens are issued (verification of
 // existing tokens is never gated — see utils/credentials.js).
-const generateToken = async (id) => {
-    return jwt.sign({ id }, await getJwtSignSecret(), {
-        expiresIn: '30d',
-    });
+const generateToken = async (user) => {
+    return jwt.sign(
+        { id: user._id, tv: user.tokenVersion || 0 },
+        await getJwtSignSecret(),
+        { expiresIn: '30d' },
+    );
 };
 
 // Short-lived, single-purpose tokens handed back by login when the
@@ -120,7 +122,7 @@ const sessionPayload = async (user) => {
     // this user may not use. The backend re-checks every call anyway —
     // this is for display only.
     permissions: await getEffectivePermissions(user.role),
-    token: await generateToken(user._id),
+    token: await generateToken(user),
     });
 };
 
@@ -736,6 +738,7 @@ const resetPassword = async (req, res) => {
         // The pre-save hook bcrypt-hashes the new password; clearing the
         // token fields makes the link single-use.
         user.password = String(password);
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         user.passwordResetTokenHash = null;
         user.passwordResetExpires = null;
         await user.save();
@@ -746,8 +749,24 @@ const resetPassword = async (req, res) => {
     }
 };
 
+// POST /api/auth/logout — ends every session for this account
+// server-side by bumping the token generation.
+const logout = async (req, res) => {
+    try {
+        const User = require('../models/User');
+        await User.updateOne(
+            { _id: req.user._id },
+            { $inc: { tokenVersion: 1 } },
+        );
+        return res.json({ ok: true });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+};
+
 module.exports = {
     loginAdmin,
+    logout,
     forgotPassword,
     resetPassword,
     verifyTwoFactorLogin,
