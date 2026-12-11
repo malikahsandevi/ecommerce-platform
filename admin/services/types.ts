@@ -14,7 +14,6 @@ export interface EntityOptions {
   /** Subcategory id → its main category's id (the pickers' dependency map). */
   subCategoryParentById?: Record<string, string>;
   brandOptions?: EntityOption[];
-  vendorOptions?: EntityOption[];
   statusOptions?: EntityOption[];
   productOptions?: EntityOption[];
   userOptions?: EntityOption[];

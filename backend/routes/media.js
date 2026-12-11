@@ -351,7 +351,7 @@ router.put('/storage/target', protect, requirePermission('Media', 'edit'), async
 // is never treated as a document id.
 router.post('/upload', protect, requirePermission('Media', 'create'), express.json({ limit: '15mb' }), async (req, res) => {
     try {
-        const { dataUrl, filename, altText, title, description, status } = req.body || {};
+        const { dataUrl, filename, altText, title, caption, description, status } = req.body || {};
         // The rotation policy's fit check needs the file's size before
         // anything is written — a base64 payload's byte size is 3/4 of
         // its character length.
@@ -458,6 +458,7 @@ router.post('/upload', protect, requirePermission('Media', 'create'), express.js
             title: stripNameExtension(title || originalName),
             // No alt written → the file's name becomes the alt text.
             altText: stripNameExtension((altText && String(altText).trim()) || originalName),
+            caption: caption ? String(caption) : '',
             description: description || '',
             status: ['published', 'draft', 'archived'].includes(status) ? status : 'published',
         });
@@ -660,7 +661,7 @@ const optimizationForRegister = (claim, resource) => {
 // register a record that lies about the file.
 router.post('/register', protect, requireStaff, requirePermission('Media', 'create'), async (req, res) => {
     try {
-        const { publicId, resourceType, originalName, mimeType, title, altText, description, status, cloudName, entry: entrySlug, purpose, entityType, visibility: visibilityOverride, usage, optimization: optimizationClaim } = req.body || {};
+        const { publicId, resourceType, originalName, mimeType, title, altText, caption, description, status, cloudName, entry: entrySlug, purpose, entityType, visibility: visibilityOverride, usage, optimization: optimizationClaim } = req.body || {};
 
         if (!publicId || typeof publicId !== 'string') {
             return res.status(400).json({ message: 'publicId is required.' });
@@ -811,6 +812,7 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             title: stripNameExtension(title || originalName || fallbackName),
             // No alt written → the file's name becomes the alt text.
             altText: stripNameExtension((altText && String(altText).trim()) || storedOriginalName),
+            caption: caption ? String(caption) : '',
             description: description || '',
             status: ['published', 'draft', 'archived'].includes(status) ? status : 'published',
             // Set only when the upload carried an optimizer outcome
@@ -1774,10 +1776,10 @@ router.route('/:id')
     .put(protect, requirePermission('Media', 'edit'), (req, res, next) => {
         // Whitelist: identity/file fields change only through the
         // replace flow (which rewrites references); a generic edit
-        // may touch title/alt/description/status only, with the
+        // may touch title/alt/caption/description/status only, with the
         // no-extension name rule applied.
         const allowed = {};
-        for (const key of ['title', 'altText', 'description', 'status', 'isActive']) {
+        for (const key of ['title', 'altText', 'caption', 'description', 'status', 'isActive']) {
             if (req.body && key in req.body) allowed[key] = req.body[key];
         }
         if (allowed.title !== undefined) allowed.title = stripNameExtension(allowed.title);

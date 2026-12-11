@@ -1,4 +1,5 @@
 import React, { ComponentPropsWithoutRef, ElementType } from "react";
+import { Lock } from "lucide-react";
 
 export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -23,6 +24,10 @@ export interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
   size?: ButtonSize;
   icon?: ElementType;
   fullWidth?: boolean;
+  /** Visible but permission-locked (show-don't-remove): renders
+   *  disabled with a lock mark so the reason reads at a glance,
+   *  instead of a plain greyed button. Pair with `title`. */
+  locked?: boolean;
 }
 
 const Button: React.FC<ButtonProps> = ({
@@ -31,12 +36,14 @@ const Button: React.FC<ButtonProps> = ({
   size = "md",
   icon: Icon,
   fullWidth = false,
+  locked = false,
   className = "",
   onClick,
-  disabled = false,
+  disabled: disabledProp = false,
   type = "button",
   ...props
 }) => {
+  const disabled = disabledProp || locked;
   return (
     <button
       type={type}
@@ -55,6 +62,7 @@ const Button: React.FC<ButtonProps> = ({
     >
       {Icon && <Icon className="w-4 h-4 shrink-0" />}
       {children}
+      {locked && <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
     </button>
   );
 };

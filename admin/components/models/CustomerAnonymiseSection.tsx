@@ -135,7 +135,9 @@ export const CustomerAnonymiseSection: React.FC<{
         size="md"
         icon={UserX}
         fullWidth
-        disabled={!canDelete || busy}
+        locked={!canDelete}
+        disabled={busy}
+        title={!canDelete ? t("Requires the Customers delete permission.") : undefined}
         onClick={() => void handleAnonymise()}
       >
         {t("Anonymise Customer")}

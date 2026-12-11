@@ -17,6 +17,9 @@ export interface HeaderActionButton {
   icon?: React.ElementType;
   variant?: "primary" | "secondary" | "ghost";
   disabled?: boolean;
+  /** Disabled for lack of permission — shows the lock state. */
+  locked?: boolean;
+  title?: string;
 }
 
 interface TabsBarProps {
@@ -90,6 +93,8 @@ const TabsBar: React.FC<TabsBarProps> = ({
               size="md"
               icon={btn.icon}
               disabled={btn.disabled}
+              locked={btn.locked}
+              title={btn.title}
               className="flex-1 px-[8.2px] md:flex-none whitespace-nowrap"
               onClick={() => onBtnClick && onBtnClick(btn.id)}
             >

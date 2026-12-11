@@ -70,6 +70,7 @@ export default function ReturnsPage() {
   const canView = typeof hasPermission !== "function" || hasPermission("Returns", "view");
   const canEdit = typeof hasPermission !== "function" || hasPermission("Returns", "edit");
   const [forbidden, setForbidden] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtered, setFiltered] = useState<ReturnRow[]>([]);
@@ -82,6 +83,7 @@ export default function ReturnsPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const { data } = await apiClient.get("/returns");
       const list: ReturnRow[] = (data?.returns || []).map((r: ReturnRow) => ({
@@ -93,7 +95,12 @@ export default function ReturnsPage() {
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       if ((error as any)?.response?.status === 403) setForbidden(true);
-      else toast.error(t("Couldn't load returns"));
+      else {
+        // A failed load is not an empty list — the panel shows the
+        // failure with a Retry instead of "No returns found".
+        setLoadFailed(true);
+        toast.error(t("Couldn't load returns"));
+      }
     } finally {
       setLoading(false);
     }
@@ -222,6 +229,13 @@ export default function ReturnsPage() {
 
         {loading ? (
           <div className="py-16 text-center text-xs text-[var(--text-muted)]">{t("Loading...")}</div>
+        ) : loadFailed ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-16 text-center" role="alert">
+            <p className="text-xs font-semibold">{t("Couldn't load returns")}</p>
+            <button type="button" onClick={() => void fetchData()} className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white">
+              {t("Retry")}
+            </button>
+          </div>
         ) : pageRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1.5 py-16 text-center">
             <span className="w-11 h-11 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center">
@@ -443,20 +457,20 @@ export default function ReturnsPage() {
               <div className="flex flex-wrap gap-2">
                 {selected.status === "requested" && (
                   <>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("approve")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Approve")}</button>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Reject")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("approve")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Approve")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Reject")}</button>
                   </>
                 )}
                 {selected.status === "approved" && (
                   <>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("received")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Mark Received")}</button>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Reject")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("received")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Mark Received")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("reject")} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Reject")}</button>
                   </>
                 )}
                 {selected.status === "received" && (
                   <>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40">{t("Complete Return")}</button>
-                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete", { refundViaStripe: true })} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40">{t("Complete + Refund via Stripe")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete")} className="rounded-xl px-4 py-2 text-xs font-semibold bg-[var(--primary)] text-white disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Complete Return")}</button>
+                    <button type="button" disabled={!canEdit || busy} onClick={() => void runTransition("complete", { refundViaStripe: true })} className="rounded-xl px-4 py-2 text-xs font-semibold border border-[var(--border)] disabled:opacity-40" title={!canEdit ? t("You don't have permission to process returns.") : undefined}>{!canEdit && <Lock className="mr-1.5 inline h-3.5 w-3.5" />}{t("Complete + Refund via Stripe")}</button>
                   </>
                 )}
               </div>

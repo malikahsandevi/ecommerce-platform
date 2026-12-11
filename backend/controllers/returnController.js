@@ -32,6 +32,7 @@ const { executeGatewayRefund } = require('../utils/gatewayRefund');
 const { withTransaction } = require('../utils/transactions');
 const { runExclusive } = require('../utils/keyedMutex');
 const { remainingRefundable, capRefundAmount } = require('../utils/refundSettlement');
+const { wantsPagination, parsePageParams, pageMeta } = require('../utils/listQuery');
 
 const ACTIVE_STATUSES = ['requested', 'approved', 'received', 'completed'];
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -282,6 +283,21 @@ const getReturns = async (req, res) => {
     try {
         const filter = {};
         if (req.query.status) filter.status = String(req.query.status);
+        // Server-side pagination only when `page` is asked for — the
+        // default answer keeps its exact legacy shape ({ returns },
+        // newest 500) for the panel's client-side list.
+        if (wantsPagination(req)) {
+            const { page, pageSize } = parsePageParams(req);
+            const [total, returns] = await Promise.all([
+                Return.countDocuments(filter),
+                Return.find(filter)
+                    .sort({ createdAt: -1 })
+                    .skip((page - 1) * pageSize)
+                    .limit(pageSize)
+                    .populate('user', 'firstName lastName email avatar username'),
+            ]);
+            return res.json({ returns: returns.map(presentReturn), ...pageMeta(total, page, pageSize) });
+        }
         const returns = await Return.find(filter)
             .sort({ createdAt: -1 })
             .limit(500)

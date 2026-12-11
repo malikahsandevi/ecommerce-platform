@@ -37,6 +37,7 @@ const {
 const { parseCloudinaryUrl, destroyAsset } = require('../utils/cloudinaryUrl');
 const { getDefinition } = require('../config/services');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, parsePageParams, pageMeta } = require('../utils/listQuery');
 
 const PAYMENT_SA_ONLY_MESSAGE = 'Only Super Admin can manage payment methods.';
 
@@ -179,10 +180,27 @@ const listDeletedItems = async (req, res) => {
             return res.status(404).json({ message: 'Unknown module.' });
         }
 
+        // Server-side pagination only when `page` is asked for — the
+        // default answer stays the legacy bare array. A paginated
+        // answer is { items, total, page, pageSize, totalPages } and
+        // each module only reads its newest (skip + pageSize) rows:
+        // nothing older than that can land on the merged page, so the
+        // read stays bounded however deep the trash gets. `total` is
+        // the real count across every included module.
+        const paginated = wantsPagination(req);
+        const { page, pageSize } = paginated ? parsePageParams(req) : { page: 1, pageSize: 0 };
+        const readLimit = paginated ? (page - 1) * pageSize + pageSize : 0;
+        let total = 0;
+
         for (const segment of segments) {
             const def = MODULES[segment];
             const query = { ...TRASHED, ...(def.match || {}) };
+            if (paginated) {
+                // eslint-disable-next-line no-await-in-loop
+                total += await def.Model.countDocuments(query);
+            }
             let docs = def.Model.find(query).sort({ deletedAt: -1 });
+            if (paginated) docs = docs.limit(readLimit);
             if (segment === 'reviews') docs = docs.populate('product', 'name');
             docs = await docs;
             // eslint-disable-next-line no-await-in-loop
@@ -191,10 +209,16 @@ const listDeletedItems = async (req, res) => {
         }
 
         if (!requested || requested === 'integrations') {
-            items.push(...(await listDeletedIntegrations(req)));
+            const integrations = await listDeletedIntegrations(req, paginated ? readLimit : 0);
+            if (paginated) total += integrations.total;
+            items.push(...integrations.items);
         }
 
         items.sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt));
+        if (paginated) {
+            const start = (page - 1) * pageSize;
+            return res.json({ items: items.slice(start, start + pageSize), ...pageMeta(total, page, pageSize) });
+        }
         res.json(items);
     } catch (error) {
         sendError(res, error, 500);
@@ -206,7 +230,7 @@ const listDeletedItems = async (req, res) => {
  *  credentials are never part of this payload. Payment entries keep
  *  the Super-Admin-only rule: for other roles they are omitted
  *  entirely, exactly like the settings reads omit them. */
-const listDeletedIntegrations = async (req) => {
+const listDeletedIntegrations = async (req, readLimit = 0) => {
     const setting = await Setting.findOne()
         .sort({ createdAt: 1 })
         .select('deletedIntegrations')
@@ -216,8 +240,15 @@ const listDeletedIntegrations = async (req) => {
         req.user?.role === 'Super Admin'
             ? entries
             : entries.filter((entry) => entry.usageType !== 'PAYMENT');
-    const deleters = await loadDeleters(visible);
-    return visible.map((entry) => ({
+    // Newest first, like every module query above; a paginated read
+    // only shapes the newest `readLimit` entries but still reports
+    // the full visible count for the page total.
+    const ordered = [...visible].sort(
+        (a, b) => new Date(b.deletedAt || 0) - new Date(a.deletedAt || 0),
+    );
+    const shaped = readLimit > 0 ? ordered.slice(0, readLimit) : ordered;
+    const deleters = await loadDeleters(shaped);
+    return { total: visible.length, items: shaped.map((entry) => ({
         module: 'integrations',
         moduleLabel: 'Integrations',
         id: String(entry._id),
@@ -231,7 +262,7 @@ const listDeletedIntegrations = async (req) => {
                   avatar: deleters.get(String(entry.deletedBy))?.avatar || null,
               }
             : null,
-    }));
+    })) };
 };
 
 // ── Restore ─────────────────────────────────────────────────────────
