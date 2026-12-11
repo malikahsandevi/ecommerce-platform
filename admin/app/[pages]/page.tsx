@@ -1082,6 +1082,18 @@ const PageLayout: React.FC = () => {
               : def.permission === "edit"
                 ? !canEdit
                 : !canExportRole,
+          locked:
+            def.permission === "delete"
+              ? !canDelete
+              : def.permission === "edit"
+                ? !canEdit
+                : !canExportRole,
+          title:
+            (def.permission === "delete" && !canDelete) ||
+            (def.permission === "edit" && !canEdit) ||
+            (def.permission === "export" && !canExportRole)
+              ? t("You don't have permission for this action.")
+              : undefined,
         })),
         {
           id: "bulk-clear",

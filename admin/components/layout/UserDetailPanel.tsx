@@ -405,7 +405,8 @@ export function UserDetailPanel({
             size="md"
             icon={Pencil}
             fullWidth
-            disabled={!canAct}
+            locked={!canAct}
+            title={!canAct ? t("Only a Super Admin can delete another account") : undefined}
             onClick={onEdit}
           >
             {t("Edit User")}
@@ -415,7 +416,8 @@ export function UserDetailPanel({
             size="md"
             icon={Trash2}
             fullWidth
-            disabled={!canAct}
+            locked={!canAct}
+            title={!canAct ? t("Only a Super Admin can delete another account") : undefined}
             onClick={onDelete}
           >
             {t("Delete User")}

@@ -51,6 +51,7 @@ export default function ActivityPage() {
   const canView =
     typeof hasPermission !== "function" || hasPermission("Activity", "view");
   const [forbidden, setForbidden] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const [actors, setActors] = useState<ActivityPerson[]>([]);
   const [modules, setModules] = useState<string[]>([]);
@@ -64,6 +65,7 @@ export default function ActivityPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const { data } = await apiClient.get("/activity");
       const rows: ActivityEntry[] = (data?.entries || []).map(
@@ -81,7 +83,10 @@ export default function ActivityPage() {
     } catch (error) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       if ((error as any)?.response?.status === 403) setForbidden(true);
-      else toast.error(t("Couldn't load activity history"));
+      else {
+        setLoadFailed(true);
+        toast.error(t("Couldn't load activity history"));
+      }
     } finally {
       setLoading(false);
     }
@@ -197,6 +202,13 @@ export default function ActivityPage() {
 
         {loading ? (
           <div className="py-16 text-center text-xs text-[var(--text-muted)]">{t("Loading...")}</div>
+        ) : loadFailed ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-16 text-center" role="alert">
+            <p className="text-xs font-semibold">{t("Couldn't load activity history")}</p>
+            <button type="button" onClick={() => void fetchData()} className="rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-semibold text-white">
+              {t("Retry")}
+            </button>
+          </div>
         ) : pageRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1.5 py-16 text-center">
             <span className="w-11 h-11 rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)] flex items-center justify-center">

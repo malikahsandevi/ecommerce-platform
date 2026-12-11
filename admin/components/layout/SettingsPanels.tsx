@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { Check, ChevronDown, ChevronUp, Copy, Eye, EyeOff, KeyRound, LoaderCircle, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, ShieldOff, Trash2, Code2 } from "lucide-react";
+import { Check, ChevronDown, Lock, ChevronUp, Copy, Eye, EyeOff, KeyRound, LoaderCircle, Pencil, Play, Plus, RotateCcw, Save, ShieldCheck, ShieldOff, Trash2, Code2 } from "lucide-react";
 import ServiceIcon from "@/components/ui/ServiceIcon";
 import {
   SERVICE_CATALOGUE,
@@ -1681,7 +1681,7 @@ function UsersPanel({
                 <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()}>
                   <RowCheckbox
                     checked={selectedUserIds.has(String(user._id))}
-                    disabled={!canActOnRow}
+                    locked={!canActOnRow}
                     title={
                       canActOnRow
                         ? t("Select user")
@@ -1726,8 +1726,9 @@ function UsersPanel({
                         ? "bg-red-500/10 text-red-500"
                         : "bg-emerald-500/10 text-emerald-600"
                     }`}
-                    title={user.isActive === false ? t("Reactivate this account") : t("Deactivate this account")}
+                    title={!canActOnRow ? t("Only a Super Admin can delete another account") : user.isActive === false ? t("Reactivate this account") : t("Deactivate this account")}
                   >
+                    {!canActOnRow && <Lock className="mr-1 inline h-3 w-3" />}
                     {user.isActive === false ? t("Inactive") : t("Active")}
                   </button>
                 </td>
@@ -1740,22 +1741,22 @@ function UsersPanel({
                   <button
                     type="button"
                     aria-label={t("Edit User")}
-                    title={t("Edit")}
+                    title={canActOnRow ? t("Edit") : t("Only a Super Admin can delete another account")}
                     disabled={!canActOnRow}
                     onClick={() => openEditForm(user)}
                     className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors duration-200 hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] group-hover:text-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
                   >
-                    <Pencil size={16} />
+                    {canActOnRow ? <Pencil size={16} /> : <Lock size={16} />}
                   </button>
                   <button
                     type="button"
                     aria-label={t("Delete {email}").replace("{email}", user.email)}
-                    title={t("Delete")}
+                    title={canActOnRow ? t("Delete") : t("Only a Super Admin can delete another account")}
                     disabled={!canActOnRow}
                     onClick={() => onDeleteUser(user._id)}
                     className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors duration-200 hover:bg-red-500/10 hover:text-red-500 group-hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
                   >
-                    <Trash2 size={16} />
+                    {canActOnRow ? <Trash2 size={16} /> : <Lock size={16} />}
                   </button>
                 </td>
               </tr>

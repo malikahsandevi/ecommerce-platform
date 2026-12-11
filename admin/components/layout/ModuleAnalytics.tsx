@@ -356,6 +356,8 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
   const [pickerOpen, setPickerOpen] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -364,11 +366,16 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
         if (range === "custom" && custom) { params.from = custom.from; params.to = custom.to; }
         if (range === "custom" && !custom) return;
         const res = await apiClient.get(endpoint, { params });
-        if (!cancelled) setData(res.data);
-      } catch { if (!cancelled) setData(null); }
+        if (!cancelled) { setData(res.data); setFailed(false); }
+      } catch {
+        // A failed fetch is not "no data": keep any loaded data on
+        // screen and offer a Retry below instead of silently
+        // blanking the section.
+        if (!cancelled) setFailed(true);
+      }
     })();
     return () => { cancelled = true; };
-  }, [endpoint, range, custom]);
+  }, [endpoint, range, custom, reloadCount]);
   const series: Row[] = useMemo(() => {
     // Coupons returns its discount amounts as a separate daily series;
     // fold them in as the series value so the chart gets its real
@@ -426,6 +433,14 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
       )}
       {open && (
         <div className="mt-4">
+          {failed && (
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-500/10 px-3 py-2" role="alert">
+              <p className="text-xs font-semibold text-red-600">{t("Couldn't load analytics")}</p>
+              <button type="button" onClick={() => setReloadCount((n) => n + 1)} className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white">
+                {t("Retry")}
+              </button>
+            </div>
+          )}
           <div className="mb-4 flex flex-wrap gap-3">
             {kpis.map(([k, v]) => (
               <div key={k} className="rounded-xl border border-(--border) px-3 py-2">
@@ -437,7 +452,7 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
                 </p>
               </div>
             ))}
-            {kpis.length === 0 && <p className="text-sm text-(--text-muted)">{t("No analytics data yet.")}</p>}
+            {kpis.length === 0 && !failed && <p className="text-sm text-(--text-muted)">{t("No analytics data yet.")}</p>}
           </div>
           {data === null ? (
             // Loading / failed fetch: keep the chart frame mounted with
