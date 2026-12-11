@@ -29,6 +29,7 @@ const { sendReturnStatusEmail } = require('../utils/emailTemplates');
 const { isStripePaymentMethod, resolveStripeCheckout, createRefund, fromMinorUnits } = require('../utils/stripePay');
 const { isPaypalPaymentMethod } = require('../utils/paypalPay');
 const { executeGatewayRefund } = require('../utils/gatewayRefund');
+const { wantsPagination, parsePageParams, pageMeta } = require('../utils/listQuery');
 
 const ACTIVE_STATUSES = ['requested', 'approved', 'received', 'completed'];
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -247,6 +248,21 @@ const getReturns = async (req, res) => {
     try {
         const filter = {};
         if (req.query.status) filter.status = String(req.query.status);
+        // Server-side pagination only when `page` is asked for — the
+        // default answer keeps its exact legacy shape ({ returns },
+        // newest 500) for the panel's client-side list.
+        if (wantsPagination(req)) {
+            const { page, pageSize } = parsePageParams(req);
+            const [total, returns] = await Promise.all([
+                Return.countDocuments(filter),
+                Return.find(filter)
+                    .sort({ createdAt: -1 })
+                    .skip((page - 1) * pageSize)
+                    .limit(pageSize)
+                    .populate('user', 'firstName lastName email avatar username'),
+            ]);
+            return res.json({ returns: returns.map(presentReturn), ...pageMeta(total, page, pageSize) });
+        }
         const returns = await Return.find(filter)
             .sort({ createdAt: -1 })
             .limit(500)

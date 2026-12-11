@@ -1,6 +1,7 @@
 const { ActivityLog, User, Setting } = require('../models');
 const { sendError } = require('../utils/apiError');
 const { tzMidnightUtc, addDaysToDayKey } = require('../utils/storeTime');
+const { wantsPagination, parsePageParams, pageMeta } = require('../utils/listQuery');
 
 // Full Activity history (REPORT B13): every ActivityLog entry, with the
 // filters the admin page offers — text search, module, action type,
@@ -97,9 +98,17 @@ const listActivity = async (req, res) => {
             if (to) query.createdAt.$lt = tzMidnightUtc(addDaysToDayKey(to, 1), storeTz);
         }
 
-        // House list pattern: one generous batch, paginated client-side
-        // (server-side pagination is a separate later phase).
-        const logs = await ActivityLog.find(query).sort({ createdAt: -1 }).limit(1000).lean();
+        // Default: one generous batch, paginated client-side by the
+        // panel (legacy shape preserved). With `page` asked for, the
+        // 1000 cap lifts and the filtered entries are sliced
+        // server-side below — module/search filtering is derived
+        // (legacy entries carry no module, actor names are resolved),
+        // so the slice must happen after that derivation, exactly
+        // like the house sendPaginatedList pattern.
+        const paginated = wantsPagination(req);
+        let logsQuery = ActivityLog.find(query).sort({ createdAt: -1 });
+        if (!paginated) logsQuery = logsQuery.limit(1000);
+        const logs = await logsQuery.lean();
 
         // Resolve every referenced person (stored actors + the customer
         // a legacy entry is about) in one batch.
@@ -167,12 +176,24 @@ const listActivity = async (req, res) => {
             ? await User.find({ _id: { $in: actorRows.filter(Boolean) } }).select('firstName lastName username email avatar').lean()
             : [];
 
-        res.json({
-            entries,
-            total: entries.length,
+        const vocabularies = {
             modules: [...derivedModules].sort(),
             types: typeRows.sort(),
             actors: actorUsers.map(personOf).filter(Boolean),
+        };
+        if (paginated) {
+            const { page, pageSize } = parsePageParams(req);
+            const start = (page - 1) * pageSize;
+            return res.json({
+                entries: entries.slice(start, start + pageSize),
+                ...pageMeta(entries.length, page, pageSize),
+                ...vocabularies,
+            });
+        }
+        res.json({
+            entries,
+            total: entries.length,
+            ...vocabularies,
         });
     } catch (error) {
         sendError(res, error, 500);

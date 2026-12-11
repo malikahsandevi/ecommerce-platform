@@ -67,6 +67,26 @@ async function storeTimeZone() {
 
 const wantsPagination = (req) => req.query.page !== undefined;
 
+/** Page/pageSize for a paginated list request (house bounds: page
+ *  defaults to 1, pageSize defaults to 10 and caps at 200). Shared by
+ *  sendPaginatedList below and the dedicated returns / activity /
+ *  trash lists, which keep their own response shapes and only add
+ *  this pagination when `page` is present. */
+function parsePageParams(req) {
+    const parsedSize = Number.parseInt(req.query.pageSize ?? req.query.limit, 10);
+    const pageSize = Number.isFinite(parsedSize)
+        ? Math.min(Math.max(parsedSize, 1), 200)
+        : 10;
+    const parsedPage = Number.parseInt(req.query.page, 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    return { page, pageSize };
+}
+
+/** The additive pagination meta those dedicated lists answer with. */
+function pageMeta(total, page, pageSize) {
+    return { total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
 // Same criteria parsing as the export (backend/controllers/
 // exportController.js parseCriteria): search text, a JSON `filters`
 // object, and yyyy-mm-dd `from`/`to` day strings.
@@ -178,12 +198,7 @@ async function sendPaginatedList(req, res, { moduleKey, segment, rows, searchabl
         req.query.sortKey ? String(req.query.sortKey) : '',
         req.query.sortDir ? String(req.query.sortDir) : '',
     );
-    const parsedSize = Number.parseInt(req.query.pageSize ?? req.query.limit, 10);
-    const pageSize = Number.isFinite(parsedSize)
-        ? Math.min(Math.max(parsedSize, 1), 200)
-        : 10;
-    const parsedPage = Number.parseInt(req.query.page, 10);
-    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const { page, pageSize } = parsePageParams(req);
     const total = ordered.length;
     const start = (page - 1) * pageSize;
     return res.json({
@@ -198,5 +213,7 @@ async function sendPaginatedList(req, res, { moduleKey, segment, rows, searchabl
 module.exports = {
     SEARCHABLE_FIELDS,
     wantsPagination,
+    parsePageParams,
+    pageMeta,
     sendPaginatedList,
 };
