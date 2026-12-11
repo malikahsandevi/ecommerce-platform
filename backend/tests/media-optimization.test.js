@@ -159,6 +159,28 @@ describe('media optimization state', () => {
         expect(entry.at).toBeTruthy();
     });
 
+    test('mark-optimal heals names left with the old extension', async () => {
+        // The owner's live case: file is WebP, every name still .jpg.
+        const media = await makeMedia({
+            size: 87800,
+            extension: 'webp',
+            mimeType: 'image/webp',
+            originalName: 'cat-snacks-beverages.jpg',
+            filename: 'cat-snacks-beverages.jpg',
+            title: 'cat-snacks-beverages.jpg',
+            altText: 'cat-snacks-beverages.jpg',
+        });
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({ status: 'optimal', attemptedFormat: 'webp', attemptedSize: 90000 });
+        expect(res.status).toBe(200);
+        expect(res.body.originalName).toBe('cat-snacks-beverages.webp');
+        expect(res.body.filename).toBe('cat-snacks-beverages.webp');
+        expect(res.body.title).toBe('cat-snacks-beverages.webp');
+        expect(res.body.altText).toBe('cat-snacks-beverages.webp');
+    });
+
     test('the endpoint requires a staff token', async () => {
         const media = await makeMedia();
         const res = await api()

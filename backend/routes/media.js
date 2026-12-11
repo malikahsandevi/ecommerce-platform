@@ -508,6 +508,25 @@ const cleanQuality = (value) => {
     const n = Number(value);
     return Number.isFinite(n) && n > 0 && n <= 1 ? Math.round(n * 100) / 100 : undefined;
 };
+// Data consistency: when optimization changes the stored format, every
+// name that still carries the OLD extension (originalName, filename,
+// title, altText) is updated to the new one — a WebP file must never
+// be labelled ".jpg" anywhere. Only a trailing known image extension
+// is swapped; real titles without an extension are untouched.
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'svg'];
+const syncNameExtension = (name, newExtension) => {
+    if (!name || !newExtension) return name;
+    const match = String(name).match(/^(.*)\.([a-z0-9]+)$/i);
+    if (!match || !IMAGE_EXTENSIONS.includes(match[2].toLowerCase())) return name;
+    if (match[2].toLowerCase() === newExtension.toLowerCase()) return name;
+    return `${match[1]}.${newExtension.toLowerCase()}`;
+};
+const syncMediaNameExtensions = (media, newExtension) => {
+    media.originalName = syncNameExtension(media.originalName, newExtension);
+    media.filename = syncNameExtension(media.filename, newExtension);
+    media.title = syncNameExtension(media.title, newExtension);
+    media.altText = syncNameExtension(media.altText, newExtension);
+};
 // Appends one verified optimizer run to the record's history
 // (newest last, capped — the detail view shows recent runs, the
 // full audit trail is not a storage product).
@@ -717,8 +736,10 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
         });
         if (media.optimization) {
             appendOptimizationHistory(media, media.optimization.toObject());
-            await media.save();
         }
+        // The stored file's format is the truth — names follow it.
+        syncMediaNameExtensions(media, media.extension);
+        await media.save();
 
         res.status(201).json(media);
     } catch (error) {
@@ -1079,6 +1100,9 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
                 at: new Date(),
             });
         }
+        // Format changed (or not) — every displayed name follows the
+        // stored file's real extension.
+        syncMediaNameExtensions(media, media.extension);
         await media.save();
 
         // Rewrite every stored reference to the old URL so nothing keeps
@@ -1166,8 +1190,11 @@ router.put('/:id/optimization', protect, requirePermission('Media', 'edit'), asy
                 at: new Date(),
             };
             appendOptimizationHistory(media, media.optimization.toObject());
-            await media.save();
         }
+        // Self-heal names left inconsistent by an earlier format
+        // change (e.g. a WebP still labelled ".jpg").
+        syncMediaNameExtensions(media, media.extension);
+        await media.save();
         await Media.withCodes([media]);
         res.json(media);
     } catch (error) {
