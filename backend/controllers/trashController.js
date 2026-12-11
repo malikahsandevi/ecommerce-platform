@@ -344,7 +344,17 @@ const restoreItem = async (req, res) => {
             doc.set('deletedLinks', undefined);
         }
         try {
-            await doc.save();
+            if (segment === 'reviews') {
+                // Restore + rating recompute commit together, so a
+                // racing approve/delete can never leave the product
+                // aggregates describing a different review set.
+                await withTransaction(async (session) => {
+                    await doc.save(session ? { session } : undefined);
+                    await syncProductRating(doc.product, session);
+                });
+            } else {
+                await doc.save();
+            }
         } catch (error) {
             // Race guard: a fresh review created between the check
             // above and this save hits the partial unique index —
@@ -357,13 +367,9 @@ const restoreItem = async (req, res) => {
             throw error;
         }
 
-        // Module side effects the soft delete applied, reversed: a
-        // restored review counts toward its product's rating again.
-        // (Orders run their side effects inside the atomic claim
-        // above and never reach this path.)
-        if (segment === 'reviews') {
-            await syncProductRating(doc.product);
-        }
+        // (A restored review's rating recompute ran inside the
+        // transaction above; orders run their side effects inside
+        // the atomic claim and never reach this path.)
 
         res.json({ message: 'Item restored.' });
     } catch (error) {

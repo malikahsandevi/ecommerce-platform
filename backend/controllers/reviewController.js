@@ -2,24 +2,50 @@ const Review = require('../models/Review');
 const Product = require('../models/Product');
 const User = require('../models/User');
 const { logActivity, actorExtra } = require('../utils/activity');
-const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
+const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
+const { withTransaction } = require('../utils/transactions');
+const { runExclusive } = require('../utils/keyedMutex');
 
 // Keeps Product.averageRating / reviewCount honest. Until now nothing ever
 // maintained those fields, so every product showed 0 stars / 0 reviews in
 // the panel forever, no matter how many reviews existed. Only APPROVED
 // reviews count — pending/rejected ones are not public ratings.
-const syncProductRating = async (productId) => {
-    if (!productId) return;
-    const [row] = await Review.aggregate([
+const recomputeProductRating = async (productId, session) => {
+    const aggregate = Review.aggregate([
         { $match: { product: productId, status: 'approved', ...NOT_DELETED } },
         { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
     ]);
-    await Product.findByIdAndUpdate(productId, {
-        averageRating: row ? Math.round(row.avg * 10) / 10 : 0,
-        reviewCount: row ? row.count : 0,
-    });
+    if (session) aggregate.session(session);
+    const [row] = await aggregate;
+    await Product.findByIdAndUpdate(
+        productId,
+        {
+            averageRating: row ? Math.round(row.avg * 10) / 10 : 0,
+            reviewCount: row ? row.count : 0,
+        },
+        session ? { session } : undefined,
+    );
+};
+
+/**
+ * Recomputes a product's rating aggregates from its approved
+ * reviews. Race discipline: the aggregate-then-write pair must
+ * never interleave with another sync for the same product, or a
+ * stale aggregate can overwrite a fresher one (approve + delete
+ * racing). Callers that mutate a review pass their transaction
+ * session — mutation and recompute then commit or abort together,
+ * and a concurrent transaction touching the same product retries
+ * against fresh data. Session-less callers serialize per product
+ * in-process, so the last sync to run always aggregates the final
+ * review state.
+ */
+const syncProductRating = async (productId, session) => {
+    if (!productId) return;
+    if (session) return recomputeProductRating(productId, session);
+    return runExclusive(`rating:${String(productId)}`, () =>
+        recomputeProductRating(productId, null));
 };
 
 // The soft-delete stamps are server-owned (see genericController):
@@ -92,9 +118,12 @@ const createReview = async (req, res) => {
         if (!product) return res.status(400).json({ message: 'The selected product no longer exists.' });
         if (!user) return res.status(400).json({ message: 'The selected reviewer no longer exists.' });
 
-        const saved = await new Review(stripServerOwnedFields(req.body)).save();
-
-        await syncProductRating(saved.product);
+        const saved = await withTransaction(async (session) => {
+            const doc = new Review(stripServerOwnedFields(req.body));
+            await doc.save(session ? { session } : undefined);
+            await syncProductRating(doc.product, session);
+            return doc;
+        });
         await logActivity(
             'REVIEW',
             `New ${saved.rating}-star review on ${product.name}`,
@@ -130,16 +159,20 @@ const updateReview = async (req, res) => {
         delete updateBody.product;
         delete updateBody.user;
         delete updateBody.customer;
-        const updated = await Review.findOneAndUpdate(
-            { _id: req.params.id, ...NOT_DELETED },
-            updateBody,
-            { new: true, runValidators: true },
-        );
-
-        await syncProductRating(updated.product);
-        if (String(previousProductId) !== String(updated.product)) {
-            await syncProductRating(previousProductId);
-        }
+        const updated = await withTransaction(async (session) => {
+            const doc = await Review.findOneAndUpdate(
+                { _id: req.params.id, ...NOT_DELETED },
+                updateBody,
+                { new: true, runValidators: true, ...(session ? { session } : {}) },
+            );
+            if (!doc) return null;
+            await syncProductRating(doc.product, session);
+            if (String(previousProductId) !== String(doc.product)) {
+                await syncProductRating(previousProductId, session);
+            }
+            return doc;
+        });
+        if (!updated) return res.status(404).json({ message: 'Review not found' });
 
         res.json(await populateReview(Review.findById(updated._id)));
     } catch (error) {
@@ -160,10 +193,17 @@ const deleteReview = async (req, res) => {
         const review = await Review.findOne({ _id: req.params.id, ...NOT_DELETED });
         if (!review) return res.status(404).json({ message: 'Review not found' });
 
-        applySoftDelete(Review, review, req.user?._id);
-        await review.save();
-
-        await syncProductRating(review.product);
+        const deleted = await withTransaction(async (session) => {
+            const claimed = await Review.findOneAndUpdate(
+                { _id: req.params.id, ...NOT_DELETED },
+                { $set: { deletedAt: new Date(), deletedBy: req.user?._id || null } },
+                { new: true, ...(session ? { session } : {}) },
+            );
+            if (!claimed) return null;
+            await syncProductRating(claimed.product, session);
+            return claimed;
+        });
+        if (!deleted) return res.status(404).json({ message: 'Review not found' });
 
         res.json({ message: 'Deleted successfully' });
     } catch (error) {

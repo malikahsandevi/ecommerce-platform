@@ -36,6 +36,7 @@ const { deleteProduct, updateProduct } = require('./productController');
 const { updateOrder } = require('./orderController');
 const { deleteUser } = require('./userController');
 const { syncProductRating } = require('./reviewController');
+const { withTransaction } = require('../utils/transactions');
 
 const MAX_BATCH = 200;
 
@@ -92,22 +93,48 @@ const softDeleteOne = (Model, impactModule) => async (id, req) => {
 // Reviews: status changes and deletes mirror reviewController —
 // the product rating is re-synced after every change.
 const setReviewStatus = (status) => async (id) => {
-    const review = await Review.findOne({ _id: id, ...NOT_DELETED });
-    if (!review) throw new Error('Record not found.');
-    if (review.status !== status) {
-        review.status = status;
-        await review.save();
-        await syncProductRating(review.product);
-    }
+    // Status flip + rating recompute commit together; the flip is
+    // claimed from the live state so a racing delete cannot be
+    // overwritten back into the rating.
+    const outcome = await withTransaction(async (session) => {
+        const review = await Review.findOneAndUpdate(
+            { _id: id, ...NOT_DELETED },
+            { $set: { status } },
+            { new: true, ...(session ? { session } : {}) },
+        );
+        if (!review) return null;
+        await syncProductRating(review.product, session);
+        return review;
+    });
+    if (!outcome) throw new Error('Record not found.');
     return { status: 200 };
 };
 
 const deleteReviewOne = async (id, req) => {
     const review = await Review.findOne({ _id: id, ...NOT_DELETED });
     if (!review) throw new Error('Record not found.');
+    // Tombstone values are computed on the document (applySoftDelete
+    // swaps unique fields), then claimed atomically while still live.
     applySoftDelete(Review, review, req.user?._id);
-    await review.save();
-    await syncProductRating(review.product);
+    const tombstone = review.toObject();
+    const outcome = await withTransaction(async (session) => {
+        const claimed = await Review.findOneAndUpdate(
+            { _id: id, ...NOT_DELETED },
+            {
+                $set: {
+                    deletedAt: tombstone.deletedAt,
+                    deletedBy: tombstone.deletedBy || null,
+                    ...(tombstone.deletedUniques ? { deletedUniques: tombstone.deletedUniques } : {}),
+                    ...(tombstone.deletedLinks ? { deletedLinks: tombstone.deletedLinks } : {}),
+                },
+            },
+            { new: true, ...(session ? { session } : {}) },
+        );
+        if (!claimed) return null;
+        await syncProductRating(claimed.product, session);
+        return claimed;
+    });
+    if (!outcome) throw new Error('Record not found.');
     return { status: 200 };
 };
 
