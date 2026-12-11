@@ -22,6 +22,7 @@ import PermissionNotice from "@/components/ui/PermissionNotice";
 import TopBar from "@/components/ui/TopBar";
 import StatsGrid from "@/components/models/StatsGrid";
 import MediaStats from "@/components/models/MediaStats";
+import OptimizerStudio from "@/components/models/OptimizerStudio";
 import TabsBar, { HeaderActionButton } from "@/components/models/TabsBar";
 import FilterBar, { FilterConfigItem } from "@/components/models/FilterBar";
 import { CreateTable } from "@/components/models/CreateTable";
@@ -584,6 +585,15 @@ const PageLayout: React.FC = () => {
   // `items` is the CURRENT PAGE only (server-paginated, Phase 15);
   // `summary` carries the full-set statistics the stat cards count.
   const [items, setItems] = useState<Row[]>([]);
+  // Media page tabs: the library, and the Image Optimizer studio
+  // UNDER Media (Ahsan 2026-12-11 — no separate sidebar page).
+  const [mediaTab, setMediaTab] = useState<"library" | "optimizer">("library");
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "optimizer") setMediaTab("optimizer");
+    }
+  }, []);
   const [summary, setSummary] = useState<ListSummary | null>(null);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [options, setOptions] = useState<EntityOptions>({});
@@ -2550,6 +2560,37 @@ const PageLayout: React.FC = () => {
         />
       </header>
 
+      {isMediaPage && (
+        <div className="flex shrink-0 gap-2" role="tablist" aria-label={t("Media")}>
+          {(
+            [
+              { id: "library", label: t("Media Library") },
+              { id: "optimizer", label: t("Image Optimizer") },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={mediaTab === tab.id}
+              onClick={() => setMediaTab(tab.id)}
+              className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                mediaTab === tab.id
+                  ? "bg-[var(--primary)] text-white"
+                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--text)]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isMediaPage && mediaTab === "optimizer" ? (
+        <div className="flex-1 min-h-0 w-full overflow-y-auto">
+          <OptimizerStudio />
+        </div>
+      ) : (
       <div className="flex flex-1 flex-col min-h-0 w-full overflow-y-auto lg:flex-row lg:overflow-hidden gap-3">
         <section className="flex flex-1 flex-col min-w-0 xl:min-w-158 min-h-0 bg-[var(--background)] space-y-3 lg:overflow-hidden">
           <div className="w-full shrink-0">
@@ -2672,6 +2713,7 @@ const PageLayout: React.FC = () => {
           </aside>
         ) : null; })()}
       </div>
+      )}
 
       <DetailPanel
         selectedItem={selectedDetailData as never}
