@@ -254,13 +254,14 @@ const detachMedia = async (media) => {
 };
 
 const detachCategory = async (category) => {
-    const [productIds, subcategoryIds, favoriteUserIds, couponIds] = await Promise.all([
+    const [productIds, subcategoryIds, alsoSubcategoryIds, favoriteUserIds, couponIds] = await Promise.all([
         Product.find({ category: category._id, ...NOT_DELETED }).distinct('_id'),
         Category.find({ parent: category._id, ...NOT_DELETED }).distinct('_id'),
+        Category.find({ alsoParents: category._id, ...NOT_DELETED }).distinct('_id'),
         User.find({ favoriteCategories: category._id, ...NOT_DELETED }).distinct('_id'),
         Coupon.find({ applicableCategories: category._id, ...NOT_DELETED }).distinct('_id'),
     ]);
-    if (!productIds.length && !subcategoryIds.length && !favoriteUserIds.length && !couponIds.length) return null;
+    if (!productIds.length && !subcategoryIds.length && !alsoSubcategoryIds.length && !favoriteUserIds.length && !couponIds.length) return null;
     if (productIds.length) {
         await Product.updateMany(
             { _id: { $in: productIds } },
@@ -271,6 +272,12 @@ const detachCategory = async (category) => {
         await Category.updateMany(
             { _id: { $in: subcategoryIds } },
             { $set: { parent: null } },
+        );
+    }
+    if (alsoSubcategoryIds.length) {
+        await Category.updateMany(
+            { _id: { $in: alsoSubcategoryIds } },
+            { $pull: { alsoParents: category._id } },
         );
     }
     if (favoriteUserIds.length) {
@@ -290,6 +297,7 @@ const detachCategory = async (category) => {
     return {
         products: productIds.map(String),
         subcategories: subcategoryIds.map(String),
+        alsoSubcategories: alsoSubcategoryIds.map(String),
         favoriteCategories: favoriteUserIds.map(String),
         coupons: couponIds.map(String),
     };
@@ -495,6 +503,12 @@ const relinkCategory = async (category, snapshot) => {
         await Category.updateMany(
             { _id: { $in: snapshot.subcategories }, parent: null },
             { $set: { parent: category._id } },
+        );
+    }
+    if (snapshot.alsoSubcategories?.length) {
+        await Category.updateMany(
+            { _id: { $in: snapshot.alsoSubcategories }, alsoParents: { $ne: category._id } },
+            { $push: { alsoParents: category._id } },
         );
     }
     // Favorite lists regain the category only for customers who

@@ -10,6 +10,7 @@ const {
     getStoreConfig,
     getCatalogProducts,
     getCatalogProductBySlug,
+    lookupCatalogProducts,
     getCatalogCategories,
     getProductReviews,
     getShippingOptions,
@@ -115,6 +116,7 @@ router.get('/config', getStoreConfig);
 router.get('/offers', getOffers);
 
 router.get('/products', getCatalogProducts);
+router.post('/products/lookup', lookupCatalogProducts);
 router.get('/products/:slug', getCatalogProductBySlug);
 router.get('/products/:id/reviews', getProductReviews);
 router.get('/categories', getCatalogCategories);

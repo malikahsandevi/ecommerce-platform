@@ -225,6 +225,10 @@ const normalizeProductInput = async (data, { existingCategoryId = null, existing
                 name: normalized.name ?? existingName,
                 excludeId: existingId,
             });
+            const existingDoc = await Product.findById(existingId).select('slug previousSlugs').lean();
+            if (existingDoc?.slug && existingDoc.slug !== normalized.slug) {
+                normalized.previousSlugs = [...new Set([...(existingDoc.previousSlugs || []), existingDoc.slug])].filter((s) => s !== normalized.slug);
+            }
         }
     } else {
         normalized.slug = await resolveSlug(Product, {

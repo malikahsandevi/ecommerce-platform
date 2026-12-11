@@ -18,6 +18,8 @@ const brandSchema = new mongoose.Schema({
     lowercase: true,
     trim: true
   },
+  // Old slugs keep working (redirect history) after a rename.
+  previousSlugs: [{ type: String, lowercase: true, trim: true }],
   description: { type: String, maxlength: 500 },
   logo: { type: String },
   website: { type: String },

@@ -745,6 +745,7 @@ const createOrder = async (req, res) => {
                         // eslint-disable-next-line no-await-in-loop
                         order = await new Order({
                             ...data,
+                            currency: data.currency || (await Setting.findOne().sort({ createdAt: 1 }).select('general.currency').lean())?.general?.currency || 'PKR',
                             orderNumber: data.orderNumber || generateOrderNumber(),
                         }).save(session ? { session } : undefined);
                     } catch (error) {
@@ -1666,7 +1667,7 @@ const refundOrderViaStripe = async (req, res) => {
         }
 
         const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
-        const currency = settings?.general?.currency || 'USD';
+        const currency = order.currency || settings?.general?.currency || 'USD';
 
         let refund;
         try {

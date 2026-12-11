@@ -255,7 +255,7 @@ const getCatalogProducts = async (req, res) => {
 
         if (category) {
             const cat = await Category.findOne({
-                $or: [{ slug: String(category).toLowerCase() }, ...(String(category).match(/^[a-f0-9]{24}$/i) ? [{ _id: category }] : [])],
+                $or: [{ slug: String(category).toLowerCase() }, { previousSlugs: String(category).toLowerCase() }, ...(String(category).match(/^[a-f0-9]{24}$/i) ? [{ _id: category }] : [])],
                 ...NOT_DELETED,
             }).select('_id').lean();
             if (!cat) return res.json({ products: [], total: 0, page: 1, pages: 0 });
@@ -327,11 +327,31 @@ const getCatalogProducts = async (req, res) => {
     }
 };
 
+// @route   POST /api/storefront/products/lookup
+// @access  Public — fresh facts for cart/wishlist revalidation:
+//          a renamed/repriced/re-imaged product must show its
+//          CURRENT name/price/image everywhere, never a stale
+//          localStorage snapshot. Deleted/unpublished ids are
+//          simply absent from the answer.
+const lookupCatalogProducts = async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 100).map(String) : [];
+        const valid = ids.filter((id) => /^[a-f0-9]{24}$/i.test(id));
+        if (!valid.length) return res.json({ products: [] });
+        const products = await Product.find({ _id: { $in: valid }, ...PUBLISHED })
+            .populate('category', 'name slug').populate('brand', 'name slug').lean();
+        res.json({ products: products.map(shapeCatalogProduct) });
+    } catch (error) {
+        sendError(res, error, 500);
+    }
+};
+
 // @route   GET /api/storefront/products/:slug
 // @access  Public
 const getCatalogProductBySlug = async (req, res) => {
     try {
-        const product = await Product.findOne({ slug: String(req.params.slug).toLowerCase(), ...PUBLISHED })
+        const wantedSlug = String(req.params.slug).toLowerCase();
+        const product = await Product.findOne({ $or: [{ slug: wantedSlug }, { previousSlugs: wantedSlug }], ...PUBLISHED })
             .populate('category', 'name slug').populate('brand', 'name slug').lean();
         if (!product) return res.status(404).json({ message: 'Product not found.' });
         res.json(shapeCatalogProduct(product));
@@ -2278,6 +2298,7 @@ module.exports = {
     getStoreConfig,
     getCatalogProducts,
     getCatalogProductBySlug,
+    lookupCatalogProducts,
     getCatalogCategories,
     getProductReviews,
     getShippingOptions,

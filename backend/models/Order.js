@@ -135,6 +135,10 @@ const orderSchema = new mongoose.Schema({
   refundId: { type: String },
   refundAmount: { type: Number },
   refundCurrency: { type: String },
+  // Currency the order was placed in (snapshot): changing the
+  // store currency later must never relabel historical orders,
+  // emails, invoices or refunds.
+  currency: { type: String, uppercase: true, trim: true },
   refundStatus: {
     type: String,
     enum: ['', 'pending', 'succeeded', 'failed'],

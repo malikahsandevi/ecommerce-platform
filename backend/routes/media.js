@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { batchPermission, makeBatchHandler } = require('../controllers/batchController');
-const { Media, User, Product, Brand, Category } = require('../models');
+const { Media, User, Product, Brand, Category, Setting, Order } = require('../models');
 const genericController = require('../controllers/genericController')(Media);
 const cloudinary = require('../config/cloudinary');
 const { protect } = require('../middleware/auth');
@@ -1145,6 +1145,15 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
             await Brand.updateMany({ logo: oldUrl }, { $set: { logo: url } });
             await Category.updateMany({ image: oldUrl }, { $set: { image: url } });
             await User.updateMany({ avatar: oldUrl }, { $set: { avatar: url } });
+            // Store logo/favicon + order-history images follow too —
+            // destroying the old asset must not break them.
+            await Setting.updateMany({ 'general.logo': oldUrl }, { $set: { 'general.logo': url } });
+            await Setting.updateMany({ 'general.favicon': oldUrl }, { $set: { 'general.favicon': url } });
+            await Order.updateMany(
+                { 'items.image': oldUrl },
+                { $set: { 'items.$[byUrl].image': url } },
+                { arrayFilters: [{ 'byUrl.image': oldUrl }] },
+            );
         }
 
         // Best effort: remove the replaced file from Cloudinary (in
@@ -1655,7 +1664,20 @@ router.post('/folder-migration', protect, requirePermission('Media', 'edit'), as
 router.route('/').get(protect, requirePermission('Media', 'view'), listMedia).post(protect, requirePermission('Media', 'create'), genericController.create);
 router.route('/:id')
     .get(protect, requirePermission('Media', 'view'), genericController.getById)
-    .put(protect, requirePermission('Media', 'edit'), genericController.update)
+    .put(protect, requirePermission('Media', 'edit'), (req, res, next) => {
+        // Whitelist: identity/file fields change only through the
+        // replace flow (which rewrites references); a generic edit
+        // may touch title/alt/description/status only, with the
+        // no-extension name rule applied.
+        const allowed = {};
+        for (const key of ['title', 'altText', 'description', 'status', 'isActive']) {
+            if (req.body && key in req.body) allowed[key] = req.body[key];
+        }
+        if (allowed.title !== undefined) allowed.title = stripNameExtension(allowed.title);
+        if (allowed.altText !== undefined) allowed.altText = stripNameExtension(allowed.altText);
+        req.body = allowed;
+        return genericController.update(req, res, next);
+    })
     .delete(protect, requirePermission('Media', 'delete'), async (req, res) => {
         try {
             const media = await Media.findOne({ _id: req.params.id, ...NOT_DELETED });

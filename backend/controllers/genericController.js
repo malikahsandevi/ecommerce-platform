@@ -132,6 +132,13 @@ const genericController = (Model) => {
                         name: nameForSlug,
                         excludeId: req.params.id,
                     });
+                    // Slug history: the old slug keeps resolving.
+                    if (Model.schema?.path('previousSlugs')) {
+                        const existing = await findLiveById(req.params.id);
+                        if (existing?.slug && existing.slug !== body.slug) {
+                            body.previousSlugs = [...new Set([...(existing.previousSlugs || []), existing.slug])].filter((s) => s !== body.slug);
+                        }
+                    }
                 }
                 const updated = soft
                     ? await Model.findOneAndUpdate(
