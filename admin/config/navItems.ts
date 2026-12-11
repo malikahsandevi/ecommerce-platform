@@ -7,6 +7,7 @@
 // this mapping into a component.
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   FolderTree,
   Image as ImageIcon,
@@ -45,6 +46,7 @@ export const TOP_NAV_ITEMS: NavItemConfig[] = [
   { name: "Returns", icon: Undo2, link: "/returns", module: "Returns" },
   { name: "Activity", icon: Activity, link: "/activity", module: "Activity" },
   { name: "Reports", icon: BarChart3, link: "/reports", module: "Reports" },
+  { name: "System Errors", icon: AlertTriangle, link: "/system-errors", module: "Settings" },
 ];
 
 export const BOTTOM_NAV_ITEMS: NavItemConfig[] = [

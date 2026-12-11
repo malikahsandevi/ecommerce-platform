@@ -7,6 +7,25 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
+// Last-resort capture: an unhandled rejection/exception is recorded
+// for the System Errors page instead of vanishing into a log nobody
+// reads. Registered once per process.
+if (!global.__errorCaptureHooked) {
+    global.__errorCaptureHooked = true;
+    const { captureError } = require('./utils/errorCapture');
+    process.on('unhandledRejection', (reason) => {
+        console.error(reason);
+        captureError(reason instanceof Error ? reason : new Error(String(reason)), {
+            source: 'backend',
+            route: 'unhandledRejection',
+        });
+    });
+    process.on('uncaughtException', (error) => {
+        console.error(error);
+        captureError(error, { source: 'backend', route: 'uncaughtException' });
+    });
+}
+
 // Middleware
 // Content-Disposition is exposed so the admin panel can read the
 // export filename the server sets on .xlsx downloads.
@@ -131,6 +150,7 @@ app.use('/api/trash', require('./routes/trash'));
 app.use('/api/storefront', require('./routes/storefront'));
 app.use('/api/media', require('./routes/media'));
 app.use('/api/export', require('./routes/export'));
+app.use('/api/errors', require('./routes/errors'));
 
 // Anything under /api that matched no route is a JSON 404, not HTML.
 app.use('/api', (req, res) => {

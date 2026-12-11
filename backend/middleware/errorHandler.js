@@ -13,7 +13,16 @@ const errorHandler = (err, req, res, next) => {
     if (res.headersSent) return;
 
     const { status, message } = translateError(err);
-    if (status >= 500) console.error(err);
+    if (status >= 500) {
+        console.error(err);
+        require('../utils/errorCapture').captureError(err, {
+            source: 'backend',
+            route: req.originalUrl,
+            method: req.method,
+            status,
+            userEmail: req.user?.email,
+        });
+    }
     res.status(status).json({ message });
 };
 

@@ -187,7 +187,17 @@ const translateErrorMessage = (error, noun = 'record') =>
 //   } catch (error) { sendError(res, error, 400); }
 const sendError = (res, error, options = {}) => {
     const { status, message } = translateError(error, options);
-    if (status >= 500) console.error(error);
+    if (status >= 500) {
+        console.error(error);
+        // Recorded for Settings → System Errors; fire-and-forget.
+        require('./errorCapture').captureError(error, {
+            source: 'backend',
+            route: res.req?.originalUrl,
+            method: res.req?.method,
+            status,
+            userEmail: res.req?.user?.email,
+        });
+    }
     return res.status(status).json({ message });
 };
 

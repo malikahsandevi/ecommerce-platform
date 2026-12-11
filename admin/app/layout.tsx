@@ -13,6 +13,7 @@ import React from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import AdminShell from "@/components/AdminShell";
+import ErrorReporter from "@/components/ErrorReporter";
 import { adminColorVars, paletteById, paletteByPrimary, paletteVars, scrollbarArrowVars } from "@/services/palettes";
 import "./globals.css";
 
@@ -301,6 +302,7 @@ export default async function RootLayout({
         className="min-h-full flex flex-col bg-[var(--background)] text-[var(--text)] transition-colors duration-200"
         suppressHydrationWarning
       >
+        <ErrorReporter />
         <AdminShell ssrPaletteId={ssrPaletteSeedId} ssrSidebarCollapsed={ssrSidebarCollapsed}>{children}</AdminShell>
       </body>
     </html>

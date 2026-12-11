@@ -14,6 +14,7 @@ const Credential = require('./Credential');
 const AuthThrottle = require('./AuthThrottle');
 const BackupSnapshot = require('./BackupSnapshot');
 const Return = require('./Return');
+const ErrorLog = require('./ErrorLog');
 
 module.exports = {
   User,
@@ -30,5 +31,6 @@ module.exports = {
   Credential,
   AuthThrottle,
   BackupSnapshot,
-  Return
+  Return,
+  ErrorLog
 };
