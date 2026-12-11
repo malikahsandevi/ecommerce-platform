@@ -37,18 +37,21 @@ test('dashboard revenue, reports revenue and hand-summed orders AGREE', async ()
 
     const dash = await api().get('/api/dashboard').set(bearer(sa));
     expect(dash.status).toBe(200);
-    // Revenue excludes the cancelled order: 9998 + 5999 = 15997.
-    expect(dash.body.stats.totalRevenue).toBe(15997);
+    // Revenue is paid/completed money (docs/REVENUE.md): only the
+    // delivered COD order counts — the unpaid pending order (5999)
+    // is a booking, not revenue, and the cancelled order is out.
+    expect(dash.body.stats.totalRevenue).toBe(9998);
     // Total Orders counts every live order incl. the cancelled one (3) —
     // the dashboard's settled definition; the MONEY is what must agree.
     expect(dash.body.stats.totalOrders).toBe(3);
 
     const reports = await api().get('/api/reports').set(bearer(sa));
     expect(reports.status).toBe(200);
-    expect(reports.body.sales.grossRevenue).toBe(15997);
-    expect(reports.body.sales.countedOrders).toBe(2);
+    expect(reports.body.sales.grossRevenue).toBe(9998);
+    expect(reports.body.sales.netRevenue).toBe(9998);
+    expect(reports.body.sales.countedOrders).toBe(1);
     expect(reports.body.sales.cancelledOrders).toBe(1);
-    expect(reports.body.sales.grossSales).toBe(15997); // no discounts/tax in play
+    expect(reports.body.sales.grossSales).toBe(9998); // no discounts/tax in play
     expect(reports.body.sales.shippingCharged).toBe(0); // both counted orders shipped free
 
     // Revenue-range (chart feed) for today must carry the same money.
@@ -59,7 +62,7 @@ test('dashboard revenue, reports revenue and hand-summed orders AGREE', async ()
     const range = await api().get(`/api/dashboard/revenue-range?from=${today}&to=${today}`).set(bearer(sa));
     expect(range.status).toBe(200);
     const todayRow = (range.body.series || []).find((r) => r.day === today || r.date === today) || (range.body.series || [])[0];
-    expect(todayRow.revenue).toBe(15997);
+    expect(todayRow.revenue).toBe(9998);
 });
 
 test('activity entries speak the store currency (Rs), never a hard-coded $', async () => {

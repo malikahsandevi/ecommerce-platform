@@ -10,6 +10,7 @@ const { NOT_DELETED, applySoftDelete } = require('../utils/softDelete');
 const { detachForDelete } = require('../utils/deleteImpact');
 const { sendError } = require('../utils/apiError');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
+const { priorRefunded } = require('../utils/refundSettlement');
 
 const FAVORITE_CATEGORY_LIMIT = 3;
 const favoriteCategoryError = (res) =>
@@ -674,7 +675,12 @@ const getUserProfile = async (req, res) => {
         const activeOrders = orders.filter(
             (order) => order.status !== 'cancelled' && order.status !== 'refunded'
         );
-        const totalSpend = activeOrders.reduce((sum, order) => sum + (order.total || 0), 0);
+        // Spend is net of refunds already settled against each order
+        // (a partial return hands part of the money back).
+        const totalSpend = activeOrders.reduce(
+            (sum, order) => sum + Math.max(0, (order.total || 0) - priorRefunded(order)),
+            0,
+        );
         const totalOrders = activeOrders.length;
         const averageOrderValue = totalOrders > 0 ? totalSpend / totalOrders : 0;
         const lastOrderDate = activeOrders.length > 0 ? activeOrders[0].createdAt : null;

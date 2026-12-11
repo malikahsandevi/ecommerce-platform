@@ -1,6 +1,7 @@
 const { User, Product, Order, ActivityLog, Category, Setting } = require('../models');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
+const { revenueOrderMatch, netRevenueSum, netRevenueExpr } = require('../utils/revenue');
 const {
     dayInTimezone,
     addDaysToDayKey,
@@ -32,15 +33,13 @@ const pctChange = (current, previous) => {
 const storeTimeZoneOf = (settingsDoc) =>
     settingsDoc?.general?.timeZone || 'Asia/Karachi';
 
-// Revenue sums an order's total only while the order is neither
-// cancelled nor refunded — a refund hands the money back, so it is no
-// longer income. Order COUNTS follow a different, older rule: every
-// order except cancelled counts (a refunded order still happened).
-// Mixed aggregates therefore match on NOT_DELETED alone and let these
-// two conditional sums apply each rule to its own figure.
-const revenueTotalSum = {
-    $sum: { $cond: [{ $in: ['$status', ['cancelled', 'refunded']] }, 0, '$total'] },
-};
+// Revenue follows THE definition in utils/revenue.js (docs/REVENUE.md):
+// paid/completed orders only, net of settled refunds. Order COUNTS
+// follow a different, older rule: every order except cancelled counts
+// (a refunded order still happened). Mixed aggregates therefore match
+// on NOT_DELETED alone and let these two conditional sums apply each
+// rule to its own figure.
+const revenueTotalSum = netRevenueSum;
 const nonCancelledCount = {
     $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 0, 1] },
 };
@@ -76,7 +75,7 @@ const getDashboardData = async (req, res) => {
 
         // Revenue-only match: neither a cancelled nor a refunded order's
         // money is income.
-        const revenueOrders = { status: { $nin: ['cancelled', 'refunded'] }, ...NOT_DELETED };
+        const revenueOrders = { ...revenueOrderMatch, ...NOT_DELETED };
         const sumInWindow = (from, to) => [
             {
                 $match: {
@@ -120,7 +119,7 @@ const getDashboardData = async (req, res) => {
             // card while the chart below it honestly showed $0 for it.)
             Order.aggregate([
                 { $match: revenueOrders },
-                { $group: { _id: null, total: { $sum: '$total' } } },
+                { $group: { _id: null, total: revenueTotalSum } },
             ]),
             Order.find({ ...NOT_DELETED }).sort({ createdAt: -1 }).limit(5).populate('user', 'firstName lastName email avatar'),
             ActivityLog.find().sort({ createdAt: -1 }).limit(10),
@@ -148,7 +147,23 @@ const getDashboardData = async (req, res) => {
                     $group: {
                         _id: '$orderedProduct.category',
                         revenue: {
-                            $sum: { $multiply: ['$items.price', '$items.quantity'] },
+                            // Net allocation: each line carries its
+                            // share of the order's net revenue, so a
+                            // partial refund shrinks category sales by
+                            // exactly the refunded fraction.
+                            $sum: {
+                                $multiply: [
+                                    '$items.price',
+                                    '$items.quantity',
+                                    {
+                                        $cond: [
+                                            { $gt: ['$total', 0] },
+                                            { $divide: [netRevenueExpr, '$total'] },
+                                            0,
+                                        ],
+                                    },
+                                ],
+                            },
                         },
                     },
                 },

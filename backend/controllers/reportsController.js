@@ -1,10 +1,18 @@
 // Reports (Phase 12, REPORT B15) — accountant-ready figures computed
-// from REAL orders only. Every definition is the one the dashboard
-// already uses (controllers/dashboardController.js), never a parallel
-// invention:
-//   • Revenue counts an order's money only while its status is
-//     neither 'cancelled' nor 'refunded' (the dashboard's
-//     revenueTotalSum rule).
+// from REAL orders only, under THE revenue definition in
+// utils/revenue.js (documented in docs/REVENUE.md):
+//   • Revenue orders are paid/completed orders: status neither
+//     'cancelled' nor 'refunded', AND (paymentStatus 'paid' OR
+//     status 'delivered'). Unpaid bookings are not revenue.
+//   • Gross figures sum those orders; refunds are the amounts
+//     already settled against THOSE orders (completed returns and
+//     succeeded gateway refunds, utils/refundSettlement), and
+//     Net Revenue = Gross Revenue − Refunds — the same net figure
+//     the dashboard and analytics show for the window. A refund
+//     nets against its order's period on every surface, so the
+//     three always agree; a fully refunded order (status
+//     'refunded') contributes 0 gross and 0 refunds here, never a
+//     double subtraction.
 //   • Order COUNTS follow the dashboard's other rule: every order
 //     except cancelled counts (a refunded order still happened).
 //   • Days are STORE days (utils/storeTime) — the window opens at
@@ -12,24 +20,10 @@
 //     after `to`, exactly like the dashboard revenue-range and the
 //     Activity history.
 // Money identity per counted order: total = subtotal − discount +
-// tax + shippingCost, so Net Revenue below reconciles line by line:
+// tax + shippingCost, so Net Revenue reconciles line by line:
 // grossRevenue − refunds, where grossRevenue = grossSales −
 // discounts + taxCollected + shippingCharged.
 //
-// Refunds are read from the records that actually moved money, with
-// no double counting:
-//   • Completed returns (Phase 11): Return.refundAmount, bucketed by
-//     the day the return COMPLETED (completedAt). When such a refund
-//     went through Stripe, the same money is ALSO mirrored onto the
-//     order (refundAmount / returnsRefundedTotal) — it is counted
-//     here once, from the Return record.
-//   • Refunded orders: an order whose status is 'refunded'. Its
-//     refund basis is Stripe's recorded refundAmount when a succeeded
-//     Stripe refund exists (Phase 6), otherwise the order total (the
-//     status itself is the store's full-refund assertion — partial
-//     refunds never set this status). The part already explained by
-//     completed returns (returnsRefundedTotal) is subtracted so a
-//     return-driven refund is never counted twice.
 // COD "collected" is the order's own payment record: a delivered COD
 // order counts as collected exactly while paymentStatus is 'paid' —
 // set by the COD auto-paid-on-delivery rule (utils/shipping config
@@ -47,6 +41,8 @@ const Return = require('../models/Return');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { sendError } = require('../utils/apiError');
 const { isCodPayment } = require('../utils/shipping');
+const { isRevenueOrder } = require('../utils/revenue');
+const { priorRefunded } = require('../utils/refundSettlement');
 const {
     DAY_MS,
     dayInTimezone,
@@ -70,16 +66,6 @@ const weekStartDayKey = (dayKey) => {
     const [y, m, d] = dayKey.split('-').map(Number);
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = Sunday
     return addDaysToDayKey(dayKey, -((dow + 6) % 7));
-};
-
-/** The refunded amount of ONE status-'refunded' order that is NOT
- *  already explained by its completed returns (see header). */
-const orderLevelRefund = (order) => {
-    const basis =
-        order.refundStatus === 'succeeded' && order.refundAmount != null
-            ? Number(order.refundAmount) || 0
-            : Number(order.total) || 0;
-    return Math.max(0, basis - (Number(order.returnsRefundedTotal) || 0));
 };
 
 const personName = (user) => {
@@ -133,7 +119,7 @@ const computeReports = async (from, to) => {
         }).lean(),
     ]);
 
-    const isCounted = (o) => o.status !== 'cancelled' && o.status !== 'refunded';
+    const isCounted = isRevenueOrder;
     const counted = orders.filter(isCounted);
 
     const sum = (rows, get) => round2(rows.reduce((acc, r) => acc + (Number(get(r)) || 0), 0));
@@ -144,12 +130,17 @@ const computeReports = async (from, to) => {
     const shippingCharged = sum(counted, (o) => o.shippingCost);
     const grossRevenue = sum(counted, (o) => o.total);
 
-    const returnsRefunds = sum(completedReturns, (r) => r.refundAmount);
+    // Refunds settled against the counted (revenue) orders, split
+    // by door for the summary: completed returns first, the rest is
+    // gateway/other settlement. completedReturns/refundedOrders
+    // counts below stay informational window counts.
     const refundedOrders = orders.filter((o) => o.status === 'refunded');
-    const orderRefunds = sum(refundedOrders, orderLevelRefund);
-    const refundsTotal = round2(returnsRefunds + orderRefunds);
+    const returnsRefunds = sum(counted, (o) =>
+        Math.min(Number(o.returnsRefundedTotal) || 0, Number(o.total) || 0));
+    const refundsTotal = sum(counted, (o) => priorRefunded(o));
+    const orderRefunds = round2(Math.max(0, refundsTotal - returnsRefunds));
     const netRevenue = round2(grossRevenue - refundsTotal);
-    const averageOrderValue = counted.length ? round2(grossRevenue / counted.length) : 0;
+    const averageOrderValue = counted.length ? round2(netRevenue / counted.length) : 0;
 
     // ── Breakdown buckets ────────────────────────────────────────
     // Per-day while the period is short enough to read (≤ 62 days),
@@ -198,13 +189,8 @@ const computeReports = async (from, to) => {
             bucket.tax += Number(order.tax) || 0;
             bucket.shipping += Number(order.shippingCost) || 0;
             bucket.revenue += Number(order.total) || 0;
+            bucket.refunds += priorRefunded(order);
         }
-        if (order.status === 'refunded') bucket.refunds += orderLevelRefund(order);
-    }
-    for (const ret of completedReturns) {
-        const when = ret.completedAt || ret.updatedAt;
-        if (!when) continue;
-        bucketFor(dayInTimezone(when, storeTz)).refunds += Number(ret.refundAmount) || 0;
     }
     const breakdown = [...buckets.values()]
         // No $0 rows (Ahsan 2026-12-12): periods with no orders

@@ -9,6 +9,7 @@ const Setting = require('../models/Setting');
 const { NOT_DELETED } = require('../utils/softDelete');
 const { dayInTimezone, addDaysToDayKey, tzMidnightUtc } = require('../utils/storeTime');
 const { sendError } = require('../utils/apiError');
+const { isRevenueOrder, netRevenueOf, netRevenueFactor } = require('../utils/revenue');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const isDayKey = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDaysToDayKey(v, 0) === v;
 
@@ -48,22 +49,26 @@ function dailySeries(docs, tz, from, to, valueFn) {
   for (const d of docs) { const k = dayInTimezone(d.createdAt, tz); const e = map.get(k); if (e) { e.count += 1; e.value = round2(e.value + (valueFn ? valueFn(d) : 0)); } }
   return [...map.values()];
 }
-const counted = (o) => !['cancelled', 'refunded'].includes(o.status);
+// Revenue surfaces use THE paid/completed net definition
+// (utils/revenue.js); coupon redemption counting keeps the live-order
+// rule (a redemption counts while its order is live, paid or not).
+const counted = isRevenueOrder;
+const countedLive = (o) => !['cancelled', 'refunded'].includes(o.status);
 const wrap = (fn) => async (req, res) => { try { const w = await resolveWindow(req); if (w.error) return res.status(400).json({ message: w.error }); return await fn(req, res, w); } catch (e) { return sendError(res, e, 500); } };
 
 const ordersAnalytics = wrap(async (req, res, w) => {
   const orders = await Order.find({ ...w.filter, ...NOT_DELETED }).lean();
   const live = orders.filter(counted);
-  const revenue = round2(live.reduce((s, o) => s + (Number(o.total) || 0), 0));
+  const revenue = round2(live.reduce((s, o) => s + netRevenueOf(o), 0));
   const byStatus = {}; for (const o of orders) byStatus[o.status || 'unknown'] = (byStatus[o.status || 'unknown'] || 0) + 1;
   res.json({ range: { from: w.from, to: w.to }, kpis: { totalOrders: orders.length, totalRevenue: revenue, averageOrderValue: live.length ? round2(revenue / live.length) : 0 },
-    series: dailySeries(orders, w.tz, w.from, w.to, null).map((d) => { const dayOrders = orders.filter((o) => dayInTimezone(o.createdAt, w.tz) === d.date); return { date: d.date, orders: d.count, revenue: round2(dayOrders.filter(counted).reduce((s, o) => s + (Number(o.total) || 0), 0)) }; }),
+    series: dailySeries(orders, w.tz, w.from, w.to, null).map((d) => { const dayOrders = orders.filter((o) => dayInTimezone(o.createdAt, w.tz) === d.date); return { date: d.date, orders: d.count, revenue: round2(dayOrders.filter(counted).reduce((s, o) => s + netRevenueOf(o), 0)) }; }),
     breakdown: Object.entries(byStatus).map(([label, value]) => ({ label, value })) });
 });
 const productsAnalytics = wrap(async (req, res, w) => {
   const [products, orders] = await Promise.all([Product.find({ ...NOT_DELETED }).lean(), Order.find({ ...w.filter, ...NOT_DELETED }).lean()]);
   const qty = new Map(), rev = new Map();
-  for (const o of orders.filter(counted)) for (const it of o.items || []) { const k = String(it.product); qty.set(k, (qty.get(k) || 0) + (Number(it.quantity) || 0)); rev.set(k, round2((rev.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0))); }
+  for (const o of orders.filter(counted)) for (const it of o.items || []) { const k = String(it.product); qty.set(k, (qty.get(k) || 0) + (Number(it.quantity) || 0)); rev.set(k, round2((rev.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0) * netRevenueFactor(o))); }
   const nameOf = (id) => products.find((p) => String(p._id) === id)?.name || orders.flatMap(o=>o.items||[]).find(i=>String(i.product)===id)?.name || id;
   const top = (m) => [...m.entries()].map(([id, value]) => ({ label: nameOf(id), value })).sort((a, b) => b.value - a.value).slice(0, 8);
   let inStock = 0, low = 0, out = 0;
@@ -72,7 +77,7 @@ const productsAnalytics = wrap(async (req, res, w) => {
 });
 const customersAnalytics = wrap(async (req, res, w) => {
   const [all, inWin, orders] = await Promise.all([User.find({ role: 'Customer', ...NOT_DELETED }).lean(), User.find({ role: 'Customer', ...w.filter, ...NOT_DELETED }).lean(), Order.find({ ...NOT_DELETED }).lean()]);
-  const spend = new Map(); for (const o of orders.filter(counted)) spend.set(String(o.user), round2((spend.get(String(o.user)) || 0) + (Number(o.total) || 0)));
+  const spend = new Map(); for (const o of orders.filter(counted)) spend.set(String(o.user), round2((spend.get(String(o.user)) || 0) + netRevenueOf(o)));
   const nameOf = (id) => { const u = all.find((x) => String(x._id) === id); return u ? ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.email || id) : id; };
   res.json({ range: { from: w.from, to: w.to }, kpis: { totalCustomers: all.length, newCustomers: inWin.length }, series: dailySeries(inWin, w.tz, w.from, w.to, null), topCustomers: [...spend.entries()].map(([id, value]) => ({ label: nameOf(id), value })).sort((a, b) => b.value - a.value).slice(0, 8) });
 });
@@ -92,7 +97,7 @@ const catBrand = (kind) => wrap(async (req, res, w) => {
     for (const o of list.filter(counted)) for (const it of o.items || []) {
       const p = prodById.get(String(it.product)); if (!p?.[field]) continue;
       const k = String(p[field]);
-      sales.set(k, round2((sales.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0)));
+      sales.set(k, round2((sales.get(k) || 0) + (Number(it.price) || 0) * (Number(it.quantity) || 0) * netRevenueFactor(o)));
       units.set(k, (units.get(k) || 0) + (Number(it.quantity) || 0));
     }
     return { sales, units };
@@ -127,7 +132,7 @@ const catBrand = (kind) => wrap(async (req, res, w) => {
     for (const it of o.items || []) {
       const p = prodById.get(String(it.product)); if (!p?.[field]) continue;
       const label = nameOf(String(p[field]));
-      if (label in row) row[label] = round2(row[label] + (Number(it.price) || 0) * (Number(it.quantity) || 0));
+      if (label in row) row[label] = round2(row[label] + (Number(it.price) || 0) * (Number(it.quantity) || 0) * netRevenueFactor(o));
     }
   }
   const fastest = [...comparison].filter((r) => r.growth !== null && r.prevSales > 0).sort((a, b) => b.growth - a.growth)[0] || null;
@@ -148,7 +153,7 @@ const catBrand = (kind) => wrap(async (req, res, w) => {
 });
 const couponsAnalytics = wrap(async (req, res, w) => {
   const [coupons, orders] = await Promise.all([Coupon.find({ ...NOT_DELETED }).lean(), Order.find({ ...w.filter, coupon: { $ne: null }, ...NOT_DELETED }).lean()]);
-  const live = orders.filter(counted);
+  const live = orders.filter(countedLive);
   res.json({ range: { from: w.from, to: w.to }, kpis: { activeCoupons: coupons.filter((c) => c.isActive !== false).length, totalCoupons: coupons.length, totalDiscount: round2(live.reduce((s, o) => s + (Number(o.discount) || 0), 0)), redemptions: live.length },
     series: dailySeries(live, w.tz, w.from, w.to, null), discountSeries: dailySeries(live, w.tz, w.from, w.to, (o) => Number(o.discount) || 0) });
 });
