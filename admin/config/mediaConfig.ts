@@ -45,11 +45,15 @@ const formatSize = (bytes?: number): string => {
 };
 
 const displayName = (media: MediaItem): string =>
-  media.originalName || media.filename || "Untitled file";
+  // Media name never shows an extension (Ahsan 2026-12-12).
+  (media.title || media.originalName || media.filename || "Untitled file").replace(
+    /\.(jpe?g|png|webp|avif|gif|svg)$/i,
+    "",
+  );
 
 /** The alt a media item is shown with: its written alt, else its name. */
 const effectiveAlt = (media: MediaItem): string =>
-  media.altText || media.originalName || media.filename || "";
+  (media.altText || media.originalName || media.filename || "").replace(/\.(jpe?g|png|webp|avif|gif|svg)$/i, "");
 
 const dimensionsText = (media: MediaItem): string =>
   media.dimensions?.width && media.dimensions?.height

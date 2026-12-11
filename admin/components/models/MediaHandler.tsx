@@ -71,6 +71,12 @@ export interface ImageOptimization {
   format: "webp" | "jpeg" | "png" | "original";
 }
 
+/** Media name + alt text never show an extension (Ahsan
+ *  2026-12-12) — strip a trailing image extension for display
+ *  and for what gets saved. */
+export const stripMediaExtension = (name?: string | null): string =>
+  String(name || "").replace(/\.(jpe?g|png|webp|avif|gif|svg)$/i, "");
+
 export interface MediaItem {
   id?: number | string;
   _id?: string;
@@ -296,8 +302,8 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
         setMediaList([
           {
             id: initialData._id || initialData.id || Date.now(),
-            title: initialData.title || initialData.name || "",
-            altText: initialData.altText || "",
+            title: stripMediaExtension(initialData.title || initialData.name || ""),
+            altText: stripMediaExtension(initialData.altText || ""),
             caption: initialData.caption || "",
             description: initialData.description || "",
             dimensions: initialData.dimensions || "N/A",
@@ -608,7 +614,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
       const newItem: MediaItem = {
         id: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
         file,
-        title: file.name,
+        title: stripMediaExtension(file.name),
         altText: file.name.split(".")[0].replace(/[-_]/g, " "),
         caption: "",
         description: "",
