@@ -177,8 +177,8 @@ describe('media optimization state', () => {
         expect(res.status).toBe(200);
         expect(res.body.originalName).toBe('cat-snacks-beverages.webp');
         expect(res.body.filename).toBe('cat-snacks-beverages.webp');
-        expect(res.body.title).toBe('cat-snacks-beverages.webp');
-        expect(res.body.altText).toBe('cat-snacks-beverages.webp');
+        expect(res.body.title).toBe('cat-snacks-beverages');
+        expect(res.body.altText).toBe('cat-snacks-beverages');
     });
 
     test('the endpoint requires a staff token', async () => {
