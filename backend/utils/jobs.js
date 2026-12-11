@@ -42,43 +42,94 @@ const enqueueJob = async (type, payload = {}, options = {}) => {
     });
 };
 
+// A claimed job's lease: a runner that dies mid-job leaves it
+// 'running'; after this long another runner may reclaim it.
+const CLAIM_LEASE_MS = 30 * 60 * 1000;
+
 const runDueJobs = async (limit = 20) => {
-    const due = await Job.find({
-        status: 'pending',
-        runAt: { $lte: new Date() },
-    })
-        .sort({ runAt: 1 })
-        .limit(limit);
     let done = 0;
     let failed = 0;
     let retried = 0;
-    for (const job of due) {
-        job.status = 'running';
-        job.attempts += 1;
-        await job.save();
+    let processed = 0;
+    for (let i = 0; i < limit; i += 1) {
+        // ATOMIC CLAIM: one conditional findOneAndUpdate moves a due
+        // pending job (or an expired-lease running job) to running
+        // under a fresh claim token. Two cron invocations racing can
+        // never both claim the same job — the loser's query simply
+        // matches the next job or nothing.
+        const now = new Date();
+        const claimToken = require('crypto').randomBytes(16).toString('hex');
+        // eslint-disable-next-line no-await-in-loop
+        const job = await Job.findOneAndUpdate(
+            {
+                runAt: { $lte: now },
+                $or: [
+                    { status: 'pending' },
+                    {
+                        status: 'running',
+                        $or: [
+                            { claimedAt: { $lt: new Date(now.getTime() - CLAIM_LEASE_MS) } },
+                            { claimedAt: null },
+                        ],
+                    },
+                ],
+            },
+            {
+                $set: { status: 'running', claimToken, claimedAt: now },
+                $inc: { attempts: 1 },
+            },
+            { sort: { runAt: 1 }, new: true },
+        );
+        if (!job) break;
+        processed += 1;
+        let outcome;
         try {
-            await handlers[job.type](job.payload || {});
-            job.status = 'done';
-            job.finishedAt = new Date();
-            job.lastError = '';
+            const handler = handlers[job.type];
+            if (!handler) throw new Error(`Unknown job type: ${job.type}`);
+            // eslint-disable-next-line no-await-in-loop
+            await handler(job.payload || {});
+            outcome = {
+                status: 'done',
+                finishedAt: new Date(),
+                lastError: '',
+                claimToken: '',
+                claimedAt: null,
+            };
             done += 1;
         } catch (error) {
-            job.lastError = String(error.message || error).slice(0, 500);
+            const message = String(error.message || error).slice(0, 500);
             if (job.attempts >= job.maxAttempts) {
-                job.status = 'failed';
-                job.finishedAt = new Date();
+                outcome = {
+                    status: 'failed',
+                    finishedAt: new Date(),
+                    lastError: message,
+                    claimToken: '',
+                    claimedAt: null,
+                };
                 failed += 1;
             } else {
-                job.status = 'pending';
-                job.runAt = new Date(
-                    Date.now() + job.attempts * job.attempts * 5 * 60 * 1000,
-                );
+                outcome = {
+                    status: 'pending',
+                    runAt: new Date(
+                        Date.now() + job.attempts * job.attempts * 5 * 60 * 1000,
+                    ),
+                    lastError: message,
+                    claimToken: '',
+                    claimedAt: null,
+                };
                 retried += 1;
             }
         }
-        await job.save();
+        // Only the claim owner may record the outcome: if the lease
+        // expired and another runner reclaimed the job meanwhile,
+        // this write matches nothing instead of clobbering theirs.
+        // eslint-disable-next-line no-await-in-loop
+        await Job.updateOne(
+            { _id: job._id, claimToken },
+            { $set: outcome },
+        );
     }
-    return { processed: due.length, done, failed, retried };
+    return { processed, done, failed, retried };
 };
 
-module.exports = { enqueueJob, runDueJobs, handlers };
+module.exports = { enqueueJob, runDueJobs, handlers, CLAIM_LEASE_MS };

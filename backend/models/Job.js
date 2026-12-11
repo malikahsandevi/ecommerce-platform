@@ -19,6 +19,12 @@ const jobSchema = new mongoose.Schema(
         attempts: { type: Number, default: 0 },
         maxAttempts: { type: Number, default: 3 },
         lastError: { type: String, default: '' },
+        // Atomic-claim lease: the runner that claimed the job stamps
+        // a random token + time; only that token may write the
+        // outcome, and a 'running' job whose lease expired (the
+        // runner died) becomes claimable again.
+        claimToken: { type: String, default: '' },
+        claimedAt: { type: Date, default: null },
         finishedAt: { type: Date, default: null },
     },
     { timestamps: true },

@@ -17,6 +17,8 @@ const Return = require('./Return');
 const ErrorLog = require('./ErrorLog');
 const StockReservation = require('./StockReservation');
 const NewsletterSubscriber = require('./NewsletterSubscriber');
+const Job = require('./Job');
+const MediaUploadClaim = require('./MediaUploadClaim');
 
 module.exports = {
   User,
@@ -36,5 +38,7 @@ module.exports = {
   Return,
   ErrorLog,
   StockReservation,
-  NewsletterSubscriber
+  NewsletterSubscriber,
+  Job,
+  MediaUploadClaim
 };

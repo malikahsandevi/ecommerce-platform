@@ -356,3 +356,98 @@ describe('6. product import SSRF guard', () => {
         expect(product.images || []).toEqual([]);
     });
 });
+
+describe('7. backup completeness and atomicity', () => {
+    test('backup carries new sections with checksum; tampered file refused; restore works', async () => {
+        const Job = require('../models/Job');
+        const ErrorLog = require('../models/ErrorLog');
+        await NewsletterSubscriber.updateOne({ email: 'sub@test.local' }, { $set: { active: true } }, { upsert: true });
+        await Job.create({ type: 'cleanup-reservations', status: 'pending', runAt: new Date(Date.now() + 3600e3) });
+        await ErrorLog.create({ fingerprint: 'hardb-fp', message: 'boom' });
+
+        const created = await api().post('/api/settings/backup').set(bearer(sa))
+            .send({ securityPassword: seedIds().password });
+        expect(created.status).toBe(200);
+        const payload = JSON.parse(created.text);
+        expect(payload.checksum).toMatch(/^[a-f0-9]{64}$/);
+        expect(payload.counts.newsletterSubscribers).toBe(payload.data.newsletterSubscribers.length);
+        expect(payload.data.newsletterSubscribers.map((s) => s.email)).toContain('sub@test.local');
+        expect(payload.data.errorLogs.map((e) => e.fingerprint)).toContain('hardb-fp');
+        expect(payload.data.jobs.length).toBeGreaterThan(0);
+
+        // Tamper: checksum must refuse before anything changes.
+        const tampered = JSON.parse(created.text);
+        tampered.data.products = [];
+        const refused = await api().post('/api/settings/backup/restore').set(bearer(sa))
+            .send({ backup: tampered, securityPassword: seedIds().password });
+        expect(refused.status).toBe(400);
+        expect(refused.body.message).toMatch(/checksum/);
+        expect(await Product.countDocuments({})).toBeGreaterThan(0);
+
+        // Clean restore of the same file succeeds (transactional path).
+        const restored = await api().post('/api/settings/backup/restore').set(bearer(sa))
+            .send({ backup: payload, securityPassword: seedIds().password });
+        expect(restored.status).toBe(200);
+        expect(restored.body.counts.newsletterSubscribers).toBe(payload.data.newsletterSubscribers.length);
+        expect(restored.body.counts.jobs).toBe(payload.data.jobs.length);
+        expect(await NewsletterSubscriber.countDocuments({ email: 'sub@test.local' })).toBe(1);
+    });
+
+    test('legacy backup without new sections still restores and reports them', async () => {
+        const { buildBackupPayload } = require('../controllers/backupController');
+        const { payload } = await buildBackupPayload();
+        delete payload.checksum;
+        delete payload.counts;
+        delete payload.data.newsletterSubscribers;
+        delete payload.data.errorLogs;
+        delete payload.data.jobs;
+        const restored = await api().post('/api/settings/backup/restore').set(bearer(sa))
+            .send({ backup: payload, securityPassword: seedIds().password });
+        expect(restored.status).toBe(200);
+        expect(restored.body.notInBackup).toEqual(
+            expect.arrayContaining(['newsletterSubscribers', 'errorLogs', 'jobs']),
+        );
+        // Left untouched, not cleared.
+        expect(await NewsletterSubscriber.countDocuments({ email: 'sub@test.local' })).toBe(1);
+    });
+});
+
+describe('8. jobs double-run lock', () => {
+    test('concurrent runners claim each job once; stale lease is reclaimable', async () => {
+        const Job = require('../models/Job');
+        const { runDueJobs, handlers } = require('../utils/jobs');
+        await Job.deleteMany({});
+        let runs = 0;
+        handlers['hardb-count'] = async () => {
+            runs += 1;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        };
+        try {
+            await Job.create({ type: 'hardb-count', status: 'pending', runAt: new Date(Date.now() - 1000) });
+            const [a, b] = await Promise.all([runDueJobs(5), runDueJobs(5)]);
+            expect(runs).toBe(1);
+            expect(a.processed + b.processed).toBe(1);
+            const job = await Job.findOne({ type: 'hardb-count' }).lean();
+            expect(job.status).toBe('done');
+            expect(job.attempts).toBe(1);
+
+            // A running job with a fresh lease is NOT reclaimed...
+            await Job.create({
+                type: 'hardb-count', status: 'running', runAt: new Date(Date.now() - 1000),
+                claimToken: 'other-runner', claimedAt: new Date(),
+            });
+            const fresh = await runDueJobs(5);
+            expect(fresh.processed).toBe(0);
+            expect(runs).toBe(1);
+            // ...but an expired lease is.
+            await Job.updateOne({ claimToken: 'other-runner' }, {
+                $set: { claimedAt: new Date(Date.now() - 31 * 60 * 1000) },
+            });
+            const stale = await runDueJobs(5);
+            expect(stale.processed).toBe(1);
+            expect(runs).toBe(2);
+        } finally {
+            delete handlers['hardb-count'];
+        }
+    });
+});
