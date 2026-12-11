@@ -159,6 +159,7 @@ export interface MediaItem {
     attemptedSize?: number;
     attemptedWidth?: number;
     attemptedHeight?: number;
+    quality?: number;
   };
 }
 
@@ -840,6 +841,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
                   filename:
                     String(uploaded.public_id || "").split("/").pop() ||
                     undefined,
+                  optimizationQuality: processed.quality,
                 },
               );
               itemToSave = {
@@ -902,6 +904,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
                 originalFormat: file.type.split("/")[1] || undefined,
                 originalWidth: processed.sourceWidth,
                 originalHeight: processed.sourceHeight,
+                quality: processed.quality,
               };
               file = new File([blob], processedNameFor(file.name, mime), {
                 type: mime,
@@ -913,6 +916,7 @@ const MediaHandlerModal: React.FC<MediaHandlerModalProps> = ({
                 attemptedSize: blob.size,
                 attemptedWidth: processed.width,
                 attemptedHeight: processed.height,
+                quality: processed.quality,
               };
             }
           }

@@ -133,6 +133,32 @@ describe('media optimization state', () => {
         expect(res.body.optimization.convertedHeight).toBe(1200);
     });
 
+    test('mark-optimal appends a history entry with quality and method', async () => {
+        const media = await makeMedia({ size: 380000, extension: 'jpg' });
+        const res = await api()
+            .put(`/api/media/${media._id}/optimization`)
+            .set(bearer(saToken))
+            .send({
+                status: 'optimal',
+                attemptedFormat: 'webp',
+                attemptedSize: 395000,
+                attemptedWidth: 1600,
+                attemptedHeight: 1200,
+                quality: 0.82,
+            });
+        expect(res.status).toBe(200);
+        expect(res.body.optimization.quality).toBe(0.82);
+        expect(res.body.optimization.method).toBe('browser');
+        expect(Array.isArray(res.body.optimizationHistory)).toBe(true);
+        expect(res.body.optimizationHistory).toHaveLength(1);
+        const entry = res.body.optimizationHistory[0];
+        expect(entry.status).toBe('optimal');
+        expect(entry.originalFormat).toBe('jpg');
+        expect(entry.convertedFormat).toBe('webp');
+        expect(entry.quality).toBe(0.82);
+        expect(entry.at).toBeTruthy();
+    });
+
     test('the endpoint requires a staff token', async () => {
         const media = await makeMedia();
         const res = await api()

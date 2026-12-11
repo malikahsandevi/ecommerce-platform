@@ -887,6 +887,7 @@ export const mediaService = {
   markOptimal: async (
     id: string,
     attempted?: { format: string; size: number; width: number; height: number },
+    quality?: number,
   ) => {
     const res = await apiClient.put(`/media/${id}/optimization`, {
       status: 'optimal',
@@ -898,6 +899,7 @@ export const mediaService = {
             attemptedHeight: attempted.height,
           }
         : {}),
+      ...(quality ? { quality } : {}),
     });
     return res.data;
   },
@@ -920,6 +922,8 @@ export const mediaService = {
       format?: string;
       dimensions?: { width?: number; height?: number };
       filename?: string;
+      /** Encoder quality that produced the replacement (0–1). */
+      optimizationQuality?: number;
     },
   ) => {
     const res = await apiClient.put(`/media/${id}/file`, facts);

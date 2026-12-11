@@ -66,7 +66,7 @@ const formatWord = (format: string): string => {
       : word.toUpperCase();
 };
 
-const OPTIMIZABLE_MIMES = ["image/jpeg", "image/png", "image/webp"];
+const OPTIMIZABLE_MIMES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
 const SpinLoader = () => <Loader2 className="h-4 w-4 shrink-0 animate-spin" />;
 
@@ -248,6 +248,61 @@ export default function MediaOptimizationSection({
             )}
           </div>
         )}
+        {Array.isArray(record.optimizationHistory) &&
+          record.optimizationHistory.length > 0 && (
+            <div className="mt-4 border-t border-dashed border-[var(--border)] pt-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                {t("Optimization history")}
+              </p>
+              <ul className="mt-2 flex flex-col gap-2">
+                {[...record.optimizationHistory]
+                  .reverse()
+                  .map((entry: Record<string, unknown>, index: number) => (
+                    <li
+                      key={index}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+                    >
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          entry.status === "optimized"
+                            ? "bg-emerald-500/10 text-emerald-600"
+                            : "bg-[var(--background)] text-[var(--text-soft)]"
+                        }`}
+                      >
+                        {entry.status === "optimized"
+                          ? `${t("Optimized")} −${entry.savedPercent ?? 0}%`
+                          : t("Already optimal")}
+                      </span>
+                      <span className="text-[var(--text-muted)] line-through">
+                        {fileFacts(
+                          entry.originalFormat as string,
+                          entry.originalSize as number,
+                          entry.originalWidth as number,
+                          entry.originalHeight as number,
+                        )}
+                      </span>
+                      <ArrowRight size={12} className="shrink-0 text-[var(--text-muted)]" />
+                      <span className="font-medium text-[var(--text)]">
+                        {fileFacts(
+                          entry.convertedFormat as string,
+                          entry.convertedSize as number,
+                          entry.convertedWidth as number,
+                          entry.convertedHeight as number,
+                        )}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {typeof entry.quality === "number"
+                          ? `${t("Quality")} ${Math.round(entry.quality * 100)} · `
+                          : ""}
+                        {entry.at
+                          ? new Date(entry.at as string).toLocaleDateString()
+                          : ""}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
       </DetailSectionCard>
     </section>
   );

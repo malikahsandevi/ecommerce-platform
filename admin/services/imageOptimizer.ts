@@ -210,12 +210,16 @@ export async function optimizeExistingMedia(record: {
     const processed = await canvasProcessImage(file, LIBRARY_TARGET_MIME);
     if (!processed) return { outcome: "failed" };
     if (processed.blob.size >= file.size) {
-      const updated = await mediaService.markOptimal(id, {
-        format: LIBRARY_TARGET_MIME.split("/")[1] || "webp",
-        size: processed.blob.size,
-        width: processed.width,
-        height: processed.height,
-      });
+      const updated = await mediaService.markOptimal(
+        id,
+        {
+          format: LIBRARY_TARGET_MIME.split("/")[1] || "webp",
+          size: processed.blob.size,
+          width: processed.width,
+          height: processed.height,
+        },
+        processed.quality,
+      );
       return { outcome: "optimal", record: updated };
     }
     const optimizedFile = new File(
@@ -240,6 +244,7 @@ export async function optimizeExistingMedia(record: {
           ? { width: uploaded.width, height: uploaded.height }
           : undefined,
       filename: String(uploaded.public_id || "").split("/").pop() || undefined,
+      optimizationQuality: processed.quality,
     });
     return {
       outcome: "optimized",
@@ -250,3 +255,393 @@ export async function optimizeExistingMedia(record: {
     return { outcome: "failed" };
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Image Optimization Studio engine: analysis + settings-driven       */
+/* processing. The panel/library pipeline above is the Auto preset    */
+/* of this same engine (WebP, ladder quality, 2560px cap).            */
+/* ------------------------------------------------------------------ */
+
+export type OutputFormat = "webp" | "avif" | "jpeg" | "png" | "original";
+export type QualityMode = "auto" | "high" | "balanced" | "maximum" | "custom";
+export type DimensionMode = "original" | "max-edge" | "custom";
+
+export interface OptimizeSettings {
+  format: OutputFormat;
+  qualityMode: QualityMode;
+  /** 1–100, used when qualityMode is 'custom'. */
+  customQuality: number;
+  dimensionMode: DimensionMode;
+  /** Long-edge cap in px when dimensionMode is 'max-edge'. */
+  maxLongEdge: number;
+  customWidth?: number;
+  customHeight?: number;
+  lockAspect: boolean;
+  /** Keep the alpha channel when the output format supports it.
+   *  Off (or JPEG output) flattens transparency onto white. */
+  preserveTransparency: boolean;
+}
+
+export const DEFAULT_SETTINGS: OptimizeSettings = {
+  format: "webp",
+  qualityMode: "auto",
+  customQuality: 82,
+  dimensionMode: "max-edge",
+  maxLongEdge: MAX_DIMENSION,
+  lockAspect: true,
+  preserveTransparency: true,
+};
+
+/** Fixed quality each preset encodes at (Auto walks the ladder). */
+export const QUALITY_PRESETS: Record<Exclude<QualityMode, "auto" | "custom">, number> = {
+  high: 0.9,
+  balanced: 0.82,
+  maximum: 0.72,
+};
+
+export const FORMAT_MIME_MAP: Record<Exclude<OutputFormat, "original">, string> = {
+  webp: "image/webp",
+  avif: "image/avif",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+
+export const targetMimeForSettings = (
+  file: File,
+  settings: OptimizeSettings,
+): string =>
+  settings.format === "original"
+    ? file.type
+    : FORMAT_MIME_MAP[settings.format];
+
+/** Formats whose encode keeps an alpha channel. */
+export const ALPHA_FORMATS = ["image/webp", "image/avif", "image/png"];
+
+let avifSupportCache: Promise<boolean> | null = null;
+/**
+ * Whether THIS browser can encode AVIF through canvas. Chrome can;
+ * others may silently fall back to PNG — the blob type tells the
+ * truth, so we test once and the UI disables AVIF honestly when the
+ * encoder is missing (no multi-megabyte WASM encoder shipped for a
+ * format the storefront does not require).
+ */
+export const avifEncodeSupported = (): Promise<boolean> => {
+  if (!avifSupportCache) {
+    avifSupportCache = new Promise((resolve) => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 2;
+        canvas.toBlob(
+          (blob) => resolve(blob?.type === "image/avif"),
+          "image/avif",
+          0.8,
+        );
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+  return avifSupportCache;
+};
+
+export interface ImageAnalysis {
+  name: string;
+  mimeType: string;
+  extension: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  /** Reduced "4:3" form. */
+  aspectRatio: string;
+  orientation: "landscape" | "portrait" | "square";
+  /** null when it cannot be determined (e.g. undecodable). */
+  hasTransparency: boolean | null;
+  animated: boolean;
+  /** Only where reliably detectable — never invented. */
+  category: "photo" | "transparent graphic" | "graphic" | "animated" | "vector" | "image";
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/** Animation detection from the file's own header bytes. */
+const detectAnimated = async (file: File): Promise<boolean> => {
+  try {
+    const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+    const text = new TextDecoder("latin1").decode(head);
+    if (file.type === "image/gif") {
+      // More than one image descriptor (0x2C) after the header.
+      let count = 0;
+      for (let i = 13; i < head.length; i += 1) {
+        if (head[i] === 0x2c) count += 1;
+        if (count > 1) return true;
+      }
+      return text.includes("NETSCAPE2.0");
+    }
+    if (file.type === "image/webp") return text.includes("ANIM");
+    if (file.type === "image/png") return text.includes("acTL");
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Analyzes an image WITHOUT modifying it: real dimensions from the
+ * decoder, transparency from an actual alpha scan of a downscaled
+ * copy, animation from header bytes. Nothing is estimated.
+ */
+export const analyzeImage = async (
+  file: File,
+): Promise<ImageAnalysis | null> => {
+  const animated = await detectAnimated(file);
+  const extension = (file.name.split(".").pop() || "").toLowerCase();
+  const base = {
+    name: file.name,
+    mimeType: file.type || "unknown",
+    extension,
+    sizeBytes: file.size,
+    animated,
+  };
+  if (file.type === "image/svg+xml") {
+    return {
+      ...base,
+      width: 0,
+      height: 0,
+      aspectRatio: "—",
+      orientation: "square",
+      hasTransparency: true,
+      category: "vector",
+    };
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    let hasTransparency: boolean | null = null;
+    if (ALPHA_FORMATS.includes(file.type) || file.type === "image/gif") {
+      const scale = Math.min(1, 256 / Math.max(width, height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        hasTransparency = false;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] < 255) {
+            hasTransparency = true;
+            break;
+          }
+        }
+      }
+    } else {
+      hasTransparency = false;
+    }
+    bitmap.close();
+    const divisor = gcd(width, height) || 1;
+    return {
+      ...base,
+      width,
+      height,
+      aspectRatio: `${width / divisor}:${height / divisor}`,
+      orientation:
+        width > height ? "landscape" : height > width ? "portrait" : "square",
+      hasTransparency,
+      category: animated
+        ? "animated"
+        : hasTransparency
+          ? "transparent graphic"
+          : file.type === "image/jpeg" || file.type === "image/avif"
+            ? "photo"
+            : file.type === "image/png" || file.type === "image/webp"
+              ? "graphic"
+              : "image",
+    };
+  } catch {
+    return null;
+  }
+};
+
+/** Output dimensions for the settings — never upscales. */
+export const outputDimensions = (
+  width: number,
+  height: number,
+  settings: OptimizeSettings,
+): { width: number; height: number } => {
+  if (settings.dimensionMode === "original") return { width, height };
+  if (settings.dimensionMode === "max-edge") {
+    const scale = Math.min(1, settings.maxLongEdge / Math.max(width, height));
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)),
+    };
+  }
+  const targetW = settings.customWidth || width;
+  const targetH = settings.customHeight || height;
+  if (settings.lockAspect) {
+    const scale = Math.min(1, targetW / width, targetH / height);
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)),
+    };
+  }
+  return {
+    width: Math.max(1, Math.min(width, targetW)),
+    height: Math.max(1, Math.min(height, targetH)),
+  };
+};
+
+export interface StudioProcessResult extends ProcessedImage {
+  targetMime: string;
+  /** Quality that produced the blob (undefined for PNG). */
+  qualityUsed?: number;
+  /** True when the result is smaller and may be saved. */
+  smaller: boolean;
+}
+
+/**
+ * Main-thread processing (the worker path below mirrors this).
+ * Fixed quality presets encode once at that quality — the result may
+ * be larger, and the caller then rejects it with the attempt shown.
+ * Auto walks the ladder for the highest quality that shrinks.
+ */
+const processOnMainThread = async (
+  file: File,
+  settings: OptimizeSettings,
+): Promise<StudioProcessResult | null> => {
+  const targetMime = targetMimeForSettings(file, settings);
+  try {
+    const bitmap = await createImageBitmap(file);
+    const out = outputDimensions(bitmap.width, bitmap.height, settings);
+    const canvas = document.createElement("canvas");
+    canvas.width = out.width;
+    canvas.height = out.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return null;
+    }
+    const flatten =
+      targetMime === "image/jpeg" ||
+      !settings.preserveTransparency ||
+      !ALPHA_FORMATS.includes(targetMime);
+    if (flatten) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const sourceWidth = bitmap.width;
+    const sourceHeight = bitmap.height;
+    bitmap.close();
+
+    const encode = (quality?: number): Promise<Blob | null> =>
+      new Promise((done) => canvas.toBlob(done, targetMime, quality));
+    const base = {
+      sourceWidth,
+      sourceHeight,
+      width: out.width,
+      height: out.height,
+      targetMime,
+    };
+
+    if (targetMime === "image/png") {
+      const blob = await encode();
+      return blob
+        ? { blob, ...base, smaller: blob.size < file.size }
+        : null;
+    }
+    if (settings.qualityMode !== "auto") {
+      const quality =
+        settings.qualityMode === "custom"
+          ? Math.min(100, Math.max(1, settings.customQuality)) / 100
+          : QUALITY_PRESETS[settings.qualityMode];
+      const blob = await encode(quality);
+      return blob
+        ? {
+            blob,
+            ...base,
+            quality,
+            qualityUsed: quality,
+            smaller: blob.size < file.size,
+          }
+        : null;
+    }
+    let smallest: StudioProcessResult | null = null;
+    for (const quality of QUALITY_LADDER) {
+      const blob = await encode(quality);
+      if (!blob) continue;
+      const result: StudioProcessResult = {
+        blob,
+        ...base,
+        quality,
+        qualityUsed: quality,
+        smaller: blob.size < file.size,
+      };
+      if (!smallest || blob.size < smallest.blob.size) smallest = result;
+      if (result.smaller) return result;
+    }
+    return smallest;
+  } catch {
+    return null;
+  }
+};
+
+/* Web Worker path: decoding + encoding a 8000px image on the main
+ * thread freezes the admin; the worker (OffscreenCanvas) keeps the
+ * UI alive. Any worker failure falls back to the main thread. */
+let optimizerWorker: Worker | null = null;
+let workerBroken = false;
+let workerSeq = 0;
+const workerPending = new Map<
+  number,
+  { resolve: (r: StudioProcessResult | null) => void; file: File; settings: OptimizeSettings }
+>();
+
+const getOptimizerWorker = (): Worker | null => {
+  if (workerBroken || typeof Worker === "undefined") return null;
+  if (!optimizerWorker) {
+    try {
+      optimizerWorker = new Worker(
+        new URL("./optimizer.worker.ts", import.meta.url),
+        { type: "module" },
+      );
+      optimizerWorker.onmessage = (event: MessageEvent) => {
+        const { id, result } = event.data || {};
+        const pending = workerPending.get(id);
+        if (!pending) return;
+        workerPending.delete(id);
+        pending.resolve(result ?? null);
+      };
+      optimizerWorker.onerror = () => {
+        workerBroken = true;
+        const pending = [...workerPending.values()];
+        workerPending.clear();
+        pending.forEach((p) =>
+          processOnMainThread(p.file, p.settings).then(p.resolve),
+        );
+      };
+    } catch {
+      workerBroken = true;
+      return null;
+    }
+  }
+  return optimizerWorker;
+};
+
+/**
+ * Processes one image with the Studio settings. Never throws;
+ * null means processing failed (the caller shows a retry).
+ */
+export const processImageWithSettings = async (
+  file: File,
+  settings: OptimizeSettings,
+): Promise<StudioProcessResult | null> => {
+  const worker = getOptimizerWorker();
+  if (!worker) return processOnMainThread(file, settings);
+  const id = (workerSeq += 1);
+  return new Promise((resolve) => {
+    workerPending.set(id, { resolve, file, settings });
+    worker.postMessage({ id, file, settings });
+  });
+};

@@ -161,8 +161,37 @@ const mediaSchema = new mongoose.Schema({
       convertedWidth: { type: Number },
       convertedHeight: { type: Number },
       savedPercent: { type: Number },
+      // Encoder quality that produced the converted file (0–1) and
+      // where processing ran ('browser' — the Studio/panel pipeline).
+      quality: { type: Number },
+      method: { type: String },
       at: { type: Date, default: Date.now }
     }, { _id: false }),
+    default: undefined
+  },
+
+  // Every optimizer run against this record, newest last (capped in
+  // routes/media.js). Entries carry the same verified facts as
+  // `optimization` above — never client-claimed sizes. Records from
+  // before history existed simply have an empty list; the admin
+  // shows the latest outcome from `optimization` and invents no
+  // past runs.
+  optimizationHistory: {
+    type: [new mongoose.Schema({
+      status: { type: String, enum: ['optimized', 'optimal'], required: true },
+      originalSize: { type: Number },
+      originalFormat: { type: String },
+      originalWidth: { type: Number },
+      originalHeight: { type: Number },
+      convertedSize: { type: Number },
+      convertedFormat: { type: String },
+      convertedWidth: { type: Number },
+      convertedHeight: { type: Number },
+      savedPercent: { type: Number },
+      quality: { type: Number },
+      method: { type: String },
+      at: { type: Date, default: Date.now }
+    }, { _id: false })],
     default: undefined
   },
   

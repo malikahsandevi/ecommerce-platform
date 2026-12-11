@@ -167,6 +167,7 @@ const ALLOWED_MIME_TYPES = [
     'image/png',
     'image/gif',
     'image/webp',
+    'image/avif',
     'image/svg+xml',
     'video/mp4',
     'video/mov',
@@ -503,6 +504,22 @@ const cleanDimension = (value) => {
     const n = Math.round(Number(value));
     return Number.isFinite(n) && n > 0 && n <= 100000 ? n : undefined;
 };
+const cleanQuality = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 && n <= 1 ? Math.round(n * 100) / 100 : undefined;
+};
+// Appends one verified optimizer run to the record's history
+// (newest last, capped — the detail view shows recent runs, the
+// full audit trail is not a storage product).
+const HISTORY_CAP = 20;
+const appendOptimizationHistory = (media, entry) => {
+    if (!entry) return;
+    const history = Array.isArray(media.optimizationHistory)
+        ? media.optimizationHistory
+        : [];
+    history.push(entry);
+    media.optimizationHistory = history.slice(-HISTORY_CAP);
+};
 const optimizationForRegister = (claim, resource) => {
     if (!claim || typeof claim !== 'object') return undefined;
     const storedBytes = resource?.bytes || 0;
@@ -520,6 +537,8 @@ const optimizationForRegister = (claim, resource) => {
                 convertedWidth: cleanDimension(resource.width),
                 convertedHeight: cleanDimension(resource.height),
                 savedPercent: Math.round((1 - storedBytes / originalSize) * 100),
+                quality: cleanQuality(claim.quality),
+                method: 'browser',
                 at: new Date(),
             };
         }
@@ -542,6 +561,8 @@ const optimizationForRegister = (claim, resource) => {
             convertedWidth: cleanDimension(claim.attemptedWidth),
             convertedHeight: cleanDimension(claim.attemptedHeight),
             savedPercent: 0,
+            quality: cleanQuality(claim.quality),
+            method: 'browser',
             at: new Date(),
         };
     }
@@ -694,6 +715,10 @@ router.post('/register', protect, requireStaff, requirePermission('Media', 'crea
             // that the verified size backs up (see the helper above).
             optimization: optimizationForRegister(optimizationClaim, resource),
         });
+        if (media.optimization) {
+            appendOptimizationHistory(media, media.optimization.toObject());
+            await media.save();
+        }
 
         res.status(201).json(media);
     } catch (error) {
@@ -886,7 +911,7 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
         const media = await Media.findOne({ _id: req.params.id, ...NOT_DELETED });
         if (!media) return res.status(404).json({ message: 'Not found' });
 
-        const { publicId, size, mimeType, format, dimensions, filename, cloudName, entry: entrySlug } = req.body || {};
+        const { publicId, size, mimeType, format, dimensions, filename, cloudName, entry: entrySlug, optimizationQuality } = req.body || {};
         if (!publicId || typeof publicId !== 'string') {
             return res.status(400).json({ message: 'The new file publicId is required.' });
         }
@@ -1030,8 +1055,29 @@ router.put('/:id/file', protect, requirePermission('Media', 'edit'), async (req,
                 savedPercent: Math.round(
                     (1 - media.size / (keepPrevOriginal ? prev.originalSize : oldSize)) * 100,
                 ),
+                quality: cleanQuality(optimizationQuality),
+                method: 'browser',
                 at: new Date(),
             };
+            // History records THIS run's actual conversion (the file
+            // that was replaced → the file now stored), while the
+            // headline outcome above keeps measuring against the
+            // true original.
+            appendOptimizationHistory(media, {
+                status: 'optimized',
+                originalSize: oldSize,
+                originalFormat: cleanFormat(oldExtension),
+                originalWidth: cleanDimension(oldDimensions?.width),
+                originalHeight: cleanDimension(oldDimensions?.height),
+                convertedSize: media.size,
+                convertedFormat: cleanFormat(media.extension),
+                convertedWidth: cleanDimension(media.dimensions?.width),
+                convertedHeight: cleanDimension(media.dimensions?.height),
+                savedPercent: Math.round((1 - media.size / oldSize) * 100),
+                quality: cleanQuality(optimizationQuality),
+                method: 'browser',
+                at: new Date(),
+            });
         }
         await media.save();
 
@@ -1115,8 +1161,11 @@ router.put('/:id/optimization', protect, requirePermission('Media', 'edit'), asy
                 convertedWidth: cleanDimension(req.body?.attemptedWidth),
                 convertedHeight: cleanDimension(req.body?.attemptedHeight),
                 savedPercent: 0,
+                quality: cleanQuality(req.body?.quality),
+                method: 'browser',
                 at: new Date(),
             };
+            appendOptimizationHistory(media, media.optimization.toObject());
             await media.save();
         }
         await Media.withCodes([media]);
