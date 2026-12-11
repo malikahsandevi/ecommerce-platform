@@ -321,15 +321,6 @@ router.put('/storage/target', protect, requirePermission('Media', 'edit'), async
 // is never treated as a document id.
 router.post('/upload', protect, requirePermission('Media', 'create'), express.json({ limit: '15mb' }), async (req, res) => {
     try {
-// Media name + alt text NEVER carry an extension (Ahsan
-// 2026-12-12): "cat-snacks-beverages", not "...jpg" / "...webp".
-// Only the real file name keeps its (synced) extension.
-const stripNameExtension = (name) => {
-    if (!name) return name;
-    const match = String(name).match(/^(.*)\.([a-z0-9]+)$/i);
-    if (!match || !IMAGE_EXTENSIONS.includes(match[2].toLowerCase())) return name;
-    return match[1];
-};
         const { dataUrl, filename, altText, title, description, status } = req.body || {};
         // The rotation policy's fit check needs the file's size before
         // anything is written — a base64 payload's byte size is 3/4 of
@@ -535,6 +526,16 @@ const cleanQuality = (value) => {
 // be labelled ".jpg" anywhere. Only a trailing known image extension
 // is swapped; real titles without an extension are untouched.
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'svg'];
+// Media name + alt text NEVER carry an extension (Ahsan
+// 2026-12-12): "cat-snacks-beverages", not "...jpg" / "...webp".
+// Only the real file name keeps its (synced) extension.
+const stripNameExtension = (name) => {
+    if (!name) return name;
+    const match = String(name).match(/^(.*)\.([a-z0-9]+)$/i);
+    if (!match || !IMAGE_EXTENSIONS.includes(match[2].toLowerCase())) return name;
+    return match[1];
+};
+
 const syncNameExtension = (name, newExtension) => {
     if (!name || !newExtension) return name;
     const match = String(name).match(/^(.*)\.([a-z0-9]+)$/i);
