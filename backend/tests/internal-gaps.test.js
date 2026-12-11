@@ -98,9 +98,26 @@ describe('customer two-factor authentication', () => {
             .send({ email, password: 'secret123' });
         expect(login.body.twoFactorRequired).toBe(true);
         expect(login.body.token).toBeUndefined();
-        const verify = await api()
+        // The enable step already claimed the current code (replay
+        // prevention), so login uses the NEXT step's code — exactly
+        // what the authenticator app shows 30 seconds later. (If a
+        // step boundary crossed since enable, the current code is
+        // already fresh and succeeds first.)
+        const nextStepCode = () => {
+            authenticator.options = { epoch: Date.now() + 30000 };
+            const code = authenticator.generate(secret);
+            authenticator.resetOptions();
+            authenticator.options = { window: 1 };
+            return code;
+        };
+        let verify = await api()
             .post('/api/storefront/auth/2fa/verify')
             .send({ tempToken: login.body.tempToken, code: authenticator.generate(secret) });
+        if (verify.status !== 200) {
+            verify = await api()
+                .post('/api/storefront/auth/2fa/verify')
+                .send({ tempToken: login.body.tempToken, code: nextStepCode() });
+        }
         expect(verify.status).toBe(200);
         expect(verify.body.token).toBeTruthy();
     });
