@@ -72,7 +72,6 @@ const reconcileRefund = async (event, refund, object) => {
         return;
     }
     if (!refund?.id) return;
-    if (order.refundId === refund.id && order.refundStatus === 'succeeded') return;
 
     const status =
         refund.status === 'succeeded'
@@ -80,40 +79,80 @@ const reconcileRefund = async (event, refund, object) => {
             : refund.status === 'failed' || refund.status === 'canceled'
               ? 'failed'
               : 'pending';
-    // A succeeded refund never regresses on a later pending/failed
-    // event, and partial refunds accumulate toward the total.
-    if (order.refundStatus === 'succeeded' && status !== 'succeeded') return;
-    const isNewRefund = order.refundId !== refund.id;
-    order.refundId = refund.id;
-    if (refund.amount !== undefined) {
-        const amount = fromMinorUnits(refund.amount, refund.currency);
-        order.refundAmount =
-            isNewRefund && status === 'succeeded' && order.refundAmount
-                ? Math.round((order.refundAmount + amount) * 100) / 100
-                : amount;
-    }
-    order.refundCurrency = String(refund.currency || order.refundCurrency || '').toUpperCase() || undefined;
-    order.refundStatus = status;
-    if (!order.refundSource) order.refundSource = 'stripe-dashboard';
-    if (!order.refundRequestedAt) {
-        order.refundRequestedAt = refund.created ? new Date(refund.created * 1000) : new Date();
-    }
-    if (status === 'succeeded') {
-        order.refundedAt = refund.created ? new Date(refund.created * 1000) : new Date();
-        const coversTotal =
-            order.refundAmount !== undefined &&
-            Number(order.total) > 0 &&
-            order.refundAmount >= Number(order.total) - 0.005;
-        if (coversTotal && order.paymentStatus !== 'refunded') {
-            order.paymentStatus = 'refunded';
-        }
-    }
-    await order.save();
+    const amount = refund.amount !== undefined
+        ? fromMinorUnits(refund.amount, refund.currency)
+        : null;
+    const when = refund.created ? new Date(refund.created * 1000) : new Date();
+
+    // ONE atomic conditional update — never read-modify-save, so
+    // concurrent deliveries of the same event cannot both
+    // accumulate. Guards encoded in the filter:
+    //   • the same refund id already succeeded → replay, no match;
+    //   • a succeeded record never regresses to pending/failed;
+    //   • trashed/cancelled orders are never touched.
+    // Accumulation (pipeline): a NEW succeeded refund adds to the
+    // prior succeeded total, capped at the order total; the same
+    // refund settling pending → succeeded replaces its own amount;
+    // a pending/failed leg never erases a prior partial success.
+    const isSameRefund = { $eq: ['$refundId', refund.id] };
+    const priorSucceeded = {
+        $cond: [{ $eq: ['$refundStatus', 'succeeded'] }, { $ifNull: ['$refundAmount', 0] }, 0],
+    };
+    const cumulative = amount === null
+        ? { $ifNull: ['$refundAmount', 0] }
+        : status === 'succeeded'
+          ? {
+                $min: [
+                    '$total',
+                    {
+                        $add: [
+                            { $cond: [isSameRefund, 0, priorSucceeded] },
+                            amount,
+                        ],
+                    },
+                ],
+            }
+          : priorSucceeded;
+    const updated = await Order.findOneAndUpdate(
+        {
+            _id: order._id,
+            deletedAt: null,
+            status: { $ne: 'cancelled' },
+            $nor: [
+                { refundId: refund.id, refundStatus: 'succeeded' },
+                ...(status !== 'succeeded' ? [{ refundStatus: 'succeeded' }] : []),
+            ],
+        },
+        [{
+            $set: {
+                refundId: refund.id,
+                refundAmount: cumulative,
+                refundCurrency: String(refund.currency || order.refundCurrency || order.currency || '').toUpperCase(),
+                refundStatus: status,
+                refundSource: { $cond: [{ $in: [{ $ifNull: ['$refundSource', ''] }, ['']] }, 'stripe-dashboard', '$refundSource'] },
+                refundRequestedAt: { $ifNull: ['$refundRequestedAt', when] },
+                ...(status === 'succeeded'
+                    ? {
+                        refundedAt: when,
+                        paymentStatus: {
+                            $cond: [
+                                { $gte: [cumulative, { $subtract: ['$total', 0.005] }] },
+                                'refunded',
+                                '$paymentStatus',
+                            ],
+                        },
+                    }
+                    : {}),
+            },
+        }],
+        { new: true },
+    );
+    if (!updated) return; // replay / regression guard — already recorded
 
     await logActivity(
         'STATUS_CHANGE',
-        `Order ${order.orderNumber}: Stripe refund ${status} — reconciled from Stripe (${refund.id})`,
-        { orderId: order._id, customerId: order.user || undefined },
+        `Order ${updated.orderNumber}: Stripe refund ${status} — reconciled from Stripe (${refund.id})`,
+        { orderId: updated._id, customerId: updated.user || undefined },
     );
 };
 
@@ -264,10 +303,26 @@ const stripeWebhook = async (req, res) => {
             console.log(`Stripe webhook: currency mismatch for order ${order.orderNumber} — NOT marked paid.`);
             return res.status(200).json({ received: true });
         }
-        order.paymentStatus = 'paid';
-        order.paymentDate = event.created ? new Date(event.created * 1000) : new Date();
-        if (!order.paymentId && paymentIntentId) order.paymentId = paymentIntentId;
-        await order.save();
+        // Atomic claim: only a still-unpaid, live, non-cancelled,
+        // non-refunded order flips to paid — a racing cancel/refund
+        // or a replayed event simply finds nothing to claim.
+        const claimedPaid = await Order.findOneAndUpdate(
+            {
+                _id: order._id,
+                deletedAt: null,
+                status: { $nin: ['cancelled', 'refunded'] },
+                paymentStatus: { $ne: 'paid' },
+            },
+            {
+                $set: {
+                    paymentStatus: 'paid',
+                    paymentDate: event.created ? new Date(event.created * 1000) : new Date(),
+                    ...(!order.paymentId && paymentIntentId ? { paymentId: paymentIntentId } : {}),
+                },
+            },
+            { new: true },
+        );
+        if (!claimedPaid) return res.status(200).json({ received: true });
 
         await logActivity(
             'STATUS_CHANGE',
@@ -335,10 +390,23 @@ const paypalWebhook = async (req, res) => {
                 );
                 return res.status(200).json({ received: true });
             }
-            order.paymentStatus = 'paid';
-            order.paymentDate = new Date();
-            if (!order.paymentId && resource.id) order.paymentId = String(resource.id);
-            await order.save();
+            const claimedPaid = await Order.findOneAndUpdate(
+                {
+                    _id: order._id,
+                    deletedAt: null,
+                    status: { $nin: ['cancelled', 'refunded'] },
+                    paymentStatus: { $ne: 'paid' },
+                },
+                {
+                    $set: {
+                        paymentStatus: 'paid',
+                        paymentDate: new Date(),
+                        ...(!order.paymentId && resource.id ? { paymentId: String(resource.id) } : {}),
+                    },
+                },
+                { new: true },
+            );
+            if (!claimedPaid) return res.status(200).json({ received: true });
             await logActivity(
                 'STATUS_CHANGE',
                 `Order ${order.orderNumber}: Payment marked Paid automatically — PayPal payment confirmed`,

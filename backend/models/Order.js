@@ -145,6 +145,11 @@ const orderSchema = new mongoose.Schema({
     default: ''
   },
   refundRequestedAt: { type: Date },
+  // The succeeded gateway-refund total captured atomically at claim
+  // time (utils/gatewayRefund), so settlement accumulates onto the
+  // exact prior figure the claim saw — a failed prior attempt's
+  // amount is never mistaken for money already returned.
+  refundPriorAmount: { type: Number, default: 0 },
   refundedAt: { type: Date },
   refundSource: {
     type: String,
@@ -156,6 +161,15 @@ const orderSchema = new mongoose.Schema({
   // this reaches the order total — a partial return leaves the
   // order 'paid' with this counter telling the honest story.
   returnsRefundedTotal: {
+    type: Number,
+    default: 0
+  },
+  // Bumped inside the transaction that creates a return request or
+  // settles one: the shared write makes concurrent return writes
+  // against the same order conflict (and retry against fresh
+  // claimed quantities / refund caps) instead of both passing a
+  // read-then-check race. Never shown to customers.
+  returnsVersion: {
     type: Number,
     default: 0
   },

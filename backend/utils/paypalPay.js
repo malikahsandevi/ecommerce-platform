@@ -231,7 +231,7 @@ const capturePaypalOrder = async ({ config, order, paypalOrderId, currency }) =>
  * Only a refund answering COMPLETED counts as refunded. Returns
  * { id, status, amount, currency } with status 'COMPLETED'|'PENDING'|'FAILED'.
  */
-const refundPaypalCapture = async ({ config, order, currency }) => {
+const refundPaypalCapture = async ({ config, order, currency, amount, settlementKey }) => {
     const orderNumber = String(order.orderNumber);
     const captureId = String(order.paymentId || '').trim();
     if (!captureId || /^PPORDER/i.test(captureId)) {
@@ -249,8 +249,12 @@ const refundPaypalCapture = async ({ config, order, currency }) => {
     try {
         const response = await fetch(`${config.baseUrl}/v2/payments/captures/${encodeURIComponent(captureId)}/refund`, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'PayPal-Request-Id': `refund-${String(order._id)}` },
-            body: JSON.stringify({}),
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'PayPal-Request-Id': settlementKey || `refund-${String(order._id)}` },
+            // Amount-capped settlement: a remainder below the order
+            // total is sent explicitly; no amount = full refund.
+            body: JSON.stringify(amount != null && Number.isFinite(Number(amount))
+                ? { amount: { value: Number(amount).toFixed(2), currency_code: String(currency || 'USD').toUpperCase() } }
+                : {}),
             signal: controller.signal,
         });
         payload = await response.json().catch(() => null);

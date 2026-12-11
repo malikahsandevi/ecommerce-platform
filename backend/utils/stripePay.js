@@ -415,7 +415,7 @@ const stripeCall = async ({ config, path, method = 'POST', params, headers = {},
  * the caller records exactly that and nothing more optimistic.
  * Throws a status-carrying Error on refusal / network failure.
  */
-const createRefund = async ({ config, order, currency }) => {
+const createRefund = async ({ config, order, currency, amount, settlementKey }) => {
     const orderNumber = String(order.orderNumber);
     const paymentRef = String(order.paymentId || '').trim();
     let paymentIntentId = null;
@@ -445,6 +445,14 @@ const createRefund = async ({ config, order, currency }) => {
     const params = new URLSearchParams();
     if (paymentIntentId) params.set('payment_intent', paymentIntentId);
     if (chargeId) params.set('charge', chargeId);
+    // Amount-capped settlement (utils/refundSettlement): when the
+    // caller computed a remaining-refundable amount below the order
+    // total (a prior partial refund already went back), Stripe is
+    // asked for exactly that remainder — never the full capture
+    // again. No amount = the historical full refund.
+    if (amount != null && Number.isFinite(Number(amount))) {
+        params.set('amount', String(toMinorUnits(Number(amount), currency)));
+    }
     params.set('metadata[orderId]', String(order._id));
     params.set('metadata[orderNumber]', orderNumber);
 
@@ -452,7 +460,7 @@ const createRefund = async ({ config, order, currency }) => {
         config,
         path: '/refunds',
         params,
-        headers: { 'Idempotency-Key': `refund-${String(order._id)}` },
+        headers: { 'Idempotency-Key': settlementKey || `refund-${String(order._id)}` },
         orderNumber,
     });
     if (!payload?.id) {

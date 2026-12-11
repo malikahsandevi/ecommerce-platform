@@ -66,6 +66,17 @@ const returnSchema = new mongoose.Schema(
         refundNote: { type: String, default: '' },
         restockedAt: { type: Date },
         completedAt: { type: Date },
+        // Refund settlement idempotency: completing a return first
+        // CLAIMS it atomically (status still 'received', claim stamp
+        // + deterministic settlement key land together), so a
+        // double-click, a retry or a racing second completion can
+        // never settle the same return twice. The claim is released
+        // if the gateway refuses; a claim left behind by a crash
+        // goes stale and a later completion re-claims it, replaying
+        // the gateway call under the same settlement key.
+        refundSettlementKey: { type: String },
+        refundClaimedAt: { type: Date },
+        refundSettledAt: { type: Date },
         history: [
             {
                 status: { type: String, required: true },
@@ -82,6 +93,12 @@ returnSchema.index({ order: 1 });
 returnSchema.index({ user: 1 });
 returnSchema.index({ status: 1 });
 returnSchema.index({ createdAt: -1 });
+// One settlement record per key, ever (partial: unclaimed returns
+// carry no key and must not collide on a shared null).
+returnSchema.index(
+    { refundSettlementKey: 1 },
+    { unique: true, partialFilterExpression: { refundSettlementKey: { $type: 'string' } } }
+);
 
 addCodeSupport(returnSchema);
 

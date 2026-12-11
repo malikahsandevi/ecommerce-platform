@@ -23,12 +23,7 @@ const { sendError } = require('../utils/apiError');
 const { hasVariants, findVariant } = require('../utils/variants');
 const { wantsPagination, sendPaginatedList } = require('../utils/listQuery');
 const Setting = require('../models/Setting');
-const {
-    resolveStripeCheckout,
-    isStripePaymentMethod,
-    createRefund,
-    fromMinorUnits,
-} = require('../utils/stripePay');
+const { isStripePaymentMethod } = require('../utils/stripePay');
 
 
 /**
@@ -418,6 +413,27 @@ const createOrder = async (req, res) => {
         delete data.shippingMethodName;
         delete data.deliveryOptionName;
         delete data.deliveryZoneName;
+        // Refund/settlement records are server-owned: they are
+        // written only by a real settlement (return completion,
+        // gateway refund, verified webhook). A create body carrying
+        // them could forge a settled refund and block or distort
+        // every later cap calculation.
+        for (const field of [
+            'refundId', 'refundAmount', 'refundCurrency', 'refundStatus',
+            'refundRequestedAt', 'refundedAt', 'refundSource',
+            'refundPriorAmount', 'returnsRefundedTotal', 'returnsVersion',
+            'reviewRequestSentAt', 'trackingSource',
+        ]) delete data[field];
+        // Out-of-vocabulary lifecycle values are refused up front
+        // (checked against the schema enums, like updateOrder).
+        for (const field of ['status', 'paymentStatus']) {
+            const value = data[field];
+            if (value !== undefined && value !== '' && !Order.schema.path(field).enumValues.includes(value)) {
+                return res.status(400).json({
+                    message: field === 'status' ? 'Invalid order status.' : 'Invalid payment status.',
+                });
+            }
+        }
 
         if (!Array.isArray(data.items) || data.items.length === 0) {
             return res.status(400).json({ message: 'An order needs at least one item.' });
@@ -1610,16 +1626,6 @@ const refundOrderViaStripe = async (req, res) => {
         if (!order) {
             return res.status(404).json({ message: 'Order not found' });
         }
-
-        // Already refunded at Stripe (by us or reconciled from the
-        // dashboard): the answer is the order as it stands — never
-        // a second refund.
-        if (order.refundStatus === 'succeeded' || order.refundStatus === 'pending') {
-            return res.json(await presentOrder(order));
-        }
-        if (order.refundId && order.refundStatus === 'succeeded') {
-            return res.json(await presentOrder(order));
-        }
         if (!isStripePaymentMethod(order.paymentMethod) || !String(order.paymentId || '').trim()) {
             return res.status(400).json({
                 message: 'This order was not paid through Stripe, so there is no Stripe payment to refund.',
@@ -1633,83 +1639,31 @@ const refundOrderViaStripe = async (req, res) => {
         if (order.status === 'cancelled') {
             return res.status(400).json({ message: 'This order was cancelled.' });
         }
-
-        const stripe = await resolveStripeCheckout();
-        if (!stripe) {
-            return res.status(503).json({
-                message:
-                    'Stripe is not configured — add the Stripe entry with its secret key in Settings → Payments to refund through Stripe.',
-            });
-        }
-
-        // Double-submit guard: the claim lands atomically only
-        // while no refund is recorded or in flight, so a racing
-        // second click gets the order as it stands and Stripe is
-        // called once (Stripe's own Idempotency-Key, the order id,
-        // is the second line of defence in utils/stripePay).
-        const claimed = await Order.findOneAndUpdate(
-            {
-                _id: order._id,
-                ...NOT_DELETED,
-                $or: [
-                    { refundStatus: { $exists: false } },
-                    { refundStatus: '' },
-                    { refundStatus: 'failed' },
-                ],
-            },
-            { $set: { refundStatus: 'pending', refundRequestedAt: new Date(), refundSource: 'admin' } },
-            { new: true }
-        );
-        if (!claimed) {
-            const current = await Order.findOne({ _id: req.params.id, ...NOT_DELETED });
-            if (!current) return res.status(404).json({ message: 'Order not found' });
-            return res.json(await presentOrder(current));
-        }
-
-        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general').lean();
-        const currency = order.currency || settings?.general?.currency || 'USD';
-
-        let refund;
+        // Shared capped settlement (utils/gatewayRefund): atomic
+        // claim, remaining-refundable cap, deterministic idempotency
+        // key, cumulative recording. Already fully refunded answers
+        // with the order as it stands — never a second refund.
+        const { executeGatewayRefund } = require('../utils/gatewayRefund');
+        let result;
         try {
-            refund = await createRefund({ config: stripe, order: claimed, currency });
+            result = await executeGatewayRefund(order, 'stripe');
         } catch (error) {
-            // Stripe refused or could not be reached: the refund did
-            // NOT happen — release the claim so the operator can
-            // retry, leave every other field exactly as it was, and
-            // surface Stripe's reason through the house translation.
-            await Order.updateOne(
-                { _id: claimed._id },
-                { $set: { refundStatus: '', refundSource: '' }, $unset: { refundRequestedAt: 1 } }
+            return sendError(res, error, error.statusCode || 400);
+        }
+        const settled = result.order || order;
+        if (result.outcome === 'done') {
+            await logActivity(
+                'STATUS_CHANGE',
+                settled.refundStatus === 'succeeded'
+                    ? `Order ${settled.orderNumber}: Refunded through Stripe — ${settled.refundId}`
+                    : settled.refundStatus === 'failed'
+                      ? `Order ${settled.orderNumber}: Stripe refund failed — ${settled.refundId}`
+                      : `Order ${settled.orderNumber}: Stripe refund pending — ${settled.refundId}`,
+                { orderId: settled._id, customerId: settled.user || undefined },
+                actorExtra(req, 'Orders', 'Order', settled._id)
             );
-            return sendError(res, error, 400);
         }
-
-        claimed.refundId = refund.id;
-        claimed.refundAmount = fromMinorUnits(refund.amount, refund.currency);
-        claimed.refundCurrency = String(refund.currency || currency).toUpperCase();
-        if (refund.status === 'succeeded') {
-            claimed.refundStatus = 'succeeded';
-            claimed.refundedAt = new Date();
-            claimed.paymentStatus = 'refunded';
-        } else if (refund.status === 'failed' || refund.status === 'canceled') {
-            claimed.refundStatus = 'failed';
-        } else {
-            claimed.refundStatus = 'pending';
-        }
-        await claimed.save();
-
-        await logActivity(
-            'STATUS_CHANGE',
-            claimed.refundStatus === 'succeeded'
-                ? `Order ${claimed.orderNumber}: Refunded through Stripe — ${claimed.refundId}`
-                : claimed.refundStatus === 'failed'
-                  ? `Order ${claimed.orderNumber}: Stripe refund failed — ${claimed.refundId}`
-                  : `Order ${claimed.orderNumber}: Stripe refund pending — ${claimed.refundId}`,
-            { orderId: claimed._id, customerId: claimed.user || undefined },
-            actorExtra(req, 'Orders', 'Order', claimed._id)
-        );
-
-        return res.json(await presentOrder(claimed));
+        return res.json(await presentOrder(settled));
     } catch (error) {
         return sendError(res, error, 400);
     }
@@ -1795,13 +1749,12 @@ const refundOrderViaPaypal = async (req, res) => {
         const { executeGatewayRefund } = require('../utils/gatewayRefund');
         const order = await Order.findOne({ _id: req.params.id, ...NOT_DELETED });
         if (!order) return res.status(404).json({ message: 'Order not found' });
-        if (order.refundStatus === 'succeeded' || order.refundStatus === 'pending') return res.json(await presentOrder(order));
         if (!isPaypalPaymentMethod(order.paymentMethod) || !String(order.paymentId || '').trim()) return res.status(400).json({ message: 'This order was not paid through PayPal, so there is no PayPal payment to refund.' });
         if (!['paid', 'refunded'].includes(order.paymentStatus)) return res.status(400).json({ message: 'This order has not been paid, so there is nothing to refund.' });
         if (order.status === 'cancelled') return res.status(400).json({ message: 'This order was cancelled.' });
         let result;
         try { result = await executeGatewayRefund(order, 'paypal'); } catch (e) { return sendError(res, e, e.statusCode || 400); }
-        if (result.order) await logActivity('STATUS_CHANGE', `Order ${result.order.orderNumber}: PayPal refund ${result.order.refundStatus} — ${result.order.refundId || ''}`, { orderId: result.order._id, customerId: result.order.user || undefined }, actorExtra(req, 'Orders', 'Order', result.order._id));
+        if (result.outcome === 'done' && result.order) await logActivity('STATUS_CHANGE', `Order ${result.order.orderNumber}: PayPal refund ${result.order.refundStatus} — ${result.order.refundId || ''}`, { orderId: result.order._id, customerId: result.order.user || undefined }, actorExtra(req, 'Orders', 'Order', result.order._id));
         return res.json(await presentOrder(result.order));
     } catch (error) { return sendError(res, error, 400); }
 };
