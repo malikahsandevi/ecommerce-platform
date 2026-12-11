@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Tree-shake the big icon/chart libraries per import instead
+    // of bundling them whole into every admin page.
+    optimizePackageImports: ["lucide-react", "recharts"],
+  },
   // Baseline security headers on every response (Phase C, PC5-03):
   // the backend sends its own strong set, but the admin (like the
   // storefront) shipped HSTS only. No CSP — the panel loads
