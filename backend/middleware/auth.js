@@ -49,4 +49,22 @@ const protect = async (req, res, next) => {
     }
 };
 
-module.exports = { protect };
+// Same verification, but anonymous shoppers pass through with no
+// req.user — for endpoints guests and customers share (cart stock
+// holds). A bad/expired token simply means "guest", never an error.
+const optionalProtect = async (req, res, next) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (!token) return next();
+    try {
+        const decoded = jwt.verify(token, await getJwtSecret(), { algorithms: ['HS256'] });
+        if (decoded.purpose) return next();
+        const user = await User.findOne({ _id: decoded.id, ...NOT_DELETED }).select('-password');
+        if (user && !user.anonymised && user.isActive !== false) req.user = user;
+    } catch {
+        // Guest treatment.
+    }
+    return next();
+};
+
+module.exports = { protect, optionalProtect };

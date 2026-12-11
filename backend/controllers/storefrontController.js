@@ -718,6 +718,14 @@ const placeOrder = async (req, res) => {
             return res.status(result.code).json(result.payload);
         }
         const order = result.payload || {};
+        // The cart's stock holds are spent — release them so the
+        // quantities are not double-counted against availability.
+        const { releaseReservations } = require('../utils/reservations');
+        await releaseReservations(`user:${user._id}`);
+        const guestId = String(req.body?.guestId || '');
+        if (/^[a-zA-Z0-9-]{8,64}$/.test(guestId)) {
+            await releaseReservations(`guest:${guestId}`);
+        }
         return res.status(201).json(shapeOrder(order));
     } catch (error) {
         sendError(res, error, 400);

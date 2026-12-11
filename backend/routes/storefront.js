@@ -1,7 +1,8 @@
 const express = require('express');
 const Setting = require('../models/Setting');
 const { paletteById, paletteByPrimary, resolvePaletteId } = require('../config/palettes');
-const { protect } = require('../middleware/auth');
+const { protect, optionalProtect } = require('../middleware/auth');
+const { syncReservations } = require('../utils/reservations');
 const { orderLimiter, paymentLimiter, guestTrackLimiter } = require('../middleware/rateLimit');
 const { sendError } = require('../utils/apiError');
 const {
@@ -118,6 +119,32 @@ router.get('/categories', getCatalogCategories);
 // public — both are account-only and guarded below.
 router.get('/shipping-options', getShippingOptions);
 router.post('/quote', paymentLimiter, quoteCart);
+
+// Cart stock holds: the storefront syncs the whole cart whenever it
+// changes; quantities are held for this shopper for 30 minutes
+// (refreshed each sync) and capped at what is actually available
+// after other shoppers' holds. Guests identify with a random id
+// kept in their browser; signed-in shoppers hold under their account.
+router.post('/reservations', optionalProtect, async (req, res) => {
+    try {
+        const guestId = String(req.body?.guestId || '');
+        const holderKey = req.user
+            ? `user:${req.user._id}`
+            : /^[a-zA-Z0-9-]{8,64}$/.test(guestId)
+              ? `guest:${guestId}`
+              : null;
+        if (!holderKey) {
+            return res.status(400).json({ message: 'A guest id is required.' });
+        }
+        const { granted, expiresAt } = await syncReservations(
+            holderKey,
+            req.body?.items,
+        );
+        return res.json({ items: granted, expiresAt });
+    } catch (error) {
+        return sendError(res, error, 500);
+    }
+});
 router.post('/orders', orderLimiter, placeOrder);
 // Online card payment: opens a Stripe Checkout session for a placed
 // order whose method is the Stripe entry (amount/identity server-side
