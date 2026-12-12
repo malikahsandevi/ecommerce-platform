@@ -42,7 +42,7 @@ export const InventoryOverviewCard: React.FC<InventoryOverviewCardProps> = ({ da
         "openRecord",
         JSON.stringify({
           path: "/products",
-          filter: { id: "stockThreshold", value: "at_threshold" },
+          filter: { id: "stockLevel", value: "low_stock" },
           ts: Date.now(),
         }),
       );

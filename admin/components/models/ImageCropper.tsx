@@ -274,7 +274,7 @@ export const ImageCropper: React.FC<ImageCropperProps> = ({
               disabled={!natural || applying}
               onChange={(e) => setZoom(Number(e.target.value))}
               aria-label={t("Zoom")}
-              className="flex-1 accent-[var(--primary)]"
+              className="range-custom flex-1"
             />
             <span className="text-[11px] font-semibold text-[var(--text-muted)] w-10 text-right">
               {Math.round(zoom * 100)}%

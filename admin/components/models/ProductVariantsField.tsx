@@ -115,7 +115,7 @@ export default function ProductVariantsField({
           type="checkbox"
           checked={draft.enabled}
           onChange={(e) => set({ enabled: e.target.checked })}
-          className="h-4 w-4 accent-[var(--primary)]"
+          className="chk-custom"
         />
         <span className="text-xs font-bold text-[var(--text)]">
           {t("This product has variants (size, colour...)")}
