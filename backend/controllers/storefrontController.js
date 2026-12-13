@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { User, Product, Category, Order, Review, Setting, Coupon } = require('../models');
+const { User, Product, Category, Brand, Order, Review, Setting, Coupon } = require('../models');
 const { createOrder } = require('./orderController');
 const { createReview } = require('./reviewController');
 const { NOT_DELETED } = require('../utils/softDelete');
@@ -72,7 +72,7 @@ const shapeCatalogProduct = (product) => {
         ? { _id: obj.category._id, name: obj.category.name, slug: obj.category.slug }
         : null;
     const brand = obj.brand && typeof obj.brand === 'object'
-        ? { _id: obj.brand._id, name: obj.brand.name, slug: obj.brand.slug || '' }
+        ? { _id: obj.brand._id, name: obj.brand.name, slug: obj.brand.slug || '', logo: obj.brand.logo || '' }
         : null;
     return {
         _id: obj._id,
@@ -251,7 +251,7 @@ const getStoreConfig = async (req, res) => {
 const getCatalogProducts = async (req, res) => {
     try {
         const filter = { ...PUBLISHED };
-        const { category, search, minPrice, maxPrice } = req.query;
+        const { category, brand, search, minPrice, maxPrice } = req.query;
 
         if (category) {
             const cat = await Category.findOne({
@@ -267,6 +267,14 @@ const getCatalogProducts = async (req, res) => {
                 ? await Category.find({ parent: { $in: children.map((c) => c._id) }, ...NOT_DELETED }).select('_id').lean()
                 : [];
             filter.category = { $in: [cat._id, ...children.map((c) => c._id), ...grandChildren.map((c) => c._id)] };
+        }
+        if (brand) {
+            const br = await Brand.findOne({
+                $or: [{ slug: String(brand).toLowerCase() }, ...(String(brand).match(/^[a-f0-9]{24}$/i) ? [{ _id: brand }] : [])],
+                ...NOT_DELETED,
+            }).select('_id').lean();
+            if (!br) return res.json({ products: [], total: 0, page: 1, pages: 0 });
+            filter.brand = br._id;
         }
         if (search) {
             const pattern = new RegExp(escapeRegex(String(search).trim()), 'i');
@@ -293,7 +301,7 @@ const getCatalogProducts = async (req, res) => {
         const [total, products] = await Promise.all([
             Product.countDocuments(filter),
             Product.find(filter).sort(sort).skip((page - 1) * limit).limit(limit)
-                .populate('category', 'name slug').populate('brand', 'name slug').lean(),
+                .populate('category', 'name slug').populate('brand', 'name slug logo').lean(),
         ]);
         // Typo tolerance: an exact search that finds nothing falls
         // back to edit-distance matching over names/tags/brands, so
@@ -305,7 +313,7 @@ const getCatalogProducts = async (req, res) => {
             delete relaxed.$or;
             const candidates = await Product.find(relaxed)
                 .limit(2000)
-                .populate('category', 'name slug').populate('brand', 'name slug').lean();
+                .populate('category', 'name slug').populate('brand', 'name slug logo').lean();
             const matched = fuzzySearch(candidates, String(search));
             const pageItems = matched.slice((page - 1) * limit, page * limit);
             return res.json({
@@ -339,7 +347,7 @@ const lookupCatalogProducts = async (req, res) => {
         const valid = ids.filter((id) => /^[a-f0-9]{24}$/i.test(id));
         if (!valid.length) return res.json({ products: [] });
         const products = await Product.find({ _id: { $in: valid }, ...PUBLISHED })
-            .populate('category', 'name slug').populate('brand', 'name slug').lean();
+            .populate('category', 'name slug').populate('brand', 'name slug logo').lean();
         res.json({ products: products.map(shapeCatalogProduct) });
     } catch (error) {
         sendError(res, error, 500);
@@ -352,7 +360,7 @@ const getCatalogProductBySlug = async (req, res) => {
     try {
         const wantedSlug = String(req.params.slug).toLowerCase();
         const product = await Product.findOne({ $or: [{ slug: wantedSlug }, { previousSlugs: wantedSlug }], ...PUBLISHED })
-            .populate('category', 'name slug').populate('brand', 'name slug').lean();
+            .populate('category', 'name slug').populate('brand', 'name slug logo').lean();
         if (!product) return res.status(404).json({ message: 'Product not found.' });
         res.json(shapeCatalogProduct(product));
     } catch (error) {
