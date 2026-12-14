@@ -277,14 +277,15 @@ export default function PageManagementPanel({
           <SettingsCard
             title="1 · Announcement Bar — very top of the store"
             description="The thin strip above the header. Automatic builds it from your shipping and Cash on Delivery settings."
+            headerActions={
+              <button type="button" className={choiceBtn(announcement.enabled)}
+                onClick={() => setAnnouncement({ ...announcement, enabled: !announcement.enabled })}>
+                {announcement.enabled ? <><Eye size={15} /> {t("Show")}</> : <><EyeOff size={15} /> {t("Hide")}</>}
+              </button>
+            }
           >
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className={choiceBtn(announcement.enabled)}
-                  onClick={() => setAnnouncement({ ...announcement, enabled: true })}><Eye size={15} /> {t("Show")}</button>
-                <button type="button" className={choiceBtn(!announcement.enabled)}
-                  onClick={() => setAnnouncement({ ...announcement, enabled: false })}><EyeOff size={15} /> {t("Hide")}</button>
-                <span className="mx-1 h-5 w-px bg-[var(--border)]" />
                 <button type="button" className={choiceBtn(announcement.mode === "auto")}
                   onClick={() => setAnnouncement({ ...announcement, mode: "auto" })}>{t("Automatic text")}</button>
                 <button type="button" className={choiceBtn(announcement.mode === "custom")}
