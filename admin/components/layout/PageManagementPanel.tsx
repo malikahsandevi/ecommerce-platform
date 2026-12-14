@@ -187,6 +187,19 @@ export default function PageManagementPanel({
     return next;
   };
 
+  const movePromo = (id: string, dir: -1 | 1) =>
+    setPromos((list) => {
+      const index = list.findIndex((p) => p.id === id);
+      if (index < 0) return list;
+      const placement = list[index].placement;
+      let target = index + dir;
+      while (target >= 0 && target < list.length && list[target].placement !== placement) target += dir;
+      if (target < 0 || target >= list.length) return list;
+      const next = [...list];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+
   const jumpTo = (key: string) => {
     setSelected(key);
     refs.current[key]?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -222,6 +235,27 @@ export default function PageManagementPanel({
     at("above-footer");
     blocks.push({ kind: "footer", key: "footer" });
     return blocks;
+  }, [promos, sections]);
+
+  // Section 3 list: sections and promo banners together, in the
+  // same top-to-bottom order customers see them (promos sit at
+  // their placement, exactly like the page map).
+  const sectionRows = useMemo(() => {
+    type Row =
+      | { kind: "section"; section: (typeof sections)[number]; index: number }
+      | { kind: "promo"; promo: PromoBanner };
+    const rows: Row[] = [];
+    const at = (placement: string) =>
+      promos.filter((p) => p.placement === placement)
+        .forEach((promo) => rows.push({ kind: "promo", promo }));
+    at("home-top");
+    sections.forEach((section, index) => {
+      if (section.id === "brands") at("above-brands");
+      rows.push({ kind: "section", section, index });
+      if (section.id === "hero") at("below-hero");
+    });
+    at("above-footer");
+    return rows;
   }, [promos, sections]);
 
   const ring = (key: string) =>
@@ -370,16 +404,55 @@ export default function PageManagementPanel({
 
         <SettingsCard
           title="3 · Home Page Sections — order and on/off"
-          description="This is the home page from top to bottom. Use the arrows to move a section; the page map updates instantly."
+          description="This is the home page from top to bottom, banners included. Use the arrows to move a section or banner; the page map updates instantly."
         >
           <ul className="space-y-2">
-            {sections.map((section, index) => {
+            {sectionRows.map((row, rowIndex) => {
+              if (row.kind === "promo") {
+                const promo = row.promo;
+                const placement = PLACEMENTS.find((pl) => pl.value === promo.placement);
+                const group = promos.filter((x) => x.placement === promo.placement);
+                const groupIndex = group.findIndex((x) => x.id === promo.id);
+                return (
+                  <li key={promo.id}
+                    className={`flex items-center gap-3 rounded-xl border border-dashed px-4 py-3 transition ${selected === promo.id ? "border-[var(--primary)]" : "border-[var(--border)]"} ${promo.enabled ? "" : "opacity-55"}`}>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-xs font-bold text-[var(--text-soft)]">
+                      {rowIndex + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
+                        <Megaphone size={13} className="shrink-0 text-[var(--primary)]" />
+                        <span className="truncate">{promo.title || t("Promo banner")}</span>
+                        <span className="shrink-0 rounded-full bg-[var(--primary-soft,var(--surface))] px-2 py-0.5 text-[10px] font-bold text-[var(--primary)]">
+                          {t("Banner")}
+                        </span>
+                      </span>
+                      <span className="block truncate text-xs text-[var(--text-muted)]">
+                        {t("Promo banner")} · {t(placement?.label || "")}
+                      </span>
+                    </span>
+                    <button type="button" onClick={() => jumpTo(promo.id)}
+                      className="shrink-0 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-[var(--text-soft)] hover:border-[var(--primary)]">
+                      {t("Edit")}
+                    </button>
+                    <SettingsToggle label={promo.title || "Promo banner"} enabled={promo.enabled}
+                      onChange={(enabled) => patchPromo(promo.id, { enabled })} />
+                    <button type="button" aria-label={t("Move up")} disabled={groupIndex <= 0}
+                      onClick={() => movePromo(promo.id, -1)}
+                      className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)] disabled:opacity-35"><ArrowUp size={15} /></button>
+                    <button type="button" aria-label={t("Move down")} disabled={groupIndex >= group.length - 1}
+                      onClick={() => movePromo(promo.id, 1)}
+                      className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)] disabled:opacity-35"><ArrowDown size={15} /></button>
+                  </li>
+                );
+              }
+              const { section, index } = row;
               const def = SECTION_DEFS.find((d) => d.id === section.id);
               return (
                 <li key={section.id} ref={(el) => { refs.current[`section-${section.id}`] = el; }}
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3 transition ${selected === `section-${section.id}` ? "border-[var(--primary)]" : "border-[var(--border)]"} ${section.enabled ? "" : "opacity-55"}`}>
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-xs font-bold text-[var(--text-soft)]">
-                    {index + 1}
+                    {rowIndex + 1}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-[var(--text)]">{t(def?.name || section.id)}</span>
@@ -396,6 +469,11 @@ export default function PageManagementPanel({
               );
             })}
           </ul>
+          {promos.length === 0 && (
+            <p className="mt-3 text-xs text-[var(--text-muted)]">
+              {t("No banners yet — add one in Promo Banners above and it will appear in this list at its place.")}
+            </p>
+          )}
         </SettingsCard>
 
         <SettingsCard
