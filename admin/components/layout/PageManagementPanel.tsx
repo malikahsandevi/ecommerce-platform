@@ -230,7 +230,7 @@ export default function PageManagementPanel({
       : "outline-1 outline-transparent hover:outline-[var(--border)]";
 
   const choiceBtn = (active: boolean) =>
-    `rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+    `inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
       active
         ? "border-[var(--primary)] bg-[var(--primary)] text-white"
         : "border-[var(--border)] text-[var(--text-soft)] hover:border-[var(--primary)]"
@@ -247,9 +247,9 @@ export default function PageManagementPanel({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className={choiceBtn(announcement.enabled)}
-                  onClick={() => setAnnouncement({ ...announcement, enabled: true })}>{t("Show")}</button>
+                  onClick={() => setAnnouncement({ ...announcement, enabled: true })}><Eye size={15} /> {t("Show")}</button>
                 <button type="button" className={choiceBtn(!announcement.enabled)}
-                  onClick={() => setAnnouncement({ ...announcement, enabled: false })}>{t("Hide")}</button>
+                  onClick={() => setAnnouncement({ ...announcement, enabled: false })}><EyeOff size={15} /> {t("Hide")}</button>
                 <span className="mx-1 h-5 w-px bg-[var(--border)]" />
                 <button type="button" className={choiceBtn(announcement.mode === "auto")}
                   onClick={() => setAnnouncement({ ...announcement, mode: "auto" })}>{t("Automatic text")}</button>
