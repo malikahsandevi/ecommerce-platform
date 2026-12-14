@@ -9,14 +9,14 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Eye, EyeOff, Megaphone, Monitor, Plus,
-  Smartphone, Trash2,
+  ArrowDown, ArrowUp, Copy, Eye, EyeOff, GripVertical, Megaphone,
+  Monitor, Plus, RotateCcw, Smartphone, Trash2,
 } from "lucide-react";
+import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { useLanguage } from "@/services/i18n";
 import {
   SettingsCard,
   SettingsInput,
-  SettingsSaveButton,
   SettingsToggle,
 } from "./SettingsControls";
 
@@ -109,6 +109,68 @@ function PromoPreview({ promo, compact = false }: { promo: PromoBanner; compact?
   );
 }
 
+const LINK_SUGGESTIONS = [
+  { label: "Shop all", value: "/shop" },
+  { label: "Newest", value: "/shop?sort=newest" },
+  { label: "Deals", value: "/shop?sort=discount" },
+  { label: "Categories", value: "/categories" },
+];
+
+/** Mini skeleton inside a page-map block, shaped like the real section. */
+function SectionSkeleton({ id }: { id: string }) {
+  const bar = "rounded bg-[var(--border)]";
+  if (id === "hero")
+    return (
+      <span className="mt-1.5 block space-y-1" aria-hidden>
+        <span className={`${bar} block h-2 w-3/4`} />
+        <span className={`${bar} block h-1.5 w-1/2 opacity-70`} />
+        <span className="mt-1 block h-3.5 w-14 rounded-full bg-[var(--primary)]" />
+      </span>
+    );
+  if (id === "brands")
+    return (
+      <span className="mt-1.5 flex gap-1" aria-hidden>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <span key={i} className="h-4 flex-1 rounded bg-white ring-1 ring-[var(--border)]" />
+        ))}
+      </span>
+    );
+  if (id === "categories" || id === "trust")
+    return (
+      <span className="mt-1.5 flex gap-1" aria-hidden>
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className={`${bar} h-5 flex-1 opacity-80`} />
+        ))}
+      </span>
+    );
+  if (id === "faq")
+    return (
+      <span className="mt-1.5 block space-y-1" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className={`${bar} block h-2 w-full opacity-70`} />
+        ))}
+      </span>
+    );
+  if (id === "newsletter")
+    return (
+      <span className="mt-1.5 flex gap-1" aria-hidden>
+        <span className={`${bar} h-3.5 flex-1 opacity-70`} />
+        <span className="h-3.5 w-12 rounded-full bg-[var(--primary)]" />
+      </span>
+    );
+  return (
+    <span className="mt-1.5 grid grid-cols-4 gap-1" aria-hidden>
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="block">
+          <span className={`${bar} block h-6 w-full opacity-80`} />
+          <span className={`${bar} mt-0.5 block h-1 w-4/5 opacity-60`} />
+          <span className="mt-0.5 block h-1 w-1/2 rounded bg-[var(--primary)] opacity-80" />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export default function PageManagementPanel({
   data,
   saving,
@@ -153,6 +215,11 @@ export default function PageManagementPanel({
     title: data?.newsletter?.title || "", text: data?.newsletter?.text || "",
   });
   const [dealsTitle, setDealsTitle] = useState(data?.dealsTitle || "");
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const initial = useRef<string>("");
+  const current = JSON.stringify({ announcement, promos, sections, hero, newsletter, dealsTitle });
+  if (!initial.current) initial.current = current;
+  const dirty = current !== initial.current;
 
   const patchPromo = (id: string, patch: Partial<PromoBanner>) =>
     setPromos((list) => list.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -177,7 +244,8 @@ export default function PageManagementPanel({
     refs.current[key]?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
-  const save = () =>
+  const save = () => {
+    initial.current = current;
     onSave({
       announcement,
       promos: promos.map((p, i) => ({ ...p, order: i })),
@@ -186,6 +254,34 @@ export default function PageManagementPanel({
       newsletter,
       dealsTitle,
     });
+  };
+
+  const duplicatePromo = (promo: PromoBanner) => {
+    const id = `promo-${Date.now()}`;
+    setPromos((list) => {
+      const at = list.findIndex((p) => p.id === promo.id);
+      const next = [...list];
+      next.splice(at + 1, 0, { ...promo, id, title: `${promo.title} (copy)` });
+      return next;
+    });
+    setSelected(id);
+  };
+
+  const resetDefaults = async () => {
+    const ok = await confirmDialog({
+      title: t("Reset page to defaults?"),
+      message: t("Announcement, banners, section order and page text go back to the automatic defaults. Press Save after to publish."),
+      confirmLabel: t("Reset"),
+      variant: "danger",
+    });
+    if (!ok) return;
+    setAnnouncement({ enabled: true, mode: "auto", text: "", link: "", style: "primary" });
+    setPromos([]);
+    setSections(SECTION_DEFS.map((d) => ({ id: d.id, enabled: true })));
+    setHero({ title: "", subtitle: "", ctaText: "", ctaLink: "" });
+    setNewsletter({ enabled: true, title: "", text: "" });
+    setDealsTitle("");
+  };
 
   const mapBlocks = useMemo(() => {
     type Block =
@@ -323,14 +419,31 @@ export default function PageManagementPanel({
                   </div>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
-                  <SettingsInput label="Title" value={promo.title}
-                    onChange={(e) => patchPromo(promo.id, { title: e.target.value })} />
-                  <SettingsInput label="Subtitle" value={promo.subtitle}
-                    onChange={(e) => patchPromo(promo.id, { subtitle: e.target.value })} />
-                  <SettingsInput label="Button text" value={promo.ctaText}
+                  <div>
+                    <SettingsInput label="Title" value={promo.title} maxLength={48}
+                      onChange={(e) => patchPromo(promo.id, { title: e.target.value })} />
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">{promo.title.length}/48 — {t("short titles look best")}</p>
+                  </div>
+                  <div>
+                    <SettingsInput label="Subtitle" value={promo.subtitle} maxLength={90}
+                      onChange={(e) => patchPromo(promo.id, { subtitle: e.target.value })} />
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">{promo.subtitle.length}/90</p>
+                  </div>
+                  <SettingsInput label="Button text" value={promo.ctaText} maxLength={20}
                     onChange={(e) => patchPromo(promo.id, { ctaText: e.target.value })} />
-                  <SettingsInput label="Button link" value={promo.ctaLink} placeholder="/shop"
-                    onChange={(e) => patchPromo(promo.id, { ctaLink: e.target.value })} />
+                  <div>
+                    <SettingsInput label="Button link" value={promo.ctaLink} placeholder="/shop"
+                      onChange={(e) => patchPromo(promo.id, { ctaLink: e.target.value })} />
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
+                      {LINK_SUGGESTIONS.map((link) => (
+                        <button key={link.value} type="button"
+                          onClick={() => patchPromo(promo.id, { ctaLink: link.value })}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${promo.ctaLink === link.value ? "border-[var(--primary)] text-[var(--primary)]" : "border-[var(--border)] text-[var(--text-soft)]"}`}>
+                          {t(link.label)}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" className={choiceBtn(promo.enabled)}
@@ -343,6 +456,8 @@ export default function PageManagementPanel({
                       className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)]"><ArrowUp size={15} /></button>
                     <button type="button" aria-label={t("Move down")} onClick={() => setPromos(move(promos, index, 1))}
                       className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)]"><ArrowDown size={15} /></button>
+                    <button type="button" aria-label={t("Duplicate banner")} onClick={() => duplicatePromo(promo)}
+                      className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)]"><Copy size={15} /></button>
                     <button type="button" aria-label={t("Delete banner")}
                       onClick={() => setPromos(promos.filter((p) => p.id !== promo.id))}
                       className="rounded-lg border border-[var(--border)] p-2.5 text-red-500"><Trash2 size={15} /></button>
@@ -355,14 +470,27 @@ export default function PageManagementPanel({
 
         <SettingsCard
           title="3 · Home Page Sections — order and on/off"
-          description="This is the home page from top to bottom. Use the arrows to move a section; the page map updates instantly."
+          description="This is the home page from top to bottom. Drag a section, or use the arrows; the page map updates instantly."
         >
           <ul className="space-y-2">
             {sections.map((section, index) => {
               const def = SECTION_DEFS.find((d) => d.id === section.id);
               return (
                 <li key={section.id} ref={(el) => { refs.current[`section-${section.id}`] = el; }}
-                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 transition ${selected === `section-${section.id}` ? "border-[var(--primary)]" : "border-[var(--border)]"} ${section.enabled ? "" : "opacity-55"}`}>
+                  draggable
+                  onDragStart={() => setDragIndex(index)}
+                  onDragEnd={() => setDragIndex(null)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragIndex === null || dragIndex === index) return;
+                    const next = [...sections];
+                    const [moved] = next.splice(dragIndex, 1);
+                    next.splice(index, 0, moved);
+                    setDragIndex(index);
+                    setSections(next);
+                  }}
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 transition ${selected === `section-${section.id}` ? "border-[var(--primary)]" : "border-[var(--border)]"} ${section.enabled ? "" : "opacity-55"} ${dragIndex === index ? "scale-[1.01] shadow-lg" : ""}`}>
+                  <GripVertical size={16} className="shrink-0 cursor-grab text-[var(--text-muted)]" aria-hidden />
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-xs font-bold text-[var(--text-soft)]">
                     {index + 1}
                   </span>
@@ -409,8 +537,24 @@ export default function PageManagementPanel({
             <SettingsInput label="Newsletter text" value={newsletter.text}
               onChange={(e) => setNewsletter({ ...newsletter, text: e.target.value })} />
           </div>
-          <SettingsSaveButton onSave={save} saving={saving} />
         </SettingsCard>
+
+        <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-4 shadow-xl">
+          <span className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]" aria-live="polite">
+            <span className={`h-2.5 w-2.5 rounded-full ${dirty ? "bg-amber-500" : "bg-emerald-500"}`} />
+            {dirty ? t("Unsaved changes — not on the store yet") : t("All changes saved")}
+          </span>
+          <span className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={resetDefaults}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2 text-xs font-semibold text-[var(--text-soft)] hover:border-red-400 hover:text-red-500">
+              <RotateCcw size={13} /> {t("Reset to defaults")}
+            </button>
+            <button type="button" disabled={!dirty || saving} onClick={save}
+              className="rounded-full bg-[var(--primary)] px-5 py-2 text-xs font-bold text-white disabled:opacity-50">
+              {saving ? t("Saving...") : t("Save and publish")}
+            </button>
+          </span>
+        </div>
       </div>
 
       <aside className="xl:sticky xl:top-6">
@@ -446,7 +590,7 @@ export default function PageManagementPanel({
                     }>
                     <Megaphone size={11} />
                     <span className="truncate">
-                      {announcement.mode === "custom" && announcement.text ? announcement.text : t("Announcement bar")}
+                      {announcement.mode === "custom" && announcement.text ? announcement.text : t("Cash on Delivery available")}
                     </span>
                   </button>
                 );
@@ -488,6 +632,7 @@ export default function PageManagementPanel({
                   <span className="block truncate text-[9px] text-[var(--text-muted)]">
                     {block.enabled ? t(def?.desc || "") : t("Hidden — customers do not see this")}
                   </span>
+                  {block.enabled && <SectionSkeleton id={block.id} />}
                 </button>
               );
             })}
