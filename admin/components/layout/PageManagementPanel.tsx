@@ -10,7 +10,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, Copy, Eye, EyeOff, GripVertical, Megaphone,
-  Monitor, Plus, RotateCcw, Smartphone, Trash2,
+  Monitor, Pencil, Plus, RotateCcw, Smartphone, Trash2, X,
 } from "lucide-react";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import { useLanguage } from "@/services/i18n";
@@ -183,6 +183,7 @@ export default function PageManagementPanel({
   const { t } = useLanguage();
   const [device, setDevice] = useState<"phone" | "desktop">("phone");
   const [selected, setSelected] = useState<string>("announcement");
+  const [editing, setEditing] = useState<string | null>(null);
   const refs = useRef<Record<string, HTMLElement | null>>({});
 
   const [announcement, setAnnouncement] = useState({
@@ -228,7 +229,7 @@ export default function PageManagementPanel({
     const id = `promo-${Date.now()}`;
     setPromos((list) => [...list, { ...preset, id, enabled: true, order: list.length }]);
     setSelected(id);
-    setTimeout(() => refs.current[id]?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+    setEditing(id);
   };
 
   const move = <T,>(list: T[], index: number, dir: -1 | 1): T[] => {
@@ -336,6 +337,10 @@ export default function PageManagementPanel({
                   onClick={() => setAnnouncement({ ...announcement, mode: "auto" })}>{t("Automatic text")}</button>
                 <button type="button" className={choiceBtn(announcement.mode === "custom")}
                   onClick={() => setAnnouncement({ ...announcement, mode: "custom" })}>{t("My own text")}</button>
+                <button type="button" onClick={() => setEditing("announcement")}
+                  className="ml-auto flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white">
+                  <Pencil size={13} /> {t("Edit")}
+                </button>
               </div>
               {announcement.mode === "custom" && (
                 <div className="grid gap-4 md:grid-cols-2">
@@ -451,6 +456,10 @@ export default function PageManagementPanel({
                     {promo.enabled ? <Eye size={13} className="mr-1 inline" /> : <EyeOff size={13} className="mr-1 inline" />}
                     {promo.enabled ? t("Showing on store") : t("Hidden")}
                   </button>
+                  <button type="button" onClick={() => setEditing(promo.id)}
+                    className="flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white">
+                    <Pencil size={13} /> {t("Edit")}
+                  </button>
                   <span className="ml-auto flex gap-1.5">
                     <button type="button" aria-label={t("Move up")} onClick={() => setPromos(move(promos, index, -1))}
                       className="rounded-lg border border-[var(--border)] p-2.5 text-[var(--text-soft)]"><ArrowUp size={15} /></button>
@@ -498,6 +507,10 @@ export default function PageManagementPanel({
                     <span className="block text-sm font-semibold text-[var(--text)]">{t(def?.name || section.id)}</span>
                     <span className="block truncate text-xs text-[var(--text-muted)]">{t(def?.desc || "")}</span>
                   </span>
+                  <button type="button" onClick={() => setEditing(`section-${section.id}`)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--primary)] px-3.5 py-2 text-xs font-bold text-white">
+                    <Pencil size={13} /> {t("Edit")}
+                  </button>
                   <SettingsToggle label={section.id} enabled={section.enabled}
                     onChange={(enabled) =>
                       setSections(sections.map((s) => (s.id === section.id ? { ...s, enabled } : s)))} />
@@ -579,7 +592,7 @@ export default function PageManagementPanel({
             {mapBlocks.map((block) => {
               if (block.kind === "announcement") {
                 return (
-                  <button key={block.key} type="button" onClick={() => jumpTo("announcement")}
+                  <button key={block.key} type="button" onClick={() => { setSelected("announcement"); setEditing("announcement"); }}
                     className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[10px] font-bold ${ring(block.key)} ${announcement.enabled ? "" : "opacity-40 line-through"}`}
                     style={
                       announcement.style === "dark"
@@ -605,7 +618,7 @@ export default function PageManagementPanel({
               }
               if (block.kind === "promo") {
                 return (
-                  <button key={block.key} type="button" onClick={() => jumpTo(block.key)}
+                  <button key={block.key} type="button" onClick={() => { setSelected(block.key); setEditing(block.key); }}
                     className={`block w-full text-left ${ring(block.key)} rounded-xl ${block.promo.enabled ? "" : "opacity-40"}`}>
                     <PromoPreview promo={block.promo} compact />
                     {!block.promo.enabled && (
@@ -624,7 +637,7 @@ export default function PageManagementPanel({
               const def = SECTION_DEFS.find((d) => d.id === block.id);
               const tall = block.id === "hero";
               return (
-                <button key={block.key} type="button" onClick={() => jumpTo(block.key)}
+                <button key={block.key} type="button" onClick={() => { setSelected(block.key); setEditing(block.key); }}
                   className={`block w-full rounded-lg bg-[var(--background)] px-2.5 text-left ${ring(block.key)} ${tall ? "py-5" : "py-2.5"} ${block.enabled ? "" : "opacity-40"}`}>
                   <span className={`block font-bold text-[var(--text)] ${tall ? "text-xs" : "text-[11px]"} ${block.enabled ? "" : "line-through"}`}>
                     {block.id === "hero" && hero.title ? hero.title : t(def?.name || block.id)}
@@ -642,6 +655,186 @@ export default function PageManagementPanel({
           </p>
         </div>
       </aside>
+      {editing && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t("Edit")}>
+          <button type="button" aria-label={t("Close editor")} onClick={() => setEditing(null)}
+            className="absolute inset-0 h-full w-full bg-black/50" />
+          <div className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-[var(--background)] shadow-2xl">
+            <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-4">
+              <h3 className="flex-1 text-base font-bold text-[var(--text)]">
+                {editing === "announcement"
+                  ? t("Edit announcement bar")
+                  : editing.startsWith("section-")
+                    ? `${t("Edit")} · ${t(SECTION_DEFS.find((d) => `section-${d.id}` === editing)?.name || "")}`
+                    : t("Edit promo banner")}
+              </h3>
+              <button type="button" aria-label={t("Close editor")} onClick={() => setEditing(null)}
+                className="rounded-lg border border-[var(--border)] p-2 text-[var(--text-soft)]"><X size={16} /></button>
+            </div>
+            <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+              {editing === "announcement" && (
+                <>
+                  <div className="rounded-lg px-3 py-2.5 text-center text-sm font-bold"
+                    style={announcement.style === "dark" ? { background: "#17171f", color: "#fff" }
+                      : announcement.style === "soft" ? { background: "var(--primary-soft, var(--surface))", color: "var(--text)" }
+                      : { background: "var(--primary)", color: "#fff" }}>
+                    {announcement.mode === "custom" && announcement.text ? announcement.text : t("Cash on Delivery available")}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={choiceBtn(announcement.enabled)}
+                      onClick={() => setAnnouncement({ ...announcement, enabled: true })}>{t("Show")}</button>
+                    <button type="button" className={choiceBtn(!announcement.enabled)}
+                      onClick={() => setAnnouncement({ ...announcement, enabled: false })}>{t("Hide")}</button>
+                    <button type="button" className={choiceBtn(announcement.mode === "auto")}
+                      onClick={() => setAnnouncement({ ...announcement, mode: "auto" })}>{t("Automatic text")}</button>
+                    <button type="button" className={choiceBtn(announcement.mode === "custom")}
+                      onClick={() => setAnnouncement({ ...announcement, mode: "custom" })}>{t("My own text")}</button>
+                  </div>
+                  {announcement.mode === "custom" && (
+                    <>
+                      <SettingsInput label="Announcement text" value={announcement.text}
+                        placeholder="e.g. Eid Sale — up to 40% off"
+                        onChange={(e) => setAnnouncement({ ...announcement, text: e.target.value })} />
+                      <SettingsInput label="Link when clicked (optional)" value={announcement.link} placeholder="/shop"
+                        onChange={(e) => setAnnouncement({ ...announcement, link: e.target.value })} />
+                    </>
+                  )}
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-[var(--text-soft)]">{t("Bar colour")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { value: "primary", label: "Primary colour", bg: "var(--primary)", fg: "#fff" },
+                        { value: "dark", label: "Dark", bg: "#17171f", fg: "#fff" },
+                        { value: "soft", label: "Soft tint", bg: "var(--primary-soft, var(--surface))", fg: "var(--text)" },
+                      ].map((opt) => (
+                        <button key={opt.value} type="button" onClick={() => setAnnouncement({ ...announcement, style: opt.value })}
+                          className={`rounded-full px-4 py-2 text-xs font-bold ${announcement.style === opt.value ? "ring-2 ring-[var(--primary)] ring-offset-2 ring-offset-[var(--background)]" : ""}`}
+                          style={{ background: opt.bg, color: opt.fg }}>{t(opt.label)}</button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {promos.filter((p) => p.id === editing).map((promo) => (
+                <div key={promo.id} className="space-y-5">
+                  <PromoPreview promo={promo} />
+                  <SettingsInput label="Title" value={promo.title} maxLength={48}
+                    onChange={(e) => patchPromo(promo.id, { title: e.target.value })} />
+                  <SettingsInput label="Subtitle" value={promo.subtitle} maxLength={90}
+                    onChange={(e) => patchPromo(promo.id, { subtitle: e.target.value })} />
+                  <SettingsInput label="Button text" value={promo.ctaText} maxLength={20}
+                    onChange={(e) => patchPromo(promo.id, { ctaText: e.target.value })} />
+                  <div>
+                    <SettingsInput label="Button link" value={promo.ctaLink} placeholder="/shop"
+                      onChange={(e) => patchPromo(promo.id, { ctaLink: e.target.value })} />
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
+                      {LINK_SUGGESTIONS.map((link) => (
+                        <button key={link.value} type="button" onClick={() => patchPromo(promo.id, { ctaLink: link.value })}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${promo.ctaLink === link.value ? "border-[var(--primary)] text-[var(--primary)]" : "border-[var(--border)] text-[var(--text-soft)]"}`}>
+                          {t(link.label)}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-[var(--text-soft)]">{t("Banner design")}</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {TEMPLATES.map((tpl) => (
+                        <button key={tpl.id} type="button" onClick={() => patchPromo(promo.id, { template: tpl.id })}
+                          className={`rounded-xl p-1.5 text-left ${promo.template === tpl.id ? "ring-2 ring-[var(--primary)]" : "ring-1 ring-[var(--border)]"}`}>
+                          <span className="block rounded-lg px-2 py-2.5 text-[10px] font-bold" style={templateStyle(tpl.id)}>
+                            {promo.title || "Sale"}
+                          </span>
+                          <span className="mt-1 block text-center text-[11px] font-semibold text-[var(--text-soft)]">{t(tpl.name)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-[var(--text-soft)]">{t("Where on the home page?")}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {PLACEMENTS.map((pl) => (
+                        <button key={pl.value} type="button" className={choiceBtn(promo.placement === pl.value)}
+                          onClick={() => patchPromo(promo.id, { placement: pl.value })}>{t(pl.label)}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <button type="button" className={choiceBtn(promo.enabled)}
+                    onClick={() => patchPromo(promo.id, { enabled: !promo.enabled })}>
+                    {promo.enabled ? t("Showing on store") : t("Hidden")}
+                  </button>
+                </div>
+              ))}
+
+              {sections.filter((s) => `section-${s.id}` === editing).map((section) => {
+                const index = sections.findIndex((s) => s.id === section.id);
+                const def = SECTION_DEFS.find((d) => d.id === section.id);
+                return (
+                  <div key={section.id} className="space-y-5">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                      <p className="text-sm font-bold text-[var(--text)]">{t(def?.name || section.id)}</p>
+                      <p className="text-xs text-[var(--text-muted)]">{t(def?.desc || "")}</p>
+                      {section.enabled && <SectionSkeleton id={section.id} />}
+                    </div>
+                    <label className="flex items-center justify-between gap-3 text-sm font-medium text-[var(--text)]">
+                      {t("Show this section")}
+                      <SettingsToggle label={section.id} enabled={section.enabled}
+                        onChange={(enabled) => setSections(sections.map((s) => (s.id === section.id ? { ...s, enabled } : s)))} />
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setSections(move(sections, index, -1))}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2.5 text-xs font-semibold text-[var(--text-soft)]">
+                        <ArrowUp size={14} /> {t("Move up")}
+                      </button>
+                      <button type="button" onClick={() => setSections(move(sections, index, 1))}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--border)] px-4 py-2.5 text-xs font-semibold text-[var(--text-soft)]">
+                        <ArrowDown size={14} /> {t("Move down")}
+                      </button>
+                    </div>
+                    {section.id === "hero" && (
+                      <>
+                        <SettingsInput label="Hero headline" value={hero.title}
+                          placeholder="Fresh stock, fair prices, delivered to your home"
+                          onChange={(e) => setHero({ ...hero, title: e.target.value })} />
+                        <SettingsInput label="Hero subtitle" value={hero.subtitle}
+                          onChange={(e) => setHero({ ...hero, subtitle: e.target.value })} />
+                        <SettingsInput label="Hero button text" value={hero.ctaText} placeholder="Shop now"
+                          onChange={(e) => setHero({ ...hero, ctaText: e.target.value })} />
+                        <SettingsInput label="Hero button link" value={hero.ctaLink} placeholder="/shop"
+                          onChange={(e) => setHero({ ...hero, ctaLink: e.target.value })} />
+                        <p className="text-[11px] text-[var(--text-muted)]">{t("Leave empty to keep the automatic text.")}</p>
+                      </>
+                    )}
+                    {section.id === "deals" && (
+                      <SettingsInput label="Deals banner title" value={dealsTitle} placeholder="Deals of the day"
+                        onChange={(e) => setDealsTitle(e.target.value)} />
+                    )}
+                    {section.id === "newsletter" && (
+                      <>
+                        <SettingsInput label="Newsletter title" value={newsletter.title}
+                          onChange={(e) => setNewsletter({ ...newsletter, title: e.target.value })} />
+                        <SettingsInput label="Newsletter text" value={newsletter.text}
+                          onChange={(e) => setNewsletter({ ...newsletter, text: e.target.value })} />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-3 border-t border-[var(--border)] px-5 py-4">
+              <span className="flex items-center gap-2 text-xs font-semibold text-[var(--text)]">
+                <span className={`h-2.5 w-2.5 rounded-full ${dirty ? "bg-amber-500" : "bg-emerald-500"}`} />
+                {dirty ? t("Unsaved changes") : t("All changes saved")}
+              </span>
+              <button type="button" onClick={() => setEditing(null)}
+                className="ml-auto rounded-full bg-[var(--primary)] px-6 py-2.5 text-sm font-bold text-white">
+                {t("Done")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
