@@ -2199,6 +2199,7 @@ export const T_X38: Dict = {
   "Resolved": { ur: "حل شدہ", ar: "محلولة", hi: "हल किए गए", bn: "সমাধান করা", es: "Resueltos", fr: "Résolues", de: "Behoben", tr: "Çözülenler", zh: "已解决" },
   "Storefront": { ur: "اسٹور فرنٹ", ar: "واجهة المتجر", hi: "स्टोरफ्रंट", bn: "স্টোরফ্রন্ট", es: "Tienda", fr: "Boutique", de: "Shopfront", tr: "Mağaza vitrini", zh: "店面" },
   "System Errors": { ur: "سسٹم خرابیاں", ar: "أخطاء النظام", hi: "सिस्टम त्रुटियाँ", bn: "সিস্টেম ত্রুটি", es: "Errores del sistema", fr: "Erreurs système", de: "Systemfehler", tr: "Sistem Hataları", zh: "系统错误" },
+  "Page Management": { ur: "پیج مینجمنٹ", ar: "إدارة الصفحة", hi: "पेज प्रबंधन", bn: "পেজ ব্যবস্থাপনা", es: "Gestión de página", fr: "Gestion de page", de: "Seitenverwaltung", tr: "Sayfa Yönetimi", zh: "页面管理" },
   "Unresolved": { ur: "غیر حل شدہ", ar: "غير محلولة", hi: "अनसुलझे", bn: "অসমাধান", es: "Sin resolver", fr: "Non résolues", de: "Offen", tr: "Çözülmemiş", zh: "未解决" },
   "first seen": { ur: "پہلی بار دیکھا", ar: "أول ظهور", hi: "पहली बार देखा", bn: "প্রথম দেখা", es: "primera vez", fr: "première fois", de: "erstmals gesehen", tr: "ilk görülme", zh: "首次出现" },
   "unresolved": { ur: "غیر حل شدہ", ar: "غير محلولة", hi: "अनसुलझे", bn: "অসমাধান", es: "sin resolver", fr: "non résolues", de: "offen", tr: "çözülmemiş", zh: "未解决" },

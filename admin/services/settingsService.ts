@@ -14,7 +14,8 @@ export type SettingsSection =
   | "notifications"
   | "integrations"
   | "appearance"
-  | "shipping";
+  | "shipping"
+  | "pageManagement";
 
 /** One courier profile (Settings → Shipping → Couriers). The API
  *  credential fields arrive masked (stars + last 4) and are saved
@@ -94,6 +95,7 @@ export interface SettingsDocument {
   integrations?: Array<Record<string, unknown>>;
   appearance?: Record<string, unknown>;
   shipping?: ShippingSettings;
+  pageManagement?: Record<string, unknown>;
 }
 
 export interface SettingsUser {

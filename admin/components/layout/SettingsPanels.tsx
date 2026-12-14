@@ -70,6 +70,8 @@ import ThemePalettePicker from "./ThemePalettePicker";
 import BackupPanel from "./BackupPanel";
 import OrderExpiryPanel from "./OrderExpiryPanel";
 import ShippingCentrePanel from "./ShippingCentrePanel";
+import PageManagementPanel, { type PageManagementData } from "./PageManagementPanel";
+import SystemErrorsPanel from "./SystemErrorsPanel";
 
 type ObjectData = Record<string, unknown>;
 
@@ -298,6 +300,16 @@ export function SettingsPanel({
           }
         />
       );
+    case "Page Management":
+      return (
+        <PageManagementPanel
+          data={settings.pageManagement as PageManagementData | undefined}
+          saving={saving}
+          onSave={(value) => onSave("pageManagement", value)}
+        />
+      );
+    case "System Errors":
+      return <SystemErrorsPanel embedded />;
     default:
       return null;
   }

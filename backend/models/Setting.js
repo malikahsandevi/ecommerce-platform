@@ -414,6 +414,54 @@ const settingSchema = new mongoose.Schema(
     security: {
       twoFactorRequired: { type: Boolean, default: true },
     },
+    // 11. Page Management (Settings → Page Management): storefront
+    // home-page layout controls — announcement bar, promo banners
+    // (prebuilt templates, owner edits text only), home section
+    // visibility/order, hero + newsletter copy overrides. Defaults
+    // preserve the auto behaviour: announcement derives from
+    // shipping/COD, deals banner from real discounts, no promos.
+    pageManagement: {
+      announcement: {
+        enabled: { type: Boolean, default: true },
+        mode: { type: String, enum: ["auto", "custom"], default: "auto" },
+        text: { type: String, default: "", trim: true },
+        link: { type: String, default: "", trim: true },
+        style: { type: String, enum: ["primary", "dark", "soft"], default: "primary" },
+      },
+      promos: [
+        {
+          id: { type: String, required: true, trim: true },
+          template: { type: String, enum: ["gradient", "dark", "soft", "outline", "split"], default: "gradient" },
+          title: { type: String, default: "", trim: true },
+          subtitle: { type: String, default: "", trim: true },
+          ctaText: { type: String, default: "", trim: true },
+          ctaLink: { type: String, default: "", trim: true },
+          placement: { type: String, enum: ["home-top", "below-hero", "above-brands", "above-footer"], default: "below-hero" },
+          enabled: { type: Boolean, default: false },
+          order: { type: Number, default: 0 },
+        },
+      ],
+      sections: [
+        {
+          id: { type: String, required: true, trim: true },
+          enabled: { type: Boolean, default: true },
+          order: { type: Number, default: 0 },
+        },
+      ],
+      hero: {
+        title: { type: String, default: "", trim: true },
+        subtitle: { type: String, default: "", trim: true },
+        ctaText: { type: String, default: "", trim: true },
+        ctaLink: { type: String, default: "", trim: true },
+      },
+      newsletter: {
+        enabled: { type: Boolean, default: true },
+        title: { type: String, default: "", trim: true },
+        text: { type: String, default: "", trim: true },
+      },
+      dealsTitle: { type: String, default: "", trim: true },
+    },
+
   },
   {
     timestamps: true,

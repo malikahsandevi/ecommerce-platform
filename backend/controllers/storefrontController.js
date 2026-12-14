@@ -147,7 +147,7 @@ const resolveStorefrontAppearance = (appearance) => {
 
 const getStoreConfig = async (req, res) => {
     try {
-        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general paymentMethods appearance storeInfo').lean();
+        const settings = await Setting.findOne().sort({ createdAt: 1 }).select('general paymentMethods appearance storeInfo pageManagement').lean();
         const general = settings?.general || {};
         // Resolved ONCE through the payment-providers abstraction: a
         // gateway offers its method only when its service card in
@@ -237,6 +237,42 @@ const getStoreConfig = async (req, res) => {
             // needs it to mount the Payment Element. Empty when
             // the gateway is not configured.
             stripePublishableKey: stripeCheckout?.publishableKey || '',
+            // Page Management (Settings → Page Management): only
+            // enabled promos leave the backend; defaults keep the
+            // auto announcement/deals behaviour untouched.
+            pageManagement: (() => {
+                const pm = settings?.pageManagement || {};
+                return {
+                    announcement: {
+                        enabled: pm.announcement?.enabled !== false,
+                        mode: pm.announcement?.mode === 'custom' ? 'custom' : 'auto',
+                        text: pm.announcement?.text || '',
+                        link: pm.announcement?.link || '',
+                        style: pm.announcement?.style || 'primary',
+                    },
+                    promos: (pm.promos || [])
+                        .filter((promo) => promo.enabled && (promo.title || promo.subtitle))
+                        .sort((a, b) => (a.order || 0) - (b.order || 0))
+                        .map((promo) => ({
+                            id: promo.id, template: promo.template || 'gradient',
+                            title: promo.title || '', subtitle: promo.subtitle || '',
+                            ctaText: promo.ctaText || '', ctaLink: promo.ctaLink || '',
+                            placement: promo.placement || 'below-hero',
+                        })),
+                    sections: (pm.sections || []).map((entry) => ({
+                        id: entry.id, enabled: entry.enabled !== false, order: entry.order || 0,
+                    })),
+                    hero: {
+                        title: pm.hero?.title || '', subtitle: pm.hero?.subtitle || '',
+                        ctaText: pm.hero?.ctaText || '', ctaLink: pm.hero?.ctaLink || '',
+                    },
+                    newsletter: {
+                        enabled: pm.newsletter?.enabled !== false,
+                        title: pm.newsletter?.title || '', text: pm.newsletter?.text || '',
+                    },
+                    dealsTitle: pm.dealsTitle || '',
+                };
+            })(),
         });
     } catch (error) {
         sendError(res, error, 500);

@@ -41,6 +41,7 @@ const settingSections = new Set([
     'integrations',
     'appearance',
     'shipping',
+    'pageManagement',
     // LEGACY Phase A gateway flags: still round-tripped like any
     // other section so old documents/admin builds save cleanly,
     // but nothing reads them since 2026-12-07 — gateway
@@ -853,6 +854,54 @@ const normalizeSection = (section, value, currentValue) => {
         for (const key of ['stripeEnabled', 'paypalEnabled']) {
             if (value[key] !== undefined) normalized[key] = value[key] === true;
         }
+    }
+
+    if (section === 'pageManagement') {
+        const cleanText = (v, max) => String(v ?? '').trim().slice(0, max);
+        const cleanLink = (v) => {
+            const link = cleanText(v, 300);
+            return link === '' || link.startsWith('/') || /^https:\/\//i.test(link) ? link : '';
+        };
+        const ann = value.announcement || {};
+        normalized.announcement = {
+            enabled: ann.enabled !== false,
+            mode: ann.mode === 'custom' ? 'custom' : 'auto',
+            text: cleanText(ann.text, 160),
+            link: cleanLink(ann.link),
+            style: ['primary', 'dark', 'soft'].includes(ann.style) ? ann.style : 'primary',
+        };
+        const templates = ['gradient', 'dark', 'soft', 'outline', 'split'];
+        const placements = ['home-top', 'below-hero', 'above-brands', 'above-footer'];
+        normalized.promos = (Array.isArray(value.promos) ? value.promos : []).slice(0, 12).map((promo, i) => ({
+            id: cleanText(promo?.id, 60) || `promo-${i + 1}`,
+            template: templates.includes(promo?.template) ? promo.template : 'gradient',
+            title: cleanText(promo?.title, 120),
+            subtitle: cleanText(promo?.subtitle, 200),
+            ctaText: cleanText(promo?.ctaText, 40),
+            ctaLink: cleanLink(promo?.ctaLink),
+            placement: placements.includes(promo?.placement) ? promo.placement : 'below-hero',
+            enabled: promo?.enabled === true,
+            order: Number.isFinite(Number(promo?.order)) ? Number(promo.order) : i,
+        })).filter((promo) => promo.title || promo.subtitle);
+        const sectionIds = ['hero', 'categories', 'deals', 'arrivals', 'bestsellers', 'finder', 'brands', 'trust', 'faq', 'newsletter'];
+        const seenSections = new Set();
+        normalized.sections = (Array.isArray(value.sections) ? value.sections : [])
+            .filter((entry) => sectionIds.includes(entry?.id) && !seenSections.has(entry.id) && seenSections.add(entry.id))
+            .map((entry, i) => ({ id: entry.id, enabled: entry.enabled !== false, order: i }));
+        const hero = value.hero || {};
+        normalized.hero = {
+            title: cleanText(hero.title, 120),
+            subtitle: cleanText(hero.subtitle, 240),
+            ctaText: cleanText(hero.ctaText, 40),
+            ctaLink: cleanLink(hero.ctaLink),
+        };
+        const news = value.newsletter || {};
+        normalized.newsletter = {
+            enabled: news.enabled !== false,
+            title: cleanText(news.title, 120),
+            text: cleanText(news.text, 240),
+        };
+        normalized.dealsTitle = cleanText(value.dealsTitle, 80);
     }
     if (section === 'storeInfo' && value.address) {
         normalized.address = {

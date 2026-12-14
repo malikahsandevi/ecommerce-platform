@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
+  AlertTriangle,
   Bell,
   Code2,
   CreditCard,
   DatabaseBackup,
+  LayoutTemplate,
   Link2,
   Palette,
   Settings,
@@ -52,7 +54,9 @@ type SettingMenu =
   | "Security"
   | "API / Integrations"
   | "Appearance"
-  | "Backup & Recovery";
+  | "Backup & Recovery"
+  | "Page Management"
+  | "System Errors";
 
 const settingMenus: { name: SettingMenu; icon: LucideIcon }[] = [
   { name: "General", icon: Settings },
@@ -67,6 +71,8 @@ const settingMenus: { name: SettingMenu; icon: LucideIcon }[] = [
   { name: "API / Integrations", icon: Code2 },
   { name: "Appearance", icon: Palette },
   { name: "Backup & Recovery", icon: DatabaseBackup },
+  { name: "Page Management", icon: LayoutTemplate },
+  { name: "System Errors", icon: AlertTriangle },
 ];
 
 export default function SettingsPage() {
