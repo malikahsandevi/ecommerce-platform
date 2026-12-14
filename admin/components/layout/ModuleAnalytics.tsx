@@ -396,7 +396,11 @@ export const ModuleAnalytics: React.FC<{ endpoint: string; title?: string; stack
       out.push({ title: "Top Sellers", metric: "Units", rows: list(data.topSellers) });
     } else if (endpoint.includes("/categories") || endpoint.includes("/brands")) {
       const brand = endpoint.includes("/brands");
-      out.push({ title: brand ? "Products per Brand" : "Products per Category", metric: "Products", rows: list(data.productsPer) });
+      // Top Brands graph (Ahsan 2026-12-14): same ranking as the
+      // storefront Top Brands — live product count desc, top 12.
+      out.push(brand
+        ? { title: "Top Brands", metric: "Products", rows: list(data.productsPer).filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 12) }
+        : { title: "Products per Category", metric: "Products", rows: list(data.productsPer) });
       out.push({ title: brand ? "Sales per Brand" : "Sales per Category", metric: "Sales", rows: list(data.salesPer), money: true });
     } else if (endpoint.includes("/media")) {
       out.push({ title: "Assets by Type", metric: "Assets", rows: list(data.countsByType), prettify: true });
