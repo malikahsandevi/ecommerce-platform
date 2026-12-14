@@ -12,6 +12,7 @@ import { apiClient } from "@/services/api";
 import { useAdminAuth } from "@/services/authContext";
 import { useLanguage } from "@/services/i18n";
 import { toast } from "@/components/ui/Toast";
+import { Pagination } from "@/components/models/Pagination";
 
 interface ErrorEntry {
   _id: string;
@@ -39,15 +40,25 @@ export default function SystemErrorsPanel({ embedded = false }: { embedded?: boo
   const [forbidden, setForbidden] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState<"unresolved" | "resolved" | "all">("unresolved");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const params =
+      const params: Record<string, unknown> =
         filter === "all" ? {} : { resolved: filter === "resolved" };
+      params.page = page;
+      params.pageSize = pageSize;
       const { data } = await apiClient.get("/errors", { params });
+      if ((data.errors || []).length === 0 && (data.total || 0) > 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
       setErrors(data.errors || []);
+      setTotal(data.total || 0);
       setUnresolved(data.unresolved || 0);
       setForbidden(false);
       setLoadFailed(false);
@@ -58,7 +69,7 @@ export default function SystemErrorsPanel({ embedded = false }: { embedded?: boo
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, page, pageSize]);
 
   useEffect(() => {
     if (isAuthenticated && canView) void load();
@@ -111,7 +122,7 @@ export default function SystemErrorsPanel({ embedded = false }: { embedded?: boo
               <button
                 key={value}
                 type="button"
-                onClick={() => setFilter(value)}
+                onClick={() => { setFilter(value); setPage(1); }}
                 className={`rounded-lg border px-2.5 py-1.5 text-xs ${
                   filter === value
                     ? "border-[var(--primary)] bg-[var(--primary)] font-semibold text-white"
@@ -206,6 +217,16 @@ export default function SystemErrorsPanel({ embedded = false }: { embedded?: boo
               </li>
             ))}
           </ul>
+        )}
+        {!loading && total > 0 && (
+          <Pagination
+            currentPage={page}
+            totalPages={Math.max(1, Math.ceil(total / pageSize))}
+            itemsPerPage={pageSize}
+            totalItems={total}
+            onPageChange={setPage}
+            onItemsPerPageChange={(n) => { setPageSize(n); setPage(1); }}
+          />
         )}
       </div>
     </div>

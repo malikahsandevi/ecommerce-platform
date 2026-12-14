@@ -61,6 +61,19 @@ describe('system errors', () => {
         expect(res.body.unresolved).toBeGreaterThanOrEqual(2);
     });
 
+    test('listing paginates when page is asked for', async () => {
+        const res = await api().get('/api/errors?page=1&pageSize=1').set(bearer(saToken));
+        expect(res.status).toBe(200);
+        expect(res.body.errors).toHaveLength(1);
+        expect(res.body.total).toBeGreaterThanOrEqual(2);
+        expect(res.body.page).toBe(1);
+        expect(res.body.pageSize).toBe(1);
+        expect(res.body.totalPages).toBe(res.body.total);
+        const page2 = await api().get('/api/errors?page=2&pageSize=1').set(bearer(saToken));
+        expect(page2.body.errors).toHaveLength(1);
+        expect(page2.body.errors[0]._id).not.toBe(res.body.errors[0]._id);
+    });
+
     test('resolve marks the error resolved', async () => {
         const entry = await ErrorLog.findOne({ resolved: false });
         const res = await api()

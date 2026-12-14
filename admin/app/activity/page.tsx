@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 const ModuleAnalytics = dynamic(() => import("@/components/layout/ModuleAnalytics"), { ssr: false });
 import PermissionNotice from "@/components/ui/PermissionNotice";
 import { PersonAvatar } from "@/components/ui/PersonAvatar";
-import FilterBar, { FilterConfigItem } from "@/components/models/FilterBar";
+import FilterBar, { FilterConfigItem, FilterCriteria } from "@/components/models/FilterBar";
 import { Pagination } from "@/components/models/Pagination";
 import { apiClient } from "@/services/api";
 import { useAdminAuth } from "@/services/authContext";
@@ -36,7 +36,7 @@ interface ActivityEntry {
   personName?: string;
 }
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 
 const titleCase = (value: string): string =>
   (value || "")
@@ -57,7 +57,8 @@ export default function ActivityPage() {
   const [modules, setModules] = useState<string[]>([]);
   const [types, setTypes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filtered, setFiltered] = useState<ActivityEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [criteria, setCriteria] = useState<FilterCriteria | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [clearSignal, setClearSignal] = useState(0);
@@ -67,7 +68,15 @@ export default function ActivityPage() {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const { data } = await apiClient.get("/activity");
+      const params: Record<string, unknown> = { page, pageSize };
+      if (criteria?.search) params.search = criteria.search;
+      const f = criteria?.filters || {};
+      if (f.module && f.module !== "all") params.module = f.module;
+      if (f.type && f.type !== "all") params.type = f.type;
+      if (f.actor && f.actor !== "all") params.actor = f.actor;
+      if (criteria?.dateRange?.from) params.from = criteria.dateRange.from;
+      if (criteria?.dateRange?.to) params.to = criteria.dateRange.to;
+      const { data } = await apiClient.get("/activity", { params });
       const rows: ActivityEntry[] = (data?.entries || []).map(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (e: any) => ({
@@ -76,7 +85,12 @@ export default function ActivityPage() {
           personName: e.person?.name || "",
         }),
       );
+      if (rows.length === 0 && (data?.total || 0) > 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
       setEntries(rows);
+      setTotal(data?.total || 0);
       setActors(data?.actors || []);
       setModules(data?.modules || []);
       setTypes(data?.types || []);
@@ -90,11 +104,14 @@ export default function ActivityPage() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, page, pageSize, criteria]);
 
   useEffect(() => {
-    if (isAuthenticated && canView) void fetchData();
-    else if (isAuthenticated) setLoading(false);
+    if (isAuthenticated && canView) {
+      const timer = setTimeout(() => void fetchData(), criteria?.search ? 300 : 0);
+      return () => clearTimeout(timer);
+    }
+    if (isAuthenticated && !canView) setLoading(false);
   }, [isAuthenticated, canView, fetchData]);
 
   const filtersData: FilterConfigItem[] = useMemo(
@@ -132,13 +149,16 @@ export default function ActivityPage() {
     [modules, types, actors, t],
   );
 
-  const onDataChange = useCallback((rows: ActivityEntry[]) => {
-    setFiltered(rows);
-    setPage(1);
+  const onCriteriaChange = useCallback((next: FilterCriteria) => {
+    setCriteria((prev) => {
+      if (JSON.stringify(prev) === JSON.stringify(next)) return prev;
+      setPage(1);
+      return next;
+    });
   }, []);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pageRows = entries;
 
   const formatWhen = (iso?: string): string => {
     if (!iso) return "—";
@@ -190,12 +210,14 @@ export default function ActivityPage() {
         </div>
 
         <FilterBar<ActivityEntry>
+          serverSide
           sourceData={entries}
           searchableFieldsKeys={["description", "module", "type", "actorName", "personName", "reference"]}
           searchPlaceholder={t("Search activity...")}
           filtersData={filtersData}
           dateField="createdAt"
-          onDataChange={onDataChange}
+          onDataChange={() => {}}
+          onCriteriaChange={onCriteriaChange}
           clearSignal={clearSignal}
           onClearActiveChange={setClearActive}
         />
@@ -258,12 +280,12 @@ export default function ActivityPage() {
           </div>
         )}
 
-        {!loading && filtered.length > 0 && (
+        {!loading && total > 0 && (
           <Pagination
             currentPage={Math.min(page, totalPages)}
             totalPages={totalPages}
             itemsPerPage={pageSize}
-            totalItems={filtered.length}
+            totalItems={total}
             onPageChange={setPage}
             onItemsPerPageChange={(n) => { setPageSize(n); setPage(1); }}
           />

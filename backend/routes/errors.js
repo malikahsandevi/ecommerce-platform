@@ -4,6 +4,7 @@ const { protect } = require('../middleware/auth');
 const { requireSuperAdmin } = require('../middleware/admin');
 const { captureError } = require('../utils/errorCapture');
 const { sendError } = require('../utils/apiError');
+const { wantsPagination, parsePageParams, pageMeta } = require('../utils/listQuery');
 
 const router = express.Router();
 
@@ -53,6 +54,15 @@ router.get('/', async (req, res) => {
         if (req.query.resolved === 'false') filter.resolved = false;
         if (['backend', 'admin', 'storefront'].includes(req.query.source)) {
             filter.source = req.query.source;
+        }
+        if (wantsPagination(req)) {
+            const { page, pageSize } = parsePageParams(req);
+            const [errors, total, unresolved] = await Promise.all([
+                ErrorLog.find(filter).sort({ lastSeen: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
+                ErrorLog.countDocuments(filter),
+                ErrorLog.countDocuments({ resolved: false }),
+            ]);
+            return res.json({ errors, unresolved, ...pageMeta(total, page, pageSize) });
         }
         const [errors, unresolved] = await Promise.all([
             ErrorLog.find(filter).sort({ lastSeen: -1 }).limit(200).lean(),
