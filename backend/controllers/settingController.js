@@ -826,6 +826,20 @@ const normalizeSection = (section, value, currentValue) => {
             else if (value.theme === 'System') normalized.mode = '';
         }
     }
+    if (section === 'general') {
+        // Store profile text edited from Page Management header/footer
+        // blocks (same fields as Settings → General): plain trimmed
+        // text with sane caps, social links https only or empty.
+        for (const [key, max] of [['storeName', 80], ['storeTagline', 160], ['footerText', 400], ['storeEmail', 160], ['phone', 40], ['whatsapp', 40], ['workingHours', 80], ['logo', 500]]) {
+            if (value[key] !== undefined) normalized[key] = String(value[key] ?? '').trim().slice(0, max);
+        }
+        for (const key of ['socialFacebook', 'socialInstagram', 'socialTiktok']) {
+            if (value[key] !== undefined) {
+                const link = String(value[key] ?? '').trim().slice(0, 300);
+                normalized[key] = link === '' || /^https:\/\//i.test(link) ? link : '';
+            }
+        }
+    }
     if (section === 'general' && value.monthlyTarget !== undefined) {
         normalized.monthlyTarget = parseCurrencyNumber(value.monthlyTarget, 'monthlyTarget');
     }

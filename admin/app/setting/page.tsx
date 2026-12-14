@@ -235,6 +235,28 @@ export default function SettingsPage() {
     }
   };
 
+  // Page Management saves page layout + store-profile fields
+  // (header/footer) in one go — one password check, one request.
+  const saveSections = async (sections: Record<string, unknown>) => {
+    const securityPassword = await securityCheckDialog({
+      message: t("Enter your own account password to save these settings."),
+    });
+    if (!securityPassword) return;
+    setSaving(true);
+    try {
+      const updated = await settingsService.updateSections(
+        sections as Parameters<typeof settingsService.updateSections>[0],
+        securityPassword,
+      );
+      setSettings(updated);
+      toast.success(t("Settings saved."));
+    } catch (saveError) {
+      toast.error(extractApiError(saveError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const deleteUser = async (id: string) => {
     const confirmed = await confirmDialog({
       title: t("Delete this user?"),
@@ -626,6 +648,7 @@ export default function SettingsPage() {
             users={users}
             saving={saving}
             onSave={saveSection}
+            onSaveSections={saveSections}
             onDeleteUser={(id) => void deleteUser(id)}
             onDeleteUsers={(ids) => void deleteUsers(ids)}
             onUpdateUser={updateUser}

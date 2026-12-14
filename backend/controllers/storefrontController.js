@@ -202,6 +202,7 @@ const getStoreConfig = async (req, res) => {
             storeName: general.storeName || '',
             tagline: general.storeTagline || '',
             logo: general.logo || '',
+            footerText: general.footerText || '',
             favicon: general.favicon || '',
             currency: general.currency || 'PKR',
             exchangeRates: (general.exchangeRates || [])

@@ -38,3 +38,27 @@ test('pageManagement save persists and public config filters promos', async () =
     expect(config.body.pageManagement.dealsTitle).toBe('Today only');
     expect(config.body.pageManagement.hero.title).toBe('Custom hero');
 });
+
+test('header/footer profile fields save with pageManagement in one request', async () => {
+    const save = await api().put('/api/settings/').set(bearer(sa)).send({
+        securityPassword: PW(),
+        pageManagement: { announcement: { enabled: true, mode: 'auto', text: '', link: '', style: 'primary' }, promos: [], sections: [], hero: {}, newsletter: {}, dealsTitle: '' },
+        general: {
+            storeName: 'Ahsan Mart',
+            storeTagline: 'Fresh stock, fair prices',
+            footerText: 'Family store since 2020.',
+            socialFacebook: 'https://facebook.com/ahsanmart',
+            socialInstagram: 'javascript:alert(1)',
+        },
+    });
+    expect(save.status).toBe(200);
+    expect(save.body.general.storeName).toBe('Ahsan Mart');
+    expect(save.body.general.footerText).toBe('Family store since 2020.');
+    expect(save.body.general.socialInstagram).toBe('');
+
+    const config = await api().get('/api/storefront/config');
+    expect(config.body.storeName).toBe('Ahsan Mart');
+    expect(config.body.tagline).toBe('Fresh stock, fair prices');
+    expect(config.body.footerText).toBe('Family store since 2020.');
+    expect(config.body.socials.facebook).toBe('https://facebook.com/ahsanmart');
+});

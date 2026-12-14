@@ -211,6 +211,9 @@ const settingSchema = new mongoose.Schema(
       monthlyTarget: { type: Number, default: 0 },
       logo: { type: String, default: "" },
       favicon: { type: String, default: "" },
+      // Footer "about" paragraph (Page Management → Footer block).
+      // Empty keeps the storefront's built-in line.
+      footerText: { type: String, default: "", trim: true },
     },
 
     // 2. Store Information

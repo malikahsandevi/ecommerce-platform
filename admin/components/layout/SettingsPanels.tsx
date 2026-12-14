@@ -70,7 +70,7 @@ import ThemePalettePicker from "./ThemePalettePicker";
 import BackupPanel from "./BackupPanel";
 import OrderExpiryPanel from "./OrderExpiryPanel";
 import ShippingCentrePanel from "./ShippingCentrePanel";
-import PageManagementPanel, { type PageManagementData } from "./PageManagementPanel";
+import PageManagementPanel, { type PageManagementData, type StoreProfileData } from "./PageManagementPanel";
 import SystemErrorsPanel from "./SystemErrorsPanel";
 
 type ObjectData = Record<string, unknown>;
@@ -128,6 +128,7 @@ export function SettingsPanel({
   users,
   saving,
   onSave,
+  onSaveSections,
   onDeleteUser,
   onDeleteUsers,
   onUpdateUser,
@@ -140,6 +141,7 @@ export function SettingsPanel({
   users: SettingsUser[];
   saving: boolean;
   onSave: (section: SettingsSection, value: unknown) => void;
+  onSaveSections: (sections: Record<string, unknown>) => void;
   onIntegrationsSync: (integrations: Array<Record<string, unknown>>) => void;
   onDeleteUser: (id: string) => void;
   onDeleteUsers: (ids: string[]) => void;
@@ -304,8 +306,13 @@ export function SettingsPanel({
       return (
         <PageManagementPanel
           data={settings.pageManagement as PageManagementData | undefined}
+          general={settings.general as StoreProfileData | undefined}
           saving={saving}
-          onSave={(value) => onSave("pageManagement", value)}
+          onSave={(value, profilePatch) =>
+            Object.keys(profilePatch).length > 0
+              ? onSaveSections({ pageManagement: value, general: profilePatch })
+              : onSave("pageManagement", value)
+          }
         />
       );
     case "System Errors":
@@ -386,6 +393,7 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
     language: String(data?.language ?? ""),
     currency: data?.currency ? String(data.currency) : "PKR",
     logo: String(data?.logo ?? ""),
+    footerText: String(data?.footerText ?? ""),
     favicon: String(data?.favicon ?? ""),
     monthlyTarget: String(data?.monthlyTarget ?? ""),
   });
@@ -580,6 +588,12 @@ function GeneralPanel({ data, saving, onSave }: SectionPanelProps<ObjectData>) {
             {t("Revenue goal for the current month — shown as the gauge on the dashboard. Leave empty for no target.")}
           </p>
         </div>
+        <SettingsInput
+          label="Footer About Text"
+          value={form.footerText}
+          placeholder="Quality products, honest prices and delivery you can track — shop with confidence."
+          onChange={(event) => setForm({ ...form, footerText: event.target.value })}
+        />
         <MediaUrlField
           label="Favicon URL"
           value={form.favicon}

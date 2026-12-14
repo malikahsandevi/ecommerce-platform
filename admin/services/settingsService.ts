@@ -216,6 +216,20 @@ export const settingsService = {
    *  against the caller's hash and strips it before anything is
    *  written — a missing/wrong password earns a 403 and nothing is
    *  saved. The value is never stored by this layer. */
+  /** Save several sections in ONE request (one password check) —
+   *  Page Management writes pageManagement + general profile fields
+   *  together. The backend accepts multiple sections per body. */
+  async updateSections(
+    sections: Partial<Record<SettingsSection, unknown>>,
+    securityPassword?: string,
+  ): Promise<SettingsDocument> {
+    const { data } = await apiClient.put<SettingsDocument>("/settings", {
+      ...sections,
+      ...(securityPassword ? { securityPassword } : {}),
+    });
+    return data;
+  },
+
   async updateSection(
     section: SettingsSection,
     values: unknown,
