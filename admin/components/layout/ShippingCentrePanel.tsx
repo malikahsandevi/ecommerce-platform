@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, LoaderCircle, MapPin, Package, Plus, Route, Save, Trash2, Truck } from "lucide-react";
 import Button from "@/components/ui/Button";
+import { toast } from "@/components/ui/Toast";
 import {
   SettingsInput,
   SettingsSaveButton,
@@ -84,6 +85,76 @@ interface CourierRow {
   isBuiltIn: boolean;
 }
 
+/**
+ * Har company ke apne options: each built-in courier shows ONLY the
+ * credential fields its own API actually takes, and counts as
+ * Configured only when every one of those required slots is filled
+ * (saved secrets come back masked — stars + last 4 — so a non-empty
+ * field means a real value is stored). PostEx / Call Courier call
+ * their credential an API Token; it rides the apiKey slot. A custom
+ * courier shows every field and counts as configured with any one
+ * credential filled. The backend normalizer enforces the same map,
+ * so an unconfigured courier can never be stored active.
+ */
+type CourierCredentialKey = "apiKey" | "apiUsername" | "apiPassword";
+
+interface CourierCredentialField {
+  key: CourierCredentialKey;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+}
+
+const API_KEY_FIELD: CourierCredentialField = {
+  key: "apiKey",
+  label: "API Key",
+  placeholder: "Paste the API key — hidden after saving",
+  secret: true,
+};
+const API_TOKEN_FIELD: CourierCredentialField = {
+  key: "apiKey",
+  label: "API Token",
+  placeholder: "Paste the API token — hidden after saving",
+  secret: true,
+};
+const API_USERNAME_FIELD: CourierCredentialField = { key: "apiUsername", label: "API Username" };
+const API_PASSWORD_FIELD: CourierCredentialField = {
+  key: "apiPassword",
+  label: "API Password",
+  placeholder: "Paste the API password — hidden after saving",
+  secret: true,
+};
+
+const COURIER_CREDENTIAL_FIELDS: Record<string, CourierCredentialField[]> = {
+  tcs: [API_USERNAME_FIELD, API_PASSWORD_FIELD],
+  leopards: [API_KEY_FIELD, API_PASSWORD_FIELD],
+  postex: [API_TOKEN_FIELD],
+  "call-courier": [API_TOKEN_FIELD],
+  trax: [API_KEY_FIELD],
+};
+
+const CUSTOM_COURIER_CREDENTIAL_FIELDS: CourierCredentialField[] = [
+  API_KEY_FIELD,
+  API_USERNAME_FIELD,
+  API_PASSWORD_FIELD,
+];
+
+const courierCredentialFields = (id: string): CourierCredentialField[] =>
+  COURIER_CREDENTIAL_FIELDS[id] || CUSTOM_COURIER_CREDENTIAL_FIELDS;
+
+const courierConfigured = (row: {
+  id: string;
+  apiKey?: string;
+  apiUsername?: string;
+  apiPassword?: string;
+}): boolean => {
+  const required = COURIER_CREDENTIAL_FIELDS[row.id];
+  const filled = (key: CourierCredentialKey) => Boolean(String(row[key] || "").trim());
+  return required
+    ? required.every((field) => filled(field.key))
+    : CUSTOM_COURIER_CREDENTIAL_FIELDS.some((field) => filled(field.key));
+};
+
 interface CentreState {
   methods: MethodRow[];
   defaultMethodId: string;
@@ -138,7 +209,9 @@ const fromData = (data?: ShippingSettings): CentreState => ({
     pickupPhone: courier.pickupPhone || "",
     pickupAddress: courier.pickupAddress || "",
     pickupCity: courier.pickupCity || "",
-    isActive: courier.isActive !== false,
+    // Active only when configured — a stored active flag on an
+    // unconfigured courier (older saves) reads as OFF here.
+    isActive: courier.isActive !== false && courierConfigured(courier),
     isBuiltIn: Boolean(courier.isBuiltIn),
   })),
   defaultCourierId: data?.defaultCourierId || "",
@@ -206,7 +279,7 @@ const toPayload = (state: CentreState): ShippingSettings => ({
       pickupPhone: row.pickupPhone.trim(),
       pickupAddress: row.pickupAddress.trim(),
       pickupCity: row.pickupCity.trim(),
-      isActive: row.isActive,
+      isActive: row.isActive && courierConfigured(row),
       isBuiltIn: row.isBuiltIn,
     }),
   ),
@@ -433,13 +506,6 @@ export default function ShippingCentrePanel({
   const openRow = (kind: string, id: string) =>
     setOpenRows((current) => new Set(current).add(rowKey(kind, id)));
 
-  // A courier counts as Configured when API credentials are actually
-  // saved for it. Saved secrets come back masked (stars + last 4), so
-  // a non-empty credential field means a real value is stored; the
-  // tracking template alone is public metadata, not a configuration.
-  const courierConfigured = (row: CourierRow): boolean =>
-    Boolean(row.apiKey || row.apiUsername || row.apiPassword);
-
   type RowKey = "methods" | "options" | "zones" | "couriers";
 
   const updateRow = (key: RowKey, id: string, change: Record<string, unknown>) =>
@@ -463,6 +529,26 @@ export default function ShippingCentrePanel({
           ),
         }) as CentreState,
     );
+
+  // A courier's Active toggle turns ON only once its own required
+  // credentials are filled; trying earlier keeps it OFF and says why.
+  const toggleCourierActive = (row: CourierRow, enabled: boolean) => {
+    if (enabled && !courierConfigured(row)) {
+      toast.error(`Configure this ${row.name.trim() || "New Courier"} service`);
+      return;
+    }
+    updateRow("couriers", row.id, { isActive: enabled });
+  };
+
+  // Clearing a required credential un-configures the courier, so its
+  // Active toggle drops OFF with it — never ON without credentials.
+  const updateCourierCredential = (row: CourierRow, key: CourierCredentialKey, value: string) => {
+    const next = { ...row, [key]: value };
+    updateRow("couriers", row.id, {
+      [key]: value,
+      ...(courierConfigured(next) ? {} : { isActive: false }),
+    });
+  };
 
   return (
     <>
@@ -769,7 +855,7 @@ export default function ShippingCentrePanel({
                   </>
                 }
                 isActive={row.isActive}
-                onToggleActive={(enabled) => updateRow("couriers", row.id, { isActive: enabled })}
+                onToggleActive={(enabled) => toggleCourierActive(row, enabled)}
                 open={openRows.has(rowKey("couriers", row.id))}
                 onToggleOpen={() => toggleRow("couriers", row.id)}
               >
@@ -794,25 +880,18 @@ export default function ShippingCentrePanel({
                       placeholder="Use {tracking} where the tracking number goes."
                     />
                   </div>
-                  <SettingsInput
-                    label="API Key"
-                    type="password"
-                    value={row.apiKey}
-                    onChange={(event) => updateRow("couriers", row.id, { apiKey: event.target.value })}
-                    placeholder="Paste the API key — hidden after saving"
-                  />
-                  <SettingsInput
-                    label="API Username"
-                    value={row.apiUsername}
-                    onChange={(event) => updateRow("couriers", row.id, { apiUsername: event.target.value })}
-                  />
-                  <SettingsInput
-                    label="API Password"
-                    type="password"
-                    value={row.apiPassword}
-                    onChange={(event) => updateRow("couriers", row.id, { apiPassword: event.target.value })}
-                    placeholder="Paste the API password — hidden after saving"
-                  />
+                  {courierCredentialFields(row.id).map((field) => (
+                    <SettingsInput
+                      key={field.key}
+                      label={field.label}
+                      type={field.secret ? "password" : undefined}
+                      value={row[field.key]}
+                      onChange={(event) =>
+                        updateCourierCredential(row, field.key, event.target.value)
+                      }
+                      placeholder={field.placeholder}
+                    />
+                  ))}
                   <SettingsInput
                     label="Pickup Name"
                     value={row.pickupName}
@@ -900,7 +979,9 @@ export default function ShippingCentrePanel({
                 pickupPhone: "",
                 pickupAddress: "",
                 pickupCity: "",
-                isActive: true,
+                // OFF until configured — the toggle refuses to turn
+                // ON before its credentials are filled.
+                isActive: false,
                 isBuiltIn: false,
               };
               patch({ couriers: [...state.couriers, row] });

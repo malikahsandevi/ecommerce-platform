@@ -34,14 +34,6 @@ module.exports = {
             "placeholder": "e.g. eu-west-1"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
-        },
-        {
             "key": "smsLimit",
             "label": "SMS Credit / Limit",
             "secret": false,

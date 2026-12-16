@@ -182,3 +182,51 @@ test('cron endpoints fail CLOSED without their secret', async () => {
     const ox = await api().post('/api/cron/order-expiry').set('Authorization', 'Bearer wrong-secret-value');
     expect(ox.status).toBe(401);
 });
+
+test('integration toggle: ON only when configured — unconfigured saves forced OFF, no plan field required', async () => {
+    const save = (slug, body) => api().put(`/api/settings/integrations/${slug}`)
+        .set(bearer(sa)).send({ ...body, securityPassword: PW() });
+    try {
+        // Preset with no credentials, toggle sent ON: saves (no plan
+        // field is demanded) but the stored toggle is forced OFF,
+        // and no generic planName field is stored.
+        const unconfigured = await save('stripe-toggle-probe', {
+            usageType: 'PAYMENT', subService: 'stripe',
+            serviceSlug: 'stripe-toggle-probe', title: 'Stripe',
+            fields: {}, isConnected: true,
+        });
+        expect(unconfigured.status).toBe(200);
+        expect(unconfigured.body.integration.isConnected).toBe(false);
+        expect(unconfigured.body.integration.fields).not.toHaveProperty('planName');
+
+        // Same entry fully configured: the toggle may stay ON.
+        const configured = await save('stripe-toggle-probe', {
+            usageType: 'PAYMENT', subService: 'stripe',
+            serviceSlug: 'stripe-toggle-probe', title: 'Stripe',
+            fields: {
+                publishableKey: 'pk_test_probe',
+                secretKey: 'sk_test_probe',
+                webhookSecret: 'whsec_probe',
+            },
+            isConnected: true,
+        });
+        expect(configured.status).toBe(200);
+        expect(configured.body.integration.isConnected).toBe(true);
+
+        // Custom entry with a blank base URL: unconfigured draft,
+        // toggle forced OFF even when sent ON.
+        const custom = await save('custom-toggle-probe', {
+            usageType: 'CUSTOM', subService: 'custom',
+            serviceSlug: 'custom-toggle-probe', title: 'Custom Probe',
+            baseUrl: '', isConnected: true,
+            endpoints: [{ name: 'default', path: '/', method: 'POST' }],
+        });
+        expect(custom.status).toBe(200);
+        expect(custom.body.integration.isConnected).toBe(false);
+    } finally {
+        for (const slug of ['stripe-toggle-probe', 'custom-toggle-probe']) {
+            await api().delete(`/api/settings/integrations/${slug}`)
+                .set(bearer(sa)).send({ securityPassword: PW() });
+        }
+    }
+});

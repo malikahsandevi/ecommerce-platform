@@ -36,14 +36,6 @@ module.exports = {
             "placeholder": "name@example.com"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
-        },
-        {
             "key": "sendLimit",
             "label": "Monthly Send Limit",
             "secret": false,

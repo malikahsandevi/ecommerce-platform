@@ -33,14 +33,6 @@ module.exports = {
             "secret": false,
             "required": false,
             "placeholder": "e.g. sq0idp-\u2026"
-        },
-        {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
         }
     ],
     "endpoints": [

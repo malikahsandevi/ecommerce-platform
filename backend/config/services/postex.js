@@ -20,14 +20,6 @@ module.exports = {
             "secret": true,
             "required": true,
             "placeholder": "Paste the API token — hidden after saving"
-        },
-        {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
         }
     ],
     "endpoints": []

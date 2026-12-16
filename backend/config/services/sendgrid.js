@@ -28,15 +28,6 @@ module.exports = {
             "placeholder": "name@example.com"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "autoFill": true,
-            "placeholder": "Filled in by Test when the provider reports it — or type it"
-        },
-        {
             "key": "sendLimit",
             "label": "Monthly Send Limit",
             "secret": false,

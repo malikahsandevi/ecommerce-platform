@@ -2793,6 +2793,18 @@ const entryCategory = (entry: ServiceEntryState): string => {
   return "CUSTOM";
 };
 
+/** A preset entry counts as configured when every field of its
+ *  definition holds a value — typed now or already stored (masked). */
+const entryConfigured = (entry: ServiceEntryState): boolean => {
+  const def = subServiceById(entry.subService);
+  if (def && def.id !== "custom") {
+    return def.fields
+      .filter((field) => field.required)
+      .every((field) => (entry.fields[field.key] ?? "") !== "" || entry.configuredSecrets[field.key]);
+  }
+  return entry.baseUrl.trim() !== "";
+};
+
 const entryFromApi = (item: Record<string, unknown>): ServiceEntryState => {
   const auth = (item.authCredentials as Record<string, unknown>) || {};
   const rawFields = (item.fields as Record<string, unknown>) || {};
@@ -2835,13 +2847,18 @@ const entryFromApi = (item: Record<string, unknown>): ServiceEntryState => {
     endpoints: Array.isArray(item.endpoints)
       ? (item.endpoints as DynamicEndpoint[])
       : [{ name: "default", path: "/", method: "POST" }],
-    isConnected: item.isConnected !== false,
+    isConnected: item.isConnected === true,
     persisted: true,
     persistedSlug: String(item.serviceSlug ?? ""),
     uiId: `svc-${String(item.serviceSlug ?? "")}`,
     savedJson: "",
     savedState: null,
   };
+  // A stored entry that is ON but unconfigured (saved before the
+  // toggle rule, or its credentials were cleared) displays OFF —
+  // the toggle may only read ON for a configured service. The
+  // backend forces the same on the next save.
+  entry.isConnected = entry.isConnected && entryConfigured(entry);
   // The freshly loaded state IS the last-saved state — snapshot it so
   // the save-guard dirty check compares later edits against exactly
   // what the server holds.
@@ -2886,18 +2903,6 @@ const entryToApi = (entry: ServiceEntryState): Record<string, unknown> => {
   };
 };
 
-/** A preset entry counts as configured when every field of its
- *  definition holds a value — typed now or already stored (masked). */
-const entryConfigured = (entry: ServiceEntryState): boolean => {
-  const def = subServiceById(entry.subService);
-  if (def && def.id !== "custom") {
-    return def.fields
-      .filter((field) => field.required)
-      .every((field) => (entry.fields[field.key] ?? "") !== "" || entry.configuredSecrets[field.key]);
-  }
-  return entry.baseUrl.trim() !== "";
-};
-
 /** The unsaved entry state for a pre-listed built-in card: the same
  *  blank state "Add New Service" builds (same defaults-from-definition
  *  rule as changeService), pre-set to the definition itself — title
@@ -2930,7 +2935,9 @@ const builtInEntryState = (category: ServiceCategoryDef, sub: SubServiceDef): Se
     configuredSecrets: {},
     customFields: [],
     endpoints: [{ name: "default", path: "/", method: "POST" }],
-    isConnected: true,
+    // Unsaved + unconfigured: the Active toggle starts OFF — it can
+    // only turn ON once the service is configured (toggleActive).
+    isConnected: false,
     persisted: false,
     persistedSlug: "",
     uiId: nextUiId(),
@@ -3076,6 +3083,21 @@ function ServiceBuilderPanel({
   const updateField = (index: number, key: string, value: string) =>
     updateEntry(index, { fields: { ...entries[index].fields, [key]: value } });
 
+  /** The Active toggle (Ahsan's rule): ON only for a configured
+   *  service. Turning an unconfigured card ON is refused with a
+   *  toast and the toggle stays OFF — no state change at all.
+   *  Turning OFF is always allowed. The backend enforces the same
+   *  rule on save, so a stored entry can never be ON unconfigured. */
+  const toggleActive = (index: number, next: boolean) => {
+    const item = entries[index];
+    if (next && !entryConfigured(item)) {
+      const name = subServiceById(item.subService)?.name || item.title || "this";
+      toast.error(`Configure this ${name} service`);
+      return;
+    }
+    updateEntry(index, { isConnected: next });
+  };
+
   const changeService = (index: number, categoryId: string) => {
     const category = categoryById(categoryId);
     const firstSub = category ? firstAvailableSub(category, index) : undefined;
@@ -3090,6 +3112,9 @@ function ServiceBuilderPanel({
       fields,
       configuredSecrets: {},
       endpoints: [{ name: "default", path: "/", method: "POST" }],
+      // A different service is unconfigured until its own fields
+      // are filled — its toggle starts OFF.
+      isConnected: false,
     });
   };
 
@@ -3100,7 +3125,7 @@ function ServiceBuilderPanel({
     for (const field of def.fields) {
       if (field.default) fields[field.key] = field.default;
     }
-    updateEntry(index, { subService: subId, fields, configuredSecrets: {} });
+    updateEntry(index, { subService: subId, fields, configuredSecrets: {}, isConnected: false });
   };
 
   const addEndpoint = (index: number) => {
@@ -3158,17 +3183,8 @@ function ServiceBuilderPanel({
       return t("{label}: {name} is a single-configuration service — only one entry can exist.").replace("{label}", label).replace("{name}", def.name);
     }
     const isPreset = Boolean(def && def.id !== "custom");
-    if (isPreset && def) {
-      // Plan fields (plan name + limits) must be filled before the
-      // entry saves — Test fills them from the provider where the
-      // provider reports its plan, otherwise the admin types them.
-      const missingPlan = def.fields.filter(
-        (field) => field.plan && !(item.fields[field.key] ?? "").trim(),
-      );
-      if (missingPlan.length > 0) {
-        return t("Fill these fields: {fields}").replace("{fields}", missingPlan.map((field) => field.label).join(", "));
-      }
-    }
+    // Plan/limit fields are optional information, never a save
+    // requirement — an entry may save unconfigured (toggle OFF).
     if (!isPreset) {
       if (!item.baseUrl.trim()) return t("{label}: a base API URL is required for custom services.").replace("{label}", label);
       for (const endpoint of item.endpoints) {
@@ -3462,7 +3478,9 @@ function ServiceBuilderPanel({
       configuredSecrets: {},
       customFields: [],
       endpoints: [{ name: "default", path: "/", method: "POST" }],
-      isConnected: true,
+      // A new service starts OFF until it is configured (and saved
+      // in that state) — see toggleActive.
+      isConnected: false,
       persisted: false,
       persistedSlug: "",
       uiId: nextUiId(),
@@ -3528,7 +3546,7 @@ function ServiceBuilderPanel({
                   <SettingsToggle
                     label="Active"
                     enabled={item.isConnected}
-                    onChange={(isConnected) => updateEntry(index, { isConnected })}
+                    onChange={(isConnected) => toggleActive(index, isConnected)}
                   />
                   <Button
                     variant="ghost"

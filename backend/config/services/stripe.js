@@ -33,14 +33,6 @@ module.exports = {
             "secret": true,
             "required": true,
             "placeholder": "e.g. whsec_\u2026 — hidden after saving"
-        },
-        {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
         }
     ],
     "endpoints": [

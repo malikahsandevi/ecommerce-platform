@@ -34,14 +34,6 @@ module.exports = {
             "placeholder": "e.g. store-media"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
-        },
-        {
             "key": "storageLimit",
             "label": "Storage Limit",
             "secret": false,

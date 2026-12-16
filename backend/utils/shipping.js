@@ -19,13 +19,18 @@
 //
 // DEFAULTS: until staff save a side for the first time (the
 // document's *Initialized flags), reads serve the built-ins below —
-// a fresh store shows TCS as its default courier and the three
-// standard delivery options, and NO shipping methods (so a fresh
-// store's orders price exactly as they always have: no shipping
-// charge, nothing new required). Once a side is saved, the stored
-// list rules — even when staff empty it on purpose.
+// a fresh store shows TCS as its (inactive, unconfigured) default
+// courier and the three standard delivery options, and NO shipping
+// methods (so a fresh store's orders price exactly as they always
+// have: no shipping charge, nothing new required). Once a side is
+// saved, the stored list rules — even when staff empty it on purpose.
 const Setting = require('../models/Setting');
 
+// The built-in couriers ship INACTIVE and unconfigured: a courier
+// turns ON only once its own required credentials are saved (the
+// panel's toggle refuses earlier, and the settings normalizer
+// forces isActive off while required slots are empty).
+//
 // Public tracking pages of the built-in couriers. "{tracking}" is
 // replaced with the order's tracking number; templates without the
 // placeholder open the courier's tracking page as-is (Leopards and
@@ -45,7 +50,7 @@ const BUILT_IN_COURIERS = [
         pickupPhone: '',
         pickupAddress: '',
         pickupCity: '',
-        isActive: true,
+        isActive: false,
         isBuiltIn: true,
     },
     {
@@ -61,7 +66,7 @@ const BUILT_IN_COURIERS = [
         pickupPhone: '',
         pickupAddress: '',
         pickupCity: '',
-        isActive: true,
+        isActive: false,
         isBuiltIn: true,
     },
     {
@@ -77,7 +82,7 @@ const BUILT_IN_COURIERS = [
         pickupPhone: '',
         pickupAddress: '',
         pickupCity: '',
-        isActive: true,
+        isActive: false,
         isBuiltIn: true,
     },
     {
@@ -95,7 +100,7 @@ const BUILT_IN_COURIERS = [
         pickupPhone: '',
         pickupAddress: '',
         pickupCity: '',
-        isActive: true,
+        isActive: false,
         isBuiltIn: true,
     },
     {
@@ -111,7 +116,7 @@ const BUILT_IN_COURIERS = [
         pickupPhone: '',
         pickupAddress: '',
         pickupCity: '',
-        isActive: true,
+        isActive: false,
         isBuiltIn: true,
     },
 ];

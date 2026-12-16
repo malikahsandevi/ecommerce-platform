@@ -45,14 +45,6 @@ module.exports = {
             "placeholder": "Paste the private key — hidden after saving"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
-        },
-        {
             "key": "storageLimit",
             "label": "Storage Limit",
             "secret": false,

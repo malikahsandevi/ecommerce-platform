@@ -425,7 +425,13 @@ export default function BackupPanel({ timeZone }: { timeZone?: string }) {
                 <SettingsToggle
                   label="Enable automatic backups"
                   enabled={autoEnabled}
-                  onChange={setAutoEnabled}
+                  onChange={(enabled) => {
+                    if (enabled && !schedule?.hasCronSecret && !schedule?.envCronSecretAccepted) {
+                      toast.error(t("Configure this Automatic Backups service"));
+                      return;
+                    }
+                    setAutoEnabled(enabled);
+                  }}
                 />
               </div>
               <div className="min-w-44">

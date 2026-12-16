@@ -34,14 +34,6 @@ module.exports = {
             "placeholder": "Paste the client secret — hidden after saving"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
-        },
-        {
             "key": "mauLimit",
             "label": "Monthly Active Users Limit",
             "secret": false,

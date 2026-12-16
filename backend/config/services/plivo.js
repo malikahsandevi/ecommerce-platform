@@ -36,15 +36,6 @@ module.exports = {
             "placeholder": "e.g. +14155552671"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "autoFill": true,
-            "placeholder": "Filled in by Test when the provider reports it — or type it"
-        },
-        {
             "key": "smsLimit",
             "label": "SMS Credit / Limit",
             "secret": false,

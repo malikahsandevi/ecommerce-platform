@@ -54,14 +54,6 @@ module.exports = {
             "secret": false,
             "required": false,
             "placeholder": "From PayPal dashboard → Webhooks (enables payment confirmations)"
-        },
-        {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "placeholder": "e.g. Free"
         }
     ],
     "endpoints": [

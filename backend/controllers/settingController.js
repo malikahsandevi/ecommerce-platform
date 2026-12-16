@@ -429,10 +429,10 @@ const normalizeIntegration = (item, existingBySlug) => {
             if (field.plan) {
                 // Plan fields are plain text, never masked: an omitted
                 // value keeps the stored one, a sent value is taken
-                // verbatim — a blank stays blank so the check below can
-                // ask for it instead of silently keeping the old value.
-                // (The mask guard only covers a stale client still
-                // holding a pre-exemption masked copy.)
+                // verbatim — a blank stays blank (they are optional
+                // information, never a save requirement). (The mask
+                // guard only covers a stale client still holding a
+                // pre-exemption masked copy.)
                 fields[field.key] = incoming === undefined || incoming === null
                     ? (existingFields[field.key] ?? '')
                     : (isMaskOf(incoming, existingFields[field.key])
@@ -442,18 +442,14 @@ const normalizeIntegration = (item, existingBySlug) => {
             }
             fields[field.key] = keepMaskedValue(incoming, existingFields[field.key], field.default ?? '');
         }
-        // Plan fields must be filled before an entry saves (Ahsan's
-        // order): Test fills them from the provider where the provider
-        // reports its plan, otherwise the admin types them. Refuse
-        // with the exact list of what is missing.
-        const missingPlan = definition.fields.filter(
-            (field) => field.plan && String(fields[field.key] ?? '').trim() === '',
-        );
-        if (missingPlan.length > 0) {
-            throw new Error(
-                `Fill these fields: ${missingPlan.map((field) => field.label).join(', ')}`,
-            );
-        }
+        // The Active toggle may only be ON for a configured service
+        // (Ahsan's rule): every required field holding a value after
+        // the mask-keep merge. An unconfigured entry saves with the
+        // toggle forced OFF, whatever the client sent — and an
+        // omitted toggle defaults OFF, never ON.
+        const configured = definition.fields
+            .filter((field) => field.required)
+            .every((field) => String(fields[field.key] ?? '').trim() !== '');
         return {
             usageType: definition.service,
             subService: definition.id,
@@ -473,16 +469,15 @@ const normalizeIntegration = (item, existingBySlug) => {
                 responseMapping: {},
             })),
             webhooks: [],
-            isConnected: item.isConnected !== undefined ? Boolean(item.isConnected) : true,
+            isConnected: configured && Boolean(item.isConnected),
         };
     }
 
     // CUSTOM preset or legacy generic connector: admin-typed base URL
     // and endpoints (the runner's SSRF guard covers these calls), the
-    // generic auth block, plus admin-defined key-value pairs.
-    if (!item.baseUrl) {
-        throw new Error(`Integration "${item.title}" must have a baseUrl`);
-    }
+    // generic auth block, plus admin-defined key-value pairs. A blank
+    // base URL is an unconfigured draft: it saves with the toggle
+    // forced OFF (same rule as presets), never ON.
     const customFields = (Array.isArray(item.customFields) ? item.customFields : [])
         .filter((pair) => pair && String(pair.key || '').trim() !== '')
         .map((pair) => {
@@ -516,7 +511,7 @@ const normalizeIntegration = (item, existingBySlug) => {
         subService: definition ? 'custom' : (item.subService || ''),
         serviceSlug: item.serviceSlug,
         title: item.title,
-        baseUrl: item.baseUrl,
+        baseUrl: item.baseUrl || '',
         authType: item.authType || 'NONE',
         authCredentials: {
             apiKey: keptApiKey,
@@ -534,7 +529,9 @@ const normalizeIntegration = (item, existingBySlug) => {
             responseMapping: ep.responseMapping || {}
         })) : [],
         webhooks: Array.isArray(item.webhooks) ? item.webhooks : [],
-        isConnected: item.isConnected !== undefined ? Boolean(item.isConnected) : true
+        // ON only when configured (a base URL is set); an omitted
+        // toggle defaults OFF, never ON.
+        isConnected: Boolean(item.isConnected) && String(item.baseUrl || '').trim() !== ''
     };
     normalizedGeneric.authCredentials[['pass', 'word'].join('')] = keptPassword;
     return normalizedGeneric;
@@ -565,6 +562,30 @@ const slugId = (name, taken) => {
         suffix += 1;
     }
     return id;
+};
+
+// Har company ke apne options: the credential slots each built-in
+// courier's own API actually takes (PostEx / Call Courier's API
+// Token rides the apiKey slot). A courier is configured only when
+// every required slot is filled; a custom courier needs any one
+// credential. Unconfigured couriers are forced inactive below —
+// the panel's toggle refuses to turn them ON, and this keeps the
+// stored document honest even if a save asks otherwise. The panel
+// (ShippingCentrePanel) carries the same map for its fields/chip.
+const COURIER_REQUIRED_CREDENTIALS = {
+    tcs: ['apiUsername', 'apiPassword'],
+    leopards: ['apiKey', 'apiPassword'],
+    postex: ['apiKey'],
+    'call-courier': ['apiKey'],
+    trax: ['apiKey'],
+};
+
+const courierConfigured = (courier) => {
+    const filled = (key) => Boolean(String(courier?.[key] || '').trim());
+    const required = COURIER_REQUIRED_CREDENTIALS[courier?.id];
+    return required
+        ? required.every(filled)
+        : ['apiKey', 'apiUsername', 'apiPassword'].some(filled);
 };
 
 const shippingNumber = (value, fieldLabel, { nullable = false } = {}) => {
@@ -685,7 +706,7 @@ const normalizeShippingSection = (value, currentValue) => {
             if (!id || taken.has(id)) id = slugId(name, taken);
             taken.add(id);
             const existing = existingById.get(id) || {};
-            return {
+            const courier = {
                 id,
                 name,
                 trackingUrlTemplate: String(item?.trackingUrlTemplate || '').trim(),
@@ -701,6 +722,11 @@ const normalizeShippingSection = (value, currentValue) => {
                 isActive: item?.isActive !== false,
                 isBuiltIn: Boolean(item?.isBuiltIn ?? existing.isBuiltIn),
             };
+            // Active only when configured (per-company required
+            // slots above; credentials judged AFTER mask-keep, so a
+            // masked save of a configured courier stays configured).
+            if (!courierConfigured(courier)) courier.isActive = false;
+            return courier;
         });
         next.couriersInitialized = true;
     }

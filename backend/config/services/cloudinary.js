@@ -36,15 +36,6 @@ module.exports = {
             "placeholder": "Paste the API secret — hidden after saving"
         },
         {
-            "key": "planName",
-            "label": "Plan Name",
-            "secret": false,
-            "required": false,
-            "plan": true,
-            "autoFill": true,
-            "placeholder": "Filled in by Test when the provider reports it — or type it"
-        },
-        {
             "key": "storageLimit",
             "label": "Storage Limit",
             "secret": false,
